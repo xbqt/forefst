@@ -1,0 +1,14 @@
+# RefsCommonCreate -- a citation
+
+The June 2026 claim audit checked these claims against the following function(s) of the driver. This file
+records where they are; the decompiled text is not published.
+
+Binary: refs.sys 10.0.26100.8115 (Windows 11 24H2), SHA-256 4b0558f653eec7ab60726c78f918df9a965137e3906d54790d3751d9ccac7054, PDB GUID AC0691A154F1C04B922AB920DA830396
+
+Function(s) and address(es):
+  RefsCommonCreate at 0x1402d07d0
+
+To check a claim: open that binary with its public symbols in a decompiler (Ghidra was used) and read the
+function at the address given.
+
+Claims citing this file in proof_index.csv: FN_OPEN_SA_001
