@@ -167,8 +167,6 @@ holding a few tens of megabytes.
 Bundle round-trip equality, the refusal behaviour and the corruption cases are covered by
 `analysis/tests/test_bundle.py`, which runs from a clone.
 
-The counts behind the text: searching for the payloads' bytes zeroed 2 of the 8 inline payloads of its test volume;
-on `win11refsmini` (the banner's sample) all 8 inline payloads also occur in its MLog pages, and its bundle's
-`summary --json` / `integrity --json` (partition at 16 MiB) differ from the image's only in `image`, which names the
-bundle; the extract example is a bundle of `win11refstestmftecmd`; the identical-output test covered six volumes.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 

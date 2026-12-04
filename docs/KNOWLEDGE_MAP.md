@@ -33,7 +33,7 @@ only, and the sync step regenerates.
 | [OBJ_LINK.md](attributes/OBJ_LINK.md) | $OBJ_LINK is the object → name backpointer. | GN_AMGR_SA_001, MD_ATTR_003, MD_ATTR_RA_006, MD_LK_RA_005, MD_LK_RA_006, MD_LK_RA_007, MD_LK_RA_008, MD_LK_RA_009 |
 | [REPARSE.md](attributes/REPARSE.md) | The reparse index is a system table (table schema 0x160): it is not an attribute and never an embedded sub-record … | FS_OTBL_RA_005, FS_REPS_RA_001 |
 | [REPARSE_POINT.md](attributes/REPARSE_POINT.md) | $REPARSE_POINT stores the inline REPARSE_DATA_BUFFER for a reparse point — a symlink, junction, mount point, or … | FS_REPS_RA_002, FS_REPS_RA_003, FS_REPS_RA_005, MD_ATTR_RA_010, MD_ATTR_RA_012, MD_ATTR_RA_016 |
-| [SNAPSHOT.md](attributes/SNAPSHOT.md) | $SNAPSHOT is the per-stream snapshot metadata for file versioning (embedded type 0xB0; in the 26100 and later drivers). | CT_DRNT_RA_001, FS_SNAP_RA_001, GN_SNAP_SA_001, MD_ADS_RA_004, MD_ATTR_RA_018, MD_DEL_RA_004, MD_SNAP_RA_002, MD_SNAP_RA_003, MD_SNAP_RA_004, MD_SNAP_RA_005, MD_SNAP_RA_008, MD_SNAP_RA_009, MD_SNAP_RA_010 |
+| [SNAPSHOT.md](attributes/SNAPSHOT.md) | $SNAPSHOT is the per-stream snapshot metadata for file versioning (embedded type 0xB0; in the Windows 11 24H2 and later drivers). | CT_DRNT_RA_001, FS_SNAP_RA_001, GN_SNAP_SA_001, MD_ADS_RA_004, MD_ATTR_RA_018, MD_DEL_RA_004, MD_SNAP_RA_002, MD_SNAP_RA_003, MD_SNAP_RA_004, MD_SNAP_RA_005, MD_SNAP_RA_008, MD_SNAP_RA_009, MD_SNAP_RA_010 |
 | [STANDARD_INFORMATION.md](attributes/STANDARD_INFORMATION.md) | $STANDARD_INFORMATION ($SI) holds an object's timestamps, file attributes, SecurityId and change-journal … | FN_DTBL_001, FN_LINK_002, FN_LINK_003, FS_OTBL_RA_008, FS_SNAP_RA_001, MD_ATTR_RA_015, MD_CS_RA_003, MD_DDIR_001, MD_DDIR_002, MD_DDIR_003, MD_DDIR_004, MD_DDIR_006, MD_FTBL_001, MD_FTBL_002, MD_FTBL_003, MD_FTBL_004, MD_FTBL_006, MD_INTG_RA_001, MD_SI_RA_002, MD_SI_RA_004, MD_SI_RA_005, MD_SI_RA_006, MD_SI_RA_007, MD_SI_RA_008, MD_SI_RA_010, MD_SI_RA_011, MD_SI_RA_012, MD_SI_RA_013, MD_SI_RA_014, MD_SI_SA_001, MD_SI_SA_002, MD_TS_RA_001, MD_TS_RA_002, MD_TS_RA_004, MD_TS_RA_008 |
 | [VOLUME_INFORMATION.md](attributes/VOLUME_INFORMATION.md) | $VOLUME_INFORMATION is the volume-level metadata — version, flags, label, and timestamps. | FS_OTBL_RA_004, FS_VINF_001, FS_VOLI_RA_001, FS_VOLI_RA_002 |
 
@@ -60,7 +60,7 @@ only, and the sync step regenerates.
 | [reverse_index.md](structures/reverse_index.md) | Type 0x20 is the per-object FileId-resolution index: rows keyed by a FileId (object reference / child index) … | FN_DTBL_003, MD_CS_RA_002, MD_DISK_RA_009 |
 | [schema_table.md](structures/schema_table.md) | The Schema Table (roots #3/#9, schema 0xe060) is self-describing: it contains one entry per table type used by the volume. | FN_LINK_003, FS_PCTB_RA_001, FS_SCHM_001, FS_SCHM_RA_002, FS_SCHM_RA_003, FS_SCHM_RA_005, FS_SCHM_RA_008, FS_SCHM_RA_009, FS_SCHM_RA_010, FS_SCHM_RA_011, FS_SCHM_RA_012, FS_SCHM_RA_013, FS_SECD_RA_003, FS_VBR_RA_015, GN_IDXR_RA_005, MD_TS_RA_005, MD_UNSUP_RA_001 |
 | [security_descriptors.md](structures/security_descriptors.md) | ReFS uses a centralised, content-addressed security model … | FS_OTBL_SA_006, MD_DDIR_006 |
-| [supb.md](structures/supb.md) | The Superblock is the fixed-location volume anchor that points to the two alternating checkpoints. | FS_CHKP_005, FS_SUPB_001, FS_SUPB_002, FS_SUPB_003, FS_SUPB_004, FS_SUPB_005, FS_SUPB_007, FS_SUPB_RA_003, FS_UPGD_RA_001 |
+| [supb.md](structures/supb.md) | The Superblock is the fixed-location volume anchor that points to the two alternating checkpoints. | FS_CHKP_005, FS_SUPB_001, FS_SUPB_002, FS_SUPB_003, FS_SUPB_004, FS_SUPB_005, FS_SUPB_006, FS_SUPB_007, FS_SUPB_RA_003, FS_UPGD_RA_001 |
 | [system_oids.md](structures/system_oids.md) | ReFS reserves the OIDs below 0x700 for internal use; user directories start at 0x701. | FS_OTBL_003, FS_OTBL_005, FS_OTBL_RA_001, FS_OTBL_RA_003, FS_OTBL_RA_005, FS_OTBL_SA_004, FS_OTBL_SA_005, FS_REPS_RA_001, FS_SCHM_RA_001, FS_SECD_RA_001, MD_SECT_001 |
 | [trash_table.md](structures/trash_table.md) | The Trash Table (OID 0x0D, schema 0xe0d0) is an asynchronous deletion queue. | CT_MISC_002, FS_OTBL_RA_008 |
 | [upcase_table.md](structures/upcase_table.md) | The Upcase Table (a failover pair, OID 0x08 and OID 0x07, schema 0xe090) stores the Unicode … | FS_UPCS_001, MD_CS_RA_001 |
@@ -152,7 +152,7 @@ only, and the sync step regenerates.
 ## 2. Findings → the pages that cite them
 
 Before changing a finding, correct every page listed on its row in the same commit. The
-The **163 rows citing more than one page** are not duplication to be consolidated:
+The **164 rows citing more than one page** are not duplication to be consolidated:
 a finding is cited where a page declares what backs its statements, and one finding legitimately
 backs statements on several pages. Measured 2026-09-11: 540 of the 557 citations in the tree sit
 in a `## Evidence` section, and no concept is explained redundantly. What must not happen is two
@@ -251,7 +251,7 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 | `CT_CTBL_005` | — | CONFIRMED |  | [container_table.md](structures/container_table.md) |
 | `CT_CTBL_006` | — | CONTRADICTED |  | [container_table.md](structures/container_table.md) |
 | `CT_CTBL_007` | — | CONFIRMED |  | [container_table.md](structures/container_table.md) |
-| `CT_CTBL_008` | — | INFERRED |  | [container_table.md](structures/container_table.md) |
+| `CT_CTBL_008` | — | CONFIRMED |  | [container_table.md](structures/container_table.md) |
 | `CT_CTBL_009` | — | CONFIRMED |  | [container_table.md](structures/container_table.md) |
 | `CT_CTBL_010` | — | CONTRADICTED |  | [container_table.md](structures/container_table.md) |
 | `CT_CTBL_011` | — | CONTRADICTED |  | [container_table.md](structures/container_table.md) |
@@ -384,7 +384,7 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 | `FS_SUPB_003` | — | CONFIRMED |  | [supb.md](structures/supb.md) |
 | `FS_SUPB_004` | — | CONFIRMED |  | [supb.md](structures/supb.md) |
 | `FS_SUPB_005` | E2 | CONFIRMED | 5 | [bootstrap_chain.md](concepts/bootstrap_chain.md), [checksum_architecture.md](concepts/checksum_architecture.md), [forensic_analysis_workflow.md](concepts/forensic_analysis_workflow.md), [redundancy.md](concepts/redundancy.md), [supb.md](structures/supb.md) |
-| `FS_SUPB_006` | — | CONFIRMED |  | [page_references.md](structures/page_references.md) |
+| `FS_SUPB_006` | — | CONFIRMED | 2 | [page_references.md](structures/page_references.md), [supb.md](structures/supb.md) |
 | `FS_SUPB_007` | — | CONFIRMED | 5 | [bootstrap_chain.md](concepts/bootstrap_chain.md), [checksum_architecture.md](concepts/checksum_architecture.md), [forensic_analysis_workflow.md](concepts/forensic_analysis_workflow.md), [redundancy.md](concepts/redundancy.md), [supb.md](structures/supb.md) |
 | `FS_SUPB_RA_001` | E2 | CONFIRMED |  | [page_header.md](structures/page_header.md) |
 | `FS_SUPB_RA_002` | E2+RD | CONFIRMED |  | [checksum_architecture.md](concepts/checksum_architecture.md) |
@@ -450,7 +450,7 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 | `GN_IDENT_RA_001` | RD | CONFIRMED |  | [file_ids.md](concepts/file_ids.md) |
 | `GN_IDXH_001` | — | CONFIRMED |  | [btree_node.md](structures/btree_node.md) |
 | `GN_IDXH_002` | — | ENRICHED |  | [btree_node.md](structures/btree_node.md) |
-| `GN_IDXH_003` | — | CONFIRMED |  | [btree_node.md](structures/btree_node.md) |
+| `GN_IDXH_003` | E2 | CONFIRMED |  | [btree_node.md](structures/btree_node.md) |
 | `GN_IDXR_001` | E2 | CONFIRMED |  | [btree_node.md](structures/btree_node.md) |
 | `GN_IDXR_002` | E2 | CONFIRMED |  | [btree_node.md](structures/btree_node.md) |
 | `GN_IDXR_003` | E2 | CONFIRMED |  | [btree_node.md](structures/btree_node.md) |
@@ -471,7 +471,7 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 | `GN_KSR_SA_001` | — | NOT_TESTED |  | [driver_architecture.md](concepts/driver_architecture.md) |
 | `GN_OOP_SA_001` | — | NOT_TESTED |  | [architecture.md](concepts/architecture.md) |
 | `GN_PAGE_001` | E1 | CONFIRMED | 2 | [page_header.md](structures/page_header.md), [tool_artifact_map.md](tools/tool_artifact_map.md) |
-| `GN_PAGE_002` | — | CONFIRMED |  | [page_header.md](structures/page_header.md) |
+| `GN_PAGE_002` | E2 | CONFIRMED |  | [page_header.md](structures/page_header.md) |
 | `GN_PAGE_003` | — | CONFIRMED |  | [page_header.md](structures/page_header.md) |
 | `GN_PAGE_004` | E2 | CONFIRMED |  | [page_header.md](structures/page_header.md) |
 | `GN_PAGE_005` | E2 | CONFIRMED |  | [page_header.md](structures/page_header.md) |
@@ -484,7 +484,7 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 | `GN_PREF_003` | — | CONFIRMED |  | [page_references.md](structures/page_references.md) |
 | `GN_PREF_RA_004` | RD | CONFIRMED |  | [page_references.md](structures/page_references.md) |
 | `GN_SNAP_SA_001` | E2 … | INFERRED | 4 | [SNAPSHOT.md](attributes/SNAPSHOT.md), [snapshots_versioning.md](concepts/snapshots_versioning.md), [what_survives.md](concepts/what_survives.md), [tool_artifact_map.md](tools/tool_artifact_map.md) |
-| `GN_TREE_RP_003` | RD | CONFIRMED |  | [btree_node.md](structures/btree_node.md) |
+| `GN_TREE_RP_003` | E2+RD | CONFIRMED |  | [btree_node.md](structures/btree_node.md) |
 | `GN_UTIL_SA_001` | E2 … | NOT_TESTED |  | [btree_node.md](structures/btree_node.md) |
 | `GN_VCB_SA_001` | E2+RD | CONFIRMED |  | [driver_evolution.md](concepts/driver_evolution.md) |
 | `GN_WSL_SA_001` | — | NOT_TESTED |  | [architecture.md](concepts/architecture.md) |
@@ -680,4 +680,4 @@ Rows read in register order. A mention in `changelog.md` does not count as docum
 | `MD_DATA_RA_026` | RD | CONFIRMED | internal-only: a defect of this project's reader, fixed in 1.10 |
 
 ---
-*Generated by `build_docs_index.py` — 98 pages indexed, 487 of 503 register rows cited, 163 cited on more than one page. The claim register is `analysis/reference_table.csv`.*
+*Generated by `build_docs_index.py` — 98 pages indexed, 487 of 503 register rows cited, 164 cited on more than one page. The claim register is `analysis/reference_table.csv`.*

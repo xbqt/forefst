@@ -20,6 +20,9 @@ This script assembles content/ from them:
   * groups the Concepts into subsections (General first)
   * publishes the worked examples as pages of Tools, in the groups of TOOL_GROUPS (each at /tools/examples/<name>/)
   * generates Tools > Releases from the changelog's release headings (releases_page)
+  * generates the "All fields" page (content/fields.md, /fields/, in the top menu: hugo.toml) from the structure and
+    attribute pages' own field tables (field_index.py), gives every row of those tables an anchor the page links to,
+    and every glossary term an anchor (glossary_anchors)
   * drops the `$CBW4` page and its inline mentions (a debunked prior-work name)
   * unwraps links to files the site does not publish (README, knowledge map, CONTRIBUTING, …)
 
@@ -30,6 +33,8 @@ or prose artifact. Keep it green.
 import os, re, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import field_index                  # noqa: E402  Structures > Field index, generated from the pages' field tables
 def _default_docs():
     # Locate the docs/ tree by content (a dir holding concepts/ + structures/), so this works whether
     # website/ lives inside docs/ (docs/website/ -> docs is the parent), beside docs/, or beside forefst/.
@@ -495,13 +500,47 @@ def site_shortcodes(body):
 SITE_DESC_RE = re.compile(r'<!--\s*site:\s*description\s+"([^"]+)"\s*-->[ \t]*\n?')
 
 
-def transform(src_path, group=None, weight=None, sort=None, url=None):
+def site_body(src_path, with_desc=False):
+    """A docs page's body as the site publishes it (shortcode markers turned into shortcodes, footer and findings
+    comment dropped, de-jargoned, emptied table columns dropped), before the row anchors and the diagrams. The field
+    index (field_index.py) reads its tables from this same text."""
     raw = site_shortcodes(open(src_path, encoding="utf-8").read())
     m = SITE_DESC_RE.search(raw)
     raw = SITE_DESC_RE.sub("", raw)
     body = dejargon(scrub_cbw4(unwrap_unpublished_links(strip_footer(raw))))
     body = _drop_empty_table_cols(body)
+    return (body, m) if with_desc else body
+
+
+# 1.14.2 (the field index, round 3): a glossary term is a definition-list term (`**Term**` on its line, `: ...` on the
+# next), which the site's Markdown renderer gives no id, so a link to `glossary/#not-written` -- the "All fields" page's
+# bottom line, the glossary's own "See also" links -- had nothing to land on. Each term gets an empty anchor whose id is
+# the bold term's text formed as a heading id (field_index.glossary_id); the source page is unchanged.
+GLOSSARY_TERM_RE = re.compile(r"^\*\*(.+?)\*\*")
+
+
+def glossary_anchors(body):
+    lines, used = body.split("\n"), set()
+    for i in range(len(lines) - 1):
+        m = GLOSSARY_TERM_RE.match(lines[i])
+        if not m or not lines[i + 1].startswith(": "):
+            continue
+        gid = field_index.glossary_id(m.group(1))
+        if not gid or gid in used:
+            continue
+        used.add(gid)
+        lines[i] = '<span id="%s" class="gl-a"></span>%s' % (gid, lines[i])
+    return "\n".join(lines)
+
+
+def transform(src_path, group=None, weight=None, sort=None, url=None):
+    body, m = site_body(src_path, with_desc=True)
     desc = " ".join(m.group(1).split()) if m else lead_description(body)
+    rel = os.path.relpath(src_path, DOCS).replace(os.sep, "/")
+    # 1.14.2 (the field index): every row of a field table gets an anchor the index links to; every glossary term one
+    body = field_index.anchor_rows(rel, body)
+    if rel == "glossary.md":
+        body = glossary_anchors(body)
     body = inject_diagram(body, os.path.basename(src_path))
     title = first_h1(body) or os.path.splitext(os.path.basename(src_path))[0].replace("_", " ").title()
     sort_val = sort if sort is not None else sort_key(title)
@@ -682,6 +721,14 @@ def build():
     if rel:
         write(os.path.join(CONTENT, "tools", "releases.md"), rel)
         counts["tools(releases)"] = 1
+
+    # All fields (1.14.2): one line per row of every field table of the structure and attribute pages,
+    # generated from site_body() so it cannot drift from them (field_index.py; check_field_index.py verifies it)
+    if os.path.exists(os.path.join(DOCS, field_index.INDEX_REL)):
+        sys.exit("build.py: docs/%s exists, but the field index is generated: remove it" % field_index.INDEX_REL)
+    ns, nr, nk = field_index.write(CONTENT, DOCS, site_body, STRUCTURE_GROUPS)
+    counts["fields (All fields)"] = 1
+    print(f"all fields: {nr} fields in {ns} structures ({nk} offset tables skipped, each with its reason)")
 
     # Glossary
     gl = os.path.join(DOCS, "glossary.md")

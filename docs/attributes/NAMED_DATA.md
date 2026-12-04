@@ -37,12 +37,25 @@ Key layout (3.7 and later; offsets from `key+0x08`, `key+0x00` holding the value
 
 ### The key has two forms, and ReFS 3.4 uses the other one
 
-The row's key identifies the attribute, and its layout changed with the instance marker:
+The row's key identifies the attribute, and its layout changed with the instance marker. Both tables start at
+`key+0x08`, where the two forms part.
 
-| Version | key+0x08 | Attribute type | Stream name starts at |
-|---------|----------|----------------|-----------------------|
-| 3.7 and later | instance marker (`0x80000002` / `0x80000001`) | key+0x0C | key+0x10 |
-| 3.4 | *(no marker)* | key+0x08 | key+0x0C |
+**Key** (format 3.7 and later; from key+0x08):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x08 | 4 | Instance marker | `0x80000002` (or `0x80000001`) |
+| 0x0C | 4 | Attribute type | the type code and subtype (`0x000500B0` for a named stream) |
+| 0x10 | var | Stream name | UTF-16LE, no terminator: its length comes from the key length |
+
+Rows in **bold** differ from format 3.7 and later.
+
+**Key** (format 3.4; from key+0x08):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| **0x08** | **4** | **Attribute type** | **no instance marker: the type comes first** |
+| **0x0C** | **var** | **Stream name** | **UTF-16LE, no terminator: 4 bytes earlier than from 3.7** |
 
 A reader that matches only the marker form finds no alternate data streams at all on a ReFS 3.4 volume — not
 because there are none, but because every key fails the test. The same marker-less rows also survive on volumes
@@ -62,14 +75,14 @@ The type-0xB0 value header, shared with `$SNAPSHOT`:
 |--------|------|-------|-------------|
 | 0x00 | 2 | Padding | 0 |
 | 0x02 | 2 | Attribute flags | 0x0000 for an inline ADS; bit 0x1000 marks the extent-backed form (see [ADS vs snapshot](#ads-vs-snapshot)) |
-| 0x04 | 4 | Data-area size | value length − 12 |
+| 0x04 | 4 | Data-area size | the size of the content that follows the header; the value can be longer, with zero bytes after the content |
 | 0x08 | 4 | Content offset | 0x0C |
 | 0x0C | 4 | Summary size | 0x30 (48) |
 | 0x10 | 2 | StreamSummary flags | 0 = ADS, 2 = snapshot — the discriminator (see below) |
 | 0x12 | 6 | Reserved | 0 |
 | 0x18 | 8 | Allocated size | equal to the stream size for an inline ADS (its bytes are stored packed); the allocation of an extent-backed one |
 | 0x20 | 8 | Stream size | logical content length |
-| 0x28 | 8 | Valid data length | equal to the stream size on every type-0xB0 row of the corpus (5,578) |
+| 0x28 | 8 | Valid data length | equal to the stream size on every type-0xB0 row measured |
 | 0x30 | 8 | Total allocated | usually equals allocated size |
 | 0x38 | 2 | Checksum type | as for [$DATA](DATA.md#checksum-fields); not a residency flag. 0 on v3.4 |
 | 0x3A | 2 | Integrity algorithm | as for [$DATA](DATA.md#checksum-fields) |
@@ -182,21 +195,11 @@ reads only the name row cannot see. The page is documented against the project's
 
 The measurements behind the text:
 
-- Stream names: 0 of 254 type-0xB0 stream names and 0 of 3,830 reverse-index names carry a terminator. Worked case
-  (`win11refs2g`, 38-byte key): `6a00…` value_length, marker `0x80000002`, type `0xB0` subtype `0x0005`, then 22
-  bytes of name ending `34 00` with no NUL.
-- The attribute-flags bit 0x1000: over 5,667 ADS rows, 763 of 763 rows carrying it take the extent-backed form and
-  4,904 of 4,904 without it are variable-length with inline content; over the 8,353 marker-form 0xB0 rows (57
-  images), the bit is set on exactly the 844 that are not inline (729 extent-backed + 115 snapshot entries) and clear
-  on exactly the 7,509 that are. 0x5000 is read on 12 extent-backed SmartScreen rows (two streams on six copies of
-  one volume).
-- `val[0x44] = 0x1000` on 729 of 729 extent-backed ADS rows.
-- The 2 KiB boundary: 8,238 named streams (7,505 inline, 4 empty, 729 extent-backed); 6,367 of them on format 3.14
-  volumes, where no inline stream reaches 2,048 bytes; the 1,871 on formats 3.7, 3.9 and 3.10 are all of 47 bytes or
-  less.
-- Below 2 KiB and extent-backed: 13 rows, three distinct streams — `adstest` (created by a stream snapshot) and the
-  SmartScreen streams of `hadlinkgit.exe` and `Git-2.54.0-64-bit.exe`, repeated on six copies of
-  `win11refslasttests`.
+- The 2 KiB boundary: on format 3.14 no inline named stream reaches 2,048 bytes; the named streams on 3.7, 3.9 and
+  3.10 are all small (tens of bytes).
+
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: FS_SNAP_RA_001, MD_ADS_RA_001, MD_ADS_RA_002, MD_ADS_RA_003, MD_ADS_RA_004, MD_ADS_RA_005, MD_ATTR_007,
                MD_ATTR_RA_018, MD_DATA_RA_010, MD_DATA_RA_027, MD_FTBL_007, MD_INTG_RA_005, MD_SNAP_RA_005 -->

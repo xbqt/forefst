@@ -47,11 +47,12 @@ own object record.
 - refs.sys opens each pair with `MsCreateDurableFailoverTableObject`, which looks up both records, and neither copy
   is a primary.
 - For the Logfile Information and Upcase tables the driver reads the first copy of its order and the other only when
-  that copy fails; for the other two pairs, which copy it reads first was not read.
+  that copy fails; for the reparse index, every insert and delete runs on 0x540 then 0x541, and the enumeration reads
+  0x540 unless it fails; for the Volume Information, which copy it reads first was not read.
 - When neither copy passes its check, refs.sys does not open the table; the tools read the first copy that can be
   read, as it is, and say so.
 
-On the 117 ReFS volumes of the corpus measured, the two copies of every pair hold the same rows.
+The two copies of every pair hold the same rows.
 
 | Copies, in the order refs.sys passes them | Table |
 |---------|---------|
@@ -68,18 +69,47 @@ its I/O metrics, one generation at a time: a generation is opened every 600 seco
 had I/O in it, and a dismount closes one more. At most 720 generations are kept (five days of 10-minute generations);
 the oldest are trimmed.
 
-| Row | Size | Content |
-|-----|------|---------|
-| Key | 16 bytes | The value's first 16 bytes: the generation's time (FILETIME), then the u64 below |
-| Generation totals | 80 bytes | Two per generation: +0x08 is 0 or 1 (the driver's read/write type), then seven 64-bit totals |
-| Container metrics | 44 bytes | One per container and direction with I/O: +0x08 is the container number × 2 plus the read/write bit, then two counters and a 32-bit map |
+The table holds two kinds of rows: two generation-totals rows per generation, and one container-metrics row per
+container and direction that had I/O in it. Each row's key is its value's first 16 bytes.
 
-The table's root data holds the number of generations (u32 at +0x04).
+**Key** (16 bytes; format 3.10 and later):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 8 | Generation | the generation's time, a FILETIME |
+| 0x08 | 8 | Row selector | 0 or 1 on a generation-totals row; the container number × 2 plus the read/write bit on a container-metrics row |
+
+**Generation totals** (80 bytes; format 3.10 and later):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 8 | Generation | the key's generation time |
+| 0x08 | 8 | Read/write type | 0 or 1 (which value is read and which write: not decoded) |
+| 0x10 | 56 | Totals | seven u64 totals (what each counts: not decoded) |
+| 0x48 | 8 | (not decoded) | 0 |
+
+**Container metrics** (44 bytes; format 3.10 and later):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 8 | Generation | the key's generation time |
+| 0x08 | 8 | Container and direction | the container number × 2 plus the read/write bit |
+| 0x10 | 8 | First counter | what it counts: not decoded |
+| 0x18 | 8 | Second counter | what it counts: not decoded |
+| 0x20 | 1 | Map offset | 0x28 |
+| 0x21 | 1 | Map size | in 32-bit units |
+| 0x28 | 4 | Map | a 32-bit map (what it marks: not decoded) |
+
+**Root data** (512 bytes; format 3.10 and later):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x04 | 4 | Generation count | the number of generations the table holds |
 
 **What it tells.** The generation times record when the volume had I/O: on a volume mounted for hours they step by
 600 seconds, and a mount of a few minutes leaves about one generation. Each container row says which
 part of the volume had I/O in that generation. The one volume measured that was formatted with heat gathering
-disabled holds generations too (3). The table can be empty: it holds no generation on 16 of the 112 corpus volumes of 3.10 and later. Not
+disabled holds generations too (3). The table can be empty: it holds no generation on some volumes of 3.10 and later. Not
 decoded: what the counters and the map count, and which read/write value is which.
 
 ## Security Descriptor Table (OID 0x530)
@@ -218,7 +248,7 @@ Object Table on disk; it appears to be an in-memory-only construct used during m
 
 The OID classification (`RefsIsSystemObjectId` true for `OID <= 0x6FF AND OID != 0x600`; 0x700 user boundary in
 `MsSetMinimumNewObjectId`) is read in the decompiled driver; the first user OID 0x701 and "only directories draw user
-OIDs" are read on 26100.9444.
+OIDs" are read on Windows 11 24H2.
 
 The OID-to-purpose map, the failover pairs, the OID 0x520 FS-Metadata-directory identity (it is a directory, not a
 security map), the per-version child contents, and the degenerate-child layouts are measured on the disk across the
@@ -226,12 +256,12 @@ corpus and corroborated by the named driver functions: `CreateDownlevelDegenerat
 `OpenFileSystemFile`, `InitializeReparseIndexTable`, `OpenSecurityFile`, `InitializeDasdFile`.
 
 The heat engine table (OID 0x30) is read in the driver's heat engine (`CmsVolumeHeatEngine::Initialize`, `Persist`,
-`TrimPersistedEntries`, on every symbolled 26100 and Insider build held) and measured on all 112 corpus volumes of 3.10 and
+`TrimPersistedEntries`, on every symbolled Windows 11 24H2 and Insider build held) and measured on every test volume of 3.10 and
 later: schema 0xe130 at its root, two total rows per generation, the generation count in its root data, and 600-second
 steps on the volumes mounted for hours.
 
-The counts behind the text: OID 0x30 is present on all 112 corpus volumes of 3.10 and later and absent on all 12 of 3.4 / 3.7 / 3.9; the Change Journal's file id is 0x501 on the 36 corpus volumes with a journal; the two copies of
-every failover pair hold the same rows on 117 of 117 ReFS volumes.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

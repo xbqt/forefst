@@ -1,0 +1,13 @@
+{{- /* The stylesheet of the "All structure fields" page (assets/css/field-index.css) and, on that page, its script
+       (static/js/field-index.js). Written by build.py (field_index.py), never by hand:
+         {{< field-index-assets "index" >}}  on "All structure fields" (the CSS and the filters' script);
+         {{< field-index-assets >}}          at the end of every page whose field-table rows carry the index's anchors
+                                             (the CSS only: a linked row clears the sticky top bar and is marked). */ -}}
+{{- if not (.Page.Store.Get "fi-assets") -}}
+{{- .Page.Store.Set "fi-assets" true -}}
+{{- $css := resources.Get "css/field-index.css" | minify | fingerprint -}}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}">
+{{- end -}}
+{{- if eq (.Get 0) "index" }}
+<script src="{{ "js/field-index.js" | relURL }}" defer></script>
+{{- end -}}

@@ -26,10 +26,10 @@ new on-disk format, WSL borrows two NT extension points that ReFS already stores
 For the analyst, the two differ in who reads them:
 
 - The special-file **reparse tags** are opaque to `refs.sys`: it stores and returns them, and their WSL meaning
-  comes from the WslFs / lxcore minifilters (the 17134, 26100 and Insider drivers read have no code for these tag
+  comes from the WslFs / lxcore minifilters (the Windows 10 1803, Windows 11 24H2 and Insider drivers read have no code for these tag
   values).
-- The **`$LX*` EAs** are read by `refs.sys` itself on the 26100.8115 and Insider 29574 drivers read
-  (`RefsQueryLxMetadataEa`: it checks that `$LXDEV` is 8 bytes and splits the major and minor numbers); the 17134
+- The **`$LX*` EAs** are read by `refs.sys` itself by the Windows 11 24H2 driver and an Insider driver read
+  (`RefsQueryLxMetadataEa`: it checks that `$LXDEV` is 8 bytes and splits the major and minor numbers); the Windows 10 1803
   driver has no such code.
 
 Either way they survive intact on disk, and a forensic decode can read them without the WSL stack being present.
@@ -105,9 +105,9 @@ How the three attributes relate:
 the file *type* and the low bits encode the permission triad plus the setuid / setgid / sticky bits. The
 type bits agree with the reparse tag, so the two can be checked against each other: on the volume measured, the
 character device reads `0o20666`, the block device `0o60660` and the FIFO `0o10644`. On the corpus they agree on every
-record that carries `$LXMOD` (23, on the three WSL volumes): a FIFO, character or block device or socket carries its
+record that carries `$LXMOD` (on the WSL volumes measured): a FIFO, character or block device or socket carries its
 WSL tag, the symlink the Windows symlink tag, and a regular file or a directory no tag; `$SI+0x54` repeats the tag on
-all 23. No write measured left a record where they disagree.
+every one. No write measured left a record where they disagree.
 The permission and special bits show an examiner the privileges an executable was meant to run with (a setuid-root
 binary, say) that Windows ACLs would never express in Linux terms.
 
@@ -157,8 +157,8 @@ copied ext4 symlink) is a genuine `0xA000001D`, and its UTF-8 target is recovera
 ## Version and state differences
 
 `$LX*` EA parsing is a property of the driver build, not of the volume format. The decode function
-`RefsQueryLxMetadataEa` is present in the Windows 11 (26100) and Insider drivers but **absent from the Windows 10
-17134 driver** (the v3.4 one), which stores these EAs as opaque blobs without interpreting them.
+`RefsQueryLxMetadataEa` is present in the Windows 11 24H2 and Insider drivers but **absent from the Windows 10
+Windows 10 1803 driver** (the v3.4 one), which stores these EAs as opaque blobs without interpreting them.
 
 The reparse-tag *values* `0x80000023`–`0x80000026` match no constant in **any** `refs.sys` build examined: the
 file-system driver carries no code for them at all, confirming they are minifilter-owned and opaque to ReFS
@@ -205,8 +205,8 @@ name, and the `_FILE_STAT_LX_INFORMATION` destination offsets — are documented
 ## Evidence
 
 `RefsQueryLxMetadataEa` reads the four EAs out of the `$EA` chain and copies them into
-`_FILE_STAT_LX_INFORMATION`, gating each `$LX*` on its exact value length (E2) — present in the 26100 and
-Insider drivers, absent from the 17134 driver. The four `$LX*` EAs (4/4/4/8 bytes), the four `LX_*` / `AF_UNIX`
+`_FILE_STAT_LX_INFORMATION`, gating each `$LX*` on its exact value length (E2) — present in the Windows 11 24H2 and
+Insider drivers, absent from the Windows 10 1803 driver. The four `$LX*` EAs (4/4/4/8 bytes), the four `LX_*` / `AF_UNIX`
 reparse tags, the `$LXMOD` `S_IFMT` modes (chr `0o20666`, blk `0o60660`, fifo `0o10644`), the `$LXDEV`
 major:minor encoding, the device-node-only `$LXDEV` rule, and the LX_SYMLINK producibility rule (an
 absolute-Linux-path or copied ext4 symlink writes `0xA000001D` with a UTF-8 target at buffer +0x0C; a
@@ -225,7 +225,7 @@ each on purpose:
 - **By reparse tag** — selects files whose *type* is a WSL special file (the `LX_*` / `AF_UNIX` tags). This
   is what `forefst files --filter wsl` uses.
 - **By WSL metadata EA** — selects files that carry the `$LX*` ownership/mode EAs (surfaced as the Linux
-  mode). This is what `refsanalysis attributes --filter wsl` uses.
+  mode). This is what `refsanalysis attributes --filter wsl` uses (refsanalysis runs only with forefst 1.14.0).
 
 They select different sets of files, and **the two counts need not match**: a special file always has a reparse
 tag, but the `$LX*` EAs are only written when the volume was mounted with `-o metadata`, and a plain file

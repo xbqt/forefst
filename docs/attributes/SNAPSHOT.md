@@ -1,7 +1,7 @@
 # $SNAPSHOT
 <!-- site: description "Stream snapshots: a file's earlier content, frozen under a new stream id so that later writes leave it recoverable." -->
 
-`$SNAPSHOT` is the per-stream snapshot metadata for file versioning (embedded type 0xB0; in the 26100 and later drivers).
+`$SNAPSHOT` is the per-stream snapshot metadata for file versioning (embedded type 0xB0; in the Windows 11 24H2 and later drivers).
 
 - A snapshot keeps a stream's current content under a new sub-stream id (0x1001, 0x1002, …), so the prior bytes
   survive later writes to the file.
@@ -18,7 +18,7 @@
 | Instances | multi-instance (marker 0x80000002) |
 | Where it lives | the file's record; on every snapshot entry measured, the embedded name row's value |
 | Size | 116 bytes, fixed |
-| Added in | not known: the code is in the 26100 and Insider drivers read and not in the 3.4 driver (17134); no 3.7 to 3.10 driver is held. Snapshot entries are seen only on 3.14 volumes in the corpus |
+| Added in | not known: the code is in the Windows 11 24H2 and Insider drivers read and not in the 3.4 driver (Windows 10 1803); no 3.7 to 3.10 driver is held. Snapshot entries are seen only on 3.14 volumes in the corpus |
 
 ## Value layout
 
@@ -33,7 +33,7 @@ The value (the type-0xB0 value header, shared with ADS; a snapshot value is alwa
 |--------|------|-------|-------------|
 | 0x00 | 2 | Padding | 0 |
 | 0x02 | 2 | Attribute flags | 0x1C00 for a snapshot (= 0x0400 \| 0x0800 \| 0x1000; see [the attribute-flag bits](#ads-vs-snapshot-and-the-attribute-flag-bits)); for ADS, 0x0000 (inline) or 0x1000 / 0x5000 (extent-backed) |
-| 0x04 | 4 | Data-area size | value length − 12 (0x68 for a snapshot) |
+| 0x04 | 4 | Data-area size | the size of the content that follows the header: 0x68 for a snapshot |
 | 0x08 | 4 | Content offset | 0x0C |
 | 0x0C | 4 | Summary size | 0x30 (48) |
 | 0x10 | 2 | StreamSummary flags | 2 = snapshot, 0 = ADS — the discriminator |
@@ -45,8 +45,10 @@ The value (the type-0xB0 value header, shared with ADS; a snapshot value is alwa
 | 0x38 | 2 | Checksum type | the table's checksum type, as for [$DATA](DATA.md#checksum-fields) (not a residency flag) |
 | 0x3A | 2 | Integrity algorithm | as for [$DATA](DATA.md#checksum-fields) |
 
-The region beyond 0x3C in the 116-byte form (snapshot entries, and also extent-backed ADS, where `+0x44` reads
-0x1000); an inline ADS holds its content there instead:
+The 116-byte form continues beyond 0x3C on snapshot entries and on extent-backed ADS (where `+0x44` reads 0x1000); an
+inline ADS holds its content there instead.
+
+**Beyond 0x3C** (the tail of the 116-byte form):
 
 <!-- site: hexfig-rows "attr_snapshot_win11refs2tsnapshots" "more" -->
 
@@ -135,17 +137,11 @@ The page is documented against the project's claim register. See [how this was v
 
 The measurements behind the text:
 
-- 115 snapshot entries in the corpus, all in embedded records' name-row values, all with `val[0x02] = 0x1C00`; no
-  other 0xB0 row carries bit 0x0400. Bit 0x1000 is also on 729 extent-backed ADS rows, 728 of them on files with no
-  snapshot entry.
-- The rebuild rule: after it, 8 of 8 current files and 20 of 20 prior versions of a lab family (`win11refs8g`,
-  `snapfile_NN.txt`) are byte-exact against the generator's specification. Worked case: `snapfile_03.txt`'s current
-  stream owns file VCNs 4 and 5 only; VCNs 0–2 are in snapshot 0x1001 and VCN 3 in 0x1002.
-- The exceptions: `t12_small.bin` on `lab314_main_step2` (snapshotted while inline, then rewritten whole at 3,000
-  bytes) carries no snapshot sub-record; `del_snap` on `lab314_main` (a deleted snapshotted file) yields metadata
-  only.
-- A snapshot of an unmodified 600-byte inline stream moves its live stream to `snapshot-shared`
-  (`t12_inline_kept.bin`, `lab314_main_step2`).
+- Every snapshot entry measured is in an embedded record's name-row value, with `val[0x02] = 0x1C00`; no other 0xB0
+  row carries bit 0x0400. Bit 0x1000 is also on extent-backed ADS rows, nearly all on files with no snapshot entry.
+
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: CT_DRNT_RA_001, FS_SNAP_RA_001, GN_SNAP_SA_001, MD_ADS_RA_004, MD_ATTR_RA_018, MD_DEL_RA_004,
                MD_SNAP_RA_002, MD_SNAP_RA_003, MD_SNAP_RA_004, MD_SNAP_RA_005, MD_SNAP_RA_008, MD_SNAP_RA_009,

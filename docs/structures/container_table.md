@@ -13,26 +13,29 @@ Roots #7 and #8 are a failover pair: two copies of the table, read by slot (root
 
 ## Key — 16 bytes
 
+The key is the value's first 16 bytes, stored once: the container id, 0 and 1.
+
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 8 | Container ID (u64) | Starts at 2 |
-| 0x08 | 8 | Constant tag (u64) | Always `0x0000000100000000` |
+| 0x08 | 4 | (u32) | 0 |
+| 0x0C | 4 | (u32) | 1; the table orders its rows by this word, then the id, then `0x08` |
 
 ## Value — 160-byte row (4 KiB clusters, CRC64)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 8 | Container ID (u64) | Redundant copy of key |
-| 0x08 | 8 | Constant tag (u64) | Redundant copy of key |
+| 0x00 | 8 | Container ID (u64) | The key: the key is the value's first 16 bytes, stored once |
+| 0x08 | 8 | The key's second half | 0 and 1 (two u32) |
 | 0x10 | 1 | Version byte | 1 on every corpus row |
 | 0x14 | 4 | Container flags (u32) | See Container flags below |
-| 0x18 | 4 | Clusters per container (CPC) (u32) | 16,384 (4 KiB) or 1,024 (64 KiB) |
-| 0x1C | 4 | Padding | — |
-| 0x20 | 8 | Allocated clusters (u64 on v3.4) | The container's allocated clusters on v3.4; **all-ones (`0xFFFFFFFFFFFFFFFF`) is a sentinel, not a count** ([below](#the-allocation-counts-0x20-and-0x28)) |
-| 0x28 | 4 | A second allocation count (one driver reading, 26100.9444) | On v3.4 not the same number as `+0x20`; its width is not decided ([below](#the-allocation-counts-0x20-and-0x28)) |
+| 0x18 | 4 | Clusters per container (CPC) (u32) | 64 MiB divided by the cluster size (16,384 at 4 KiB, 1,024 at 64 KiB), unless a volume flag selects another size (256 MiB on the Windows 10 driver); a u64 over 0x18-0x1F on the Windows 10 driver, a u32 on the Windows 11 24H2 driver |
+| 0x1C | 4 | Padding | 0 (the CPC's high half on a row the Windows 10 driver wrote) |
+| 0x20 | 4 | Allocated clusters (u32; u64 on the Windows 10 and Windows 11 21H2 drivers) | The container's allocated clusters on v3.4; **all-ones (`0xFFFFFFFFFFFFFFFF`) is a sentinel, not a count** ([below](#the-allocation-counts-0x20-and-0x28)) |
+| 0x28 | 4 | A second allocation count (u32; u64 on the Windows 10 and Windows 11 21H2 drivers) | On v3.4 not the same number as `+0x20` ([below](#the-allocation-counts-0x20-and-0x28)) |
 | 0x30 | 28 | Compression fields | the format (+0x30), unit (+0x34), units per header (+0x3A) and header checksum type (+0x44) are 0 on every corpus row (no corpus container is compressed); `+0x3C` is the SMR write head (one driver reading) |
 | 0x4C | 4 | Mapping-range count (u32) | 1 on every corpus row |
-| 0x50 | 64 | k = 4 units of 16 bytes | — |
+| 0x50 | 64 | k = 4 units of 16 bytes | The buffer the driver merges a container's checksums into at a checkpoint and checks a rotated container's data against; the content of a non-zero unit is not decoded |
 | 0x90 | 8 | Range 0: start (u64) | the physical start cluster |
 | 0x98 | 8 | Range 0: length (u64) | in clusters; the CPC on every corpus row |
 
@@ -43,18 +46,21 @@ this counts the container's allocated clusters, not free ones.
 
 - After an upgrade to v3.14 the rows keep their v3.4 counts and stop following the allocator (they differ from it by
   a few dozen clusters on the upgraded volume measured).
-- **All-ones is a sentinel, not a count.** It reads that way on about 95 % of the corpus's rows: every row of every
+- **All-ones is a sentinel, not a count.** It reads that way on nearly every row measured: every row of every
   v3.14 volume (except a volume upgraded from v3.4, whose rows keep real v3.4 counts) and every row on the v3.7, v3.9
   and v3.10 volumes. On the native v3.4 volumes it is never the sentinel. Check for the sentinel before treating
   this as a number.
-- refs.sys 26100.x and Insider read `+0x20` as a u32 and `+0x24` as a compacted length, 17134 `+0x20` as a u64 (one
-  reading).
+- `+0x20` and `+0x28` are allocation counts. Their widths are read in the driver, not measured on the disk: u32 from the
+  Windows 11 22H2 driver on (24H2 included), u64 on the Windows 10 and Windows 11 21H2 drivers -- so on a row written by
+  a driver that writes 3.4 or 3.7, `+0x2C` is the high half of `+0x28`; on rows written after the counts moved to the
+  allocator they hold all ones. On the u32 drivers `+0x24` is a word of its own (one reading: a compacted length). The
+  Insider builds read (development builds; this may change) use u32 counts, as Windows 11 24H2 does.
 
 **`+0x28`.** On v3.4 this and `+0x20` are **not the same number**: they agree on nearly every row and differ on a
-few, and the differing rows are large enough to move volume totals (about 5 % over the v3.4 volumes measured).
+few, and the differing rows are large enough to move volume totals (by a few percent over the v3.4 volumes measured).
 
-Its high dword, +0x2C to +0x2F, is 0 on every row of the corpus but those of one v3.7 volume, which hold all-ones in
-the 8 bytes at 0x28: its width is not decided.
+Its high dword, +0x2C to +0x2F, is the high half of a u64 `+0x28` on a row a 3.4 or 3.7 driver wrote (all ones in the
+8 bytes at 0x28 on the rows of a 3.7 volume); the later drivers do not touch it.
 
 ## Value — 224-byte row (64 KiB clusters or SHA-256)
 
@@ -82,7 +88,7 @@ derived from them. The position-independent rule is:
 is translated only when it maps its container linearly: a version byte of 1 (or a row of at least 0x58 bytes), a
 whole `k` equal to the volume's, one mapping range, and none of the flags 0x2
 (compressed), 0x8 (compacted) or 0x800 (a Container Index row the container needs was not found: refs.sys refuses
-the container). Any other row is listed with its reason by `summary`, `integrity` and `refsanalysis containers`
+the container). Any other row is listed with its reason by `summary`, `integrity` and `structure containers`
 ("Container not read: 0x5: it is compressed (reading compressed containers is not supported)"), and an address in
 that container is not read as its data: a read there is a recorded skip and the command exits 2. The same holds for
 an address in a container the table has no row for.
@@ -104,17 +110,22 @@ detected from the image: the tools read the moved table as the volume's.
 
 ## Container flags (offset +0x14)
 
-| Mask | Meaning (refs.sys 26100.9444; 0x0002 and 0x0008 also 17134) |
+| Mask | Meaning (the driver's) |
 |------|---------|
+| 0x0001 | set when the driver pre-populates the Small Allocator's containers, and by its `Extend` path on the containers of one range (the driver's name: "stationary"); such a container is exempt from some of the driver's checks. On disk it is set on every container a Small-tier row covers and on others, so it does not identify them |
 | 0x0002 | the container is compressed: refs.sys reads it through its compressed range, not a physical mapping |
 | 0x0008 | the container is compacted: its clusters are found through the Container Index |
+| 0x0040 | set while the container is reserved |
 | 0x0080 \| 0x0800 | set together when a Container Index row the container needs is not found; refs.sys refuses a container with 0x0800. The tools read such a container through its one range when it is neither compressed nor compacted, and say so |
+| 0x0100 | the container's data failed its checksums during a rotation that a repair did not cure |
+| 0x0200 | set when the driver pre-populates the containers of the system allocators other than the Small Allocator ("has global table data"); such a container is exempt from some of the driver's checks. On disk it marks exactly the containers a Container-tier row covers |
+| 0x0400 | set with 0x0040 by one form of the driver's reservation of a container (which form is not decoded) |
+| 0x2000 | none of the container's clusters is allocated |
 | 0x4000 | every cluster of the container is allocated |
 
-Of the other bits seen on disk, one driver reading (26100.9444) names 0x0040 (reserved) and 0x2000 (no cluster of the
-container allocated); 0x0001, 0x0200 and 0x0400 are not decoded here. On the corpus no row
-carries 0x0002, 0x0008, 0x0080 or 0x0800. `refsanalysis containers -v` names the four meanings
-above in its Type column and shows every bit in hex in its Flags column.
+0x2000 and 0x4000 follow the volume's allocator (on a volume upgraded from 3.4 the second copy of the table can lack
+them). On the corpus no row carries 0x0002, 0x0008, 0x0080, 0x0800 or 0x0100. `structure containers -v` names
+0x0002, 0x0008, 0x0080 | 0x0800, 0x2000 and 0x4000 in its Type column and shows every bit in hex in its Flags column.
 
 ## Address translation (VLCN to PLCN)
 
@@ -139,7 +150,7 @@ Or equivalently, once the container's physical start is known:
 physical_LCN = container_phys_start + (vlcn & (CPC - 1))
 ```
 
-The driver holds `log2(CPC)` in its volume structure — at +0x50 on the 26100 and Insider builds, +0x4C on 17134 —
+The driver holds `log2(CPC)` in its volume structure — at +0x50 on the Windows 11 24H2 and Insider builds, +0x4C on Windows 10 1803 —
 and adds 1 before shifting (`GetContainerIdFromRealRange`), which equals `CPC.bit_length()` for powers of two.
 
 The mask `CPC - 1` is correct despite the wider shift because `IsValidContainerLcn` confirms bit `log2(CPC)` (bit 14
@@ -147,7 +158,8 @@ for 4 KiB) must be zero in any valid container LCN, so that bit always falls thr
 
 ## Container count scaling
 
-The number of containers scales linearly with volume size at 64 MiB per container
+The number of containers scales linearly with volume size at 64 MiB per container (a volume flag can select another
+size: 256 MiB on the Windows 10 driver)
 (`bytes_per_container` lives in the [VBR](vbr.md) at offset 0x40):
 
 | Volume size | Cluster size | Containers | Formula |
@@ -175,7 +187,8 @@ volume measured) do not decide which copy is read.
 The two copies normally hold the same rows; on some volumes (an upgraded one among them) they were measured to
 differ in rows' flags word (+0x14: bits 0x2000 and 0x4000, set in root #7 only).
 
-`summary`, `fastsummary`, `integrity` and `refsanalysis summary` compare the two copies row by row:
+`summary`, `fastsummary`, `integrity` and `refsanalysis summary` (refsanalysis runs only with forefst 1.14.0)
+compare the two copies row by row:
 
 - a difference only in the flags word is a note (the exit code does not change);
 - any other difference is a redundancy finding (exit 2 there) and a note in every other command.
@@ -186,10 +199,10 @@ The table cannot be opened only when both copies fail.
 
 | Function | Purpose |
 |----------|---------|
-| `GetContainerIdFromRealRange` | Computes container index from a real LCN: reads `log2(CPC)` from the volume structure (+0x50; +0x4C on 17134) and adds 1 before shifting. |
+| `GetContainerIdFromRealRange` | Computes container index from a real LCN: reads `log2(CPC)` from the volume structure (+0x50; +0x4C on Windows 10 1803) and adds 1 before shifting. |
 | `IsValidContainerLcn` | Validates that bit `log2(CPC)` is zero in a container LCN. Returns false if the boundary bit is set. |
-| `ValidateCheckpointRecordCallback` | Validates a checkpoint record as the mount reads it: its self-checksum, root count and root offsets, its optional areas, and on the first (strict) pass roots 0xC, 7 and 8 (26100.9444). |
-| `WalkContainers` | Calls a function for each container from a cursor's position: the table rows the cursor admits, then the containers created in memory but not yet in the table (26100.9444). |
+| `ValidateCheckpointRecordCallback` | Validates a checkpoint record as the mount reads it: its self-checksum, root count and root offsets, its optional areas, and on the first (strict) pass roots 0xC, 7 and 8 (Windows 11 24H2). |
+| `WalkContainers` | Calls a function for each container from a cursor's position: the table rows the cursor admits, then the containers created in memory but not yet in the table (Windows 11 24H2). |
 | `CmsVolumeContainer` | Container-level operations (allocation, deallocation, move). |
 
 ## Compression policy (root-page extended header)
@@ -201,11 +214,13 @@ invisible to normal row / B+-tree walking.
 The offsets below hold when the Container Table root is a single leaf page, as on every volume measured except a few
 large volumes whose root is an inner node; where the record lives on those is not established.
 
+**Policy** (part of the root page's root data):
+
 | Offset | Size | Field | Values |
 |--------|------|-------|--------|
 | 0x98 | 4 | reserved compaction containers | the root data's `+0x20`: the number of containers reserved for compaction |
 | 0xA0 | 4 | flags word | `0x07` on a v3.4-format volume, `0x0F` from v3.7 on — version-keyed, not constant (its bits below) |
-| 0xA4 | 2 | format | ReFS 3.14 (refs.sys 26100 and Insider): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (refs.sys 17134): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX |
+| 0xA4 | 2 | format | ReFS 3.14 (Windows 11 24H2 and Insider): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX |
 | 0xA6 | 2 | level (i16) | signed |
 | 0xA8 | 4 | Chunk size | bytes (power of two) |
 
@@ -234,14 +249,13 @@ A Container-Table leaf row on a CRC64 / 4 KiB-cluster v3.14 image (160-byte valu
 
 ```text
 header:    b0 00 00 00 10 00 10 00  00 00 10 00 a0 00 00 00   <- row_size 0xb0; key_off/key_len 0x10/0x10; value_off/value_len 0x10/0xa0
-key:       03 00 00 00 00 00 00 00  00 00 00 00 01 00 00 00   <- container id = 3
-val+0x00:  03 00 00 00 ...                                    <- container id (echoed)
+key:       03 00 00 00 00 00 00 00  00 00 00 00 01 00 00 00   <- container id = 3, then 0 and 1 (= val+0x00..+0x0F)
 val+0x18:  00 40 00 00                                        <- cluster count = 0x4000 (16384 = clusters/container)
 val+0x90:  00 c0 01 00 00 00 00 00                            <- physical start cluster (PLCN) = 0x1c000 (114688)
 ```
 
-The **value offset is at row+0x0A and reads `0x10`** — the value begins immediately after the 16-byte key,
-so `key_off == value_off == 0x10`. Measured over every Container-Table leaf row of four volumes (4 KiB and
+The **value offset at row+0x0A reads `0x10`**, the same as the key offset: the key and the value begin at the same
+byte, the key being the value's first 16 bytes, stored once (`key_off == value_off == 0x10`). Measured over every Container-Table leaf row of four volumes (4 KiB and
 64 KiB clusters, CRC64 and SHA-256): `(key_off, key_len, value_off, value_len, row_size)` is
 `(0x10, 0x10, 0x10, 0xa0, 0xb0)` on the 160-byte rows and `(0x10, 0x10, 0x10, 0xe0, 0xf0)` on the 224-byte ones
 (64 KiB / SHA-256) — **no row carries value_off 0x20**.
@@ -271,34 +285,15 @@ decoded from the disk across the corpus and corroborated in the driver: `CmsVolu
 container-level operations, `GetContainerIdFromRealRange` / `IsValidContainerLcn` implement the translation. The
 roots-7/8/12 real-LCN bootstrap exception is confirmed on the disk.
 
-The container flags' meanings above are the driver's (0x0002, 0x0008, 0x0080 | 0x0800 and 0x4000 read twice, on
-26100.8115 and 26100.9444 with 17134 cross-checks; 0x0040 and 0x2000 once); the field `+0x28`'s width is not
-decided (its high dword is 0 on every row but the 63 of one v3.7 volume).
+The container flags' writers above are the driver's, each read at least twice (the `Extend` path of 0x0001 once);
+what 0x0001, 0x0040, 0x0200 and 0x0400 mean beyond the code that sets them is not read. 0x2000 and 0x4000 also
+follow the volume's allocator on every row measured. The counts' width by driver (`+0x20`, `+0x28`) is read twice.
 
 The compression policy record at 0xA0–0xA8 (flags / format / level / chunk) is measured on the disk, with clean
 before/after images across LZ4 and ZSTD.
 
-The counts behind the text:
-
-- `+0x20` on v3.4: the sum over the rows equals the allocator's used clusters on each of the 9 v3.4 volumes
-  measured (e.g. 180,484 on `win10refsmini`); after the upgrade, 210,058 against 210,086 on `win10to11refs4g`;
-- the all-ones sentinel at `+0x20`: 762,252 of 797,837 rows — every row of all 90 v3.14 volumes except the two
-  upgraded `win10to11refs4g` images (63 rows each, real v3.4 counts), and every row on the v3.7, v3.9 and v3.10
-  volumes; on the 12 native v3.4 volumes, 0 of 35,459;
-- `+0x28` against `+0x20` on v3.4: they agree on 35,391 rows and differ on 68; summed over the 12 v3.4 volumes,
-  `+0x20` = 5,515,590 and `+0x28` = 5,227,204. Its high dword is 0 on 797,774 of the 797,837 rows; the other 63
-  are all on one v3.7 volume;
-- the minimum container id is 2 on all 113 bootstrappable volumes measured;
-- range 0's length is the CPC on 795,913 rows of the tables in use (117 volumes); every row holds one range
-  (1,591,826 rows, both copies, 117 volumes), and none carries 0x0002, 0x0008, 0x0080 or 0x0800;
-- the page-address check: the LCN tuple equals the address asked for on all 66,153 pages read (every checkpoint
-  root's tree and up to 1,500 objects per volume, 117 volumes);
-- the root-page flags word, over the 85 volumes whose Container Table root is a leaf: `0x07` on all 13 v3.4 pages,
-  `0x0F` on all 72 v3.7-and-later ones; the four 2 TB volumes whose root is an inner node read `0x4004` there, a
-  different frame;
-- the row header: 136,664 Container-Table leaf rows on `win11refsmini`, `win10refsmini`,
-  `win11refs2tmillionsofactions` and `win11refs2t64ksha256checksums`: `(0x10, 0x10, 0x10, 0xa0, 0xb0)` on 69,552
-  rows, `(0x10, 0x10, 0x10, 0xe0, 0xf0)` on 67,112, 0 with value_off 0x20.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

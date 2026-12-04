@@ -15,15 +15,15 @@ holds a single row spanning the whole volume.
 
 ## Value format — an allocator row
 
-The table is an allocator: the 26100 and Insider drivers build it as one (`CmsIntegrityState::Initialize` creates a
-`CmsAllocator`; 26100.9444, Insider 29574), so
+The table is an allocator: the Windows 11 24H2 and Insider drivers build it as one (`CmsIntegrityState::Initialize` creates a
+`CmsAllocator`; Windows 11 24H2, an Insider build), so
 its rows are the [allocator tables](allocators.md)' rows, a bit per cluster. A uniform range is a 24-byte compact row;
 a mixed range is a bitmap row, the 24-byte header followed by one bit per cluster.
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 8 | Range start (u64) | A copy of the key |
-| 0x08 | 8 | Range length (u64) | A copy of the key |
+| 0x00 | 8 | Range start (u64) | The key: the key is the value's first 16 bytes, stored once (not a copy) |
+| 0x08 | 8 | Range length (u64) | The key's second half |
 | 0x10 | 2 | Free count (u16) | Clusters whose bit is clear; saturates at 0xFFFF |
 | 0x12 | 2 | Flags (u16) | Bit 0 set: a bitmap row; 0x2 on the compact rows measured |
 | 0x14 | 1 | Bitmap offset (u8) | 0x18 on a bitmap row, 0 on a compact row |
@@ -33,7 +33,7 @@ a mixed range is a bitmap row, the 24-byte header followed by one bit per cluste
 
 ## Observed values
 
-On 122 of the 124 corpus volumes the table holds one compact row covering the whole volume, with every bit clear. Read
+On most volumes the table holds one compact row covering the whole volume, with every bit clear. Read
 as two u32 at +0x10 and +0x14 that row gives `0x0002ffff` and `0x00000100`: the free count saturated at 0xFFFF, the
 flags 0x2, the format byte 1. On a volume of fewer than 65,535 clusters the free count is the volume's own (the
 64 KiB-cluster lab volume of 64,512 clusters reads `0x0002fc00`).
@@ -62,15 +62,15 @@ and the table is present on every format from v3.4 to v3.14.
 The `CmsIntegrityState` class manages this table. Relevant functions include:
 
 - `CmsIntegrityState::Initialize` — opens root #11 at mount, as a `CmsAllocator` (schema 0xe080, table ID 0x0F;
-  26100.9444, Insider 29574)
+  Windows 11 24H2, an Insider build)
 - `CmsIntegrityState::GetIntegrityStateTable` — accessor for the table
 - `CmsIntegrityState::GetRangeBitmap` — reads a range's bits, by walking the allocator
 - `CmsIntegrityState::SetClearIntegrityState` — mark/clear a stream for integrity checking
 - `CmsIntegrityState::TriageIntegrityState` — triage integrity state during corruption handling
 - `CmsIntegrityState::ResetIntegrityState` — reset integrity state for a range
 
-The class contracts modestly across versions rather than growing: 17 functions on 17134, 12 on 26100.8115, 13 on
-Insider 29574.
+The class contracts modestly across versions rather than growing: 17 functions on Windows 10 1803, 12 on Windows 11 24H2, 13 on
+an Insider build.
 
 ## Cross-references
 
@@ -80,11 +80,10 @@ Insider 29574.
 
 ## Evidence
 
-Identity (root #11 / table ID 0x0F / schema 0xe080) and the allocator row format are read in the driver (26100.9444:
+Identity (root #11 / table ID 0x0F / schema 0xe080) and the allocator row format are read in the driver (Windows 11 24H2:
 `CmsIntegrityState::Initialize` builds a `CmsAllocator`; `Extend` and `GetRangeBitmap` are the allocator's) and measured
-on every row of the 124 corpus volumes: 126 compact rows of 24 bytes, 2 bitmap rows of 2,072 bytes whose free count
-equals the range minus its set bits, and on every volume rows that cover the boot sector's cluster count without a
-gap.
+on every row of the test volumes: compact rows of 24 bytes and bitmap rows of 2,072 bytes whose free count equals
+the range minus its set bits; on every volume the rows cover the boot sector's cluster count without a gap.
 
 The single-row-per-volume result (one whole-volume row on every scanned image but those two) and the
 cross-configuration invariance on quiescent images (integrity on/off, SHA-256, CRC64) were re-confirmed by reading

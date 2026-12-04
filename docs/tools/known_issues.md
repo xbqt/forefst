@@ -1,9 +1,49 @@
-# Known issues in 1.14.1
+# Known issues in 1.14.2
 
 These are the known limits of this release that can change what an examiner reports: what the tools do not read or
 do not check.
 
 Each item says what the output shows and what to do.
+
+**Outputs that differ from 1.14.1**
+
+- **`integrity`'s page checks.** A metadata page whose volume signature is 0, or whose page-header version is not 2,
+  is a warning (exit 2): refs.sys's page check, on by default, refuses such a page. An MLog block, which `--scan-range` can meet, is no longer tested
+  as a metadata page -- its own header made an intact log block read as a signature mismatch and a clock ahead of
+  the checkpoint -- and is counted under `Log blocks (untested)`.
+
+  What to do: check the log with `mlog`, which reads the log's own header.
+
+- **`reparse --index`.** A directory's row (a junction, a directory symbolic link) is named `<oid>:0x0`, as `files`
+  names the directory, with no HomeOID or FileID. 1.14.1 printed `(none)` and gave the directory's own OID as its
+  HomeOID. When OID 0x540 cannot be read, the rows are its copy's (OID 0x541), and the view says so, as `summary` and
+  `fastsummary` do for their count.
+
+  What to do: join the index with `files` on `ObjectRef`. In a 1.14.1 output, the HomeOID of a row whose FileID is
+  `0x0` is the directory itself, not a directory it was created in.
+
+- **`structure boot`, `chkp` and `containers`.** The checksum selector (`+0x2a`) is one byte and `+0x2b` has its own
+  row; `boot -v` says what refs.sys does with flags 0x02, 0x04 and 0x40; `boot --verify` marks the three checks
+  refs.sys does not make; `chkp` shows the page-header version as a byte; `containers -v` names the flag 0x2000.
+
+  What to do: read the selector from its byte; a `+0x2b` that is not 0 is shown; no refs.sys reader of it was found.
+
+- **`summary`, `fastsummary`.** Volume Detail has a `Volume info flags` line and, on an upgraded volume, an
+  `Upgrade checksum` line; the JSON of both has `VolumeInfoFlagsHex` and `VolumeInfoChecksumType`.
+
+  What to do: read `summary`'s text by its labels, not by line position.
+
+- **`deleted` and `export deleted --carve`.** A deleted file whose extent map no other reading finds can now be carved
+  when its map's index words hold key distances (the node's flag 0x8): its entry moves from `metadata only` to
+  `carve`. The salvage scan also takes every row a valid node header lists, so a listed row is not skipped.
+
+  What to do: treat such a carve like any other -- best effort, from a map the volume no longer uses -- and check its
+  content before citing it.
+
+- **`mlog`, `timeline` and `summary --mlog`.** Blocks without a record between the log's oldest and newest record are
+  a finding (exit 2), blocks that read as zeros in the image included (below).
+
+  What to do: see the MLog entry below.
 
 **Coverage of the checks**
 
@@ -16,7 +56,7 @@ Each item says what the output shows and what to do.
 
 - **Compressed and compacted containers are not read.** A container whose Container Table row marks it compressed
   or compacted, or that is mapped by more than one range, is listed with the reason (`summary`, `integrity`,
-  refsanalysis `containers`). Every read into it is a recorded skip: the command says what it could not read and
+  `structure containers`). Every read into it is a recorded skip: the command says what it could not read and
   exits 2. Its clusters are never read as if they held the data.
 
   What to do: report the files whose data lies in such a container as not examined by the tool.
@@ -30,14 +70,26 @@ Each item says what the output shows and what to do.
   What to do: run `integrity --fullchecksums` once on the volume, or the command you report from with
   `--verify-pages`.
 
-- **The MLog is checked only up to the log end the control area recorded at its last write.** `mlog`, `timeline` and
-  `summary --mlog` (its MLog section) report records missing below that end as a finding (exit 2). Records written
-  after the control area's last write are not covered, so their loss is not seen.
+- **The MLog is checked from its oldest record to the log end the control area recorded at its last write.** `mlog`,
+  `timeline` and `summary --mlog` (its MLog section) report as a finding (exit 2) records missing between the newest
+  record and the log end, and blocks without a record between the oldest record and the newest; `mlog --stats` gives
+  that count. Records written after the control area's last write, and records older than the oldest one left, are not
+  looked for, so their loss is not seen. A block that reads as zeros in the image counts as a block without a record:
+  the image alone does not tell whether the volume lost those records or the capture did not store those blocks.
 
-  What to do: read a clean result as "no record is missing up to the recorded log end", not as proof that the log is
-  complete.
+  What to do: read a clean result as "no record of this log is missing between its oldest record and the recorded log
+  end", not as proof that the log is complete.
 
 **Deleted files**
+
+- **A carve does not say whether a live file now holds its clusters.** After a deletion, ReFS can give the file's
+  clusters to other files. A `carve` entry of `deleted`, and `export deleted --carve`, reads the clusters the remnant's
+  extent map names: the tool does not check whether a live file's extents hold them now, and its output does not list
+  the clusters read. Such a carve gives the live file's bytes (for example change-journal records), not the deleted
+  file's.
+
+  What to do: check a carve's content before citing it. Content that belongs to another file means the clusters were
+  reused: report the deleted file's content as not recovered.
 
 - **An earlier version of a live file is not carved.** When `deleted` finds an earlier row of a file that is still
   live (`RENAMED`, `SAME FILE, OTHER CREATION TIME`, `STILL PRESENT`), it offers no carve of that row's extent map and
@@ -51,6 +103,13 @@ Each item says what the output shows and what to do.
   recovered by the tool, not as absent.
 
 **USN journal and timestamps**
+
+- **`mlog --id` and `timeline --id` are not measured for completeness.** They keep the log payloads whose records
+  name the object by its table, its file id or one of its names. Whether that finds every payload that changed the
+  object has not been measured against a known list of the operations made on a volume.
+
+  What to do: read an `--id` result as the payloads found, not as the object's whole history; `mlog --parse` around
+  the object's times shows the payloads next to them.
 
 - **A file's journal pointer is checked only at the end of the journal.** `usn --info`, `timeline` and `timestomp`
   compare the highest `LastUsn` the files hold with the journal's last record. A `LastUsn` inside the journal's range

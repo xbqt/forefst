@@ -1,7 +1,7 @@
 {
  "id": "vbr_win11refstestmftecmd",
  "generated_by": "analysis/tools/analysis_scripts/gen_hex_figures.py",
- "decoded_by": "forefst 1.14.1 (forefstdev/forefst.py)",
+ "decoded_by": "forefst 1.14.2 (forefstdev/forefst.py)",
  "title": "An example volume boot record of a ReFS 3.14 volume (4 KiB clusters, CRC64; its first 96 of 512 bytes), read with forefst.",
  "image": {
   "name": "win11refstestmftecmd.raw",
@@ -204,17 +204,34 @@
   },
   {
    "off": "0x2A",
-   "len": 2,
+   "len": 1,
    "name": "Checksum algorithm selector",
    "frame": null,
    "group": null,
-   "bytes": "02 00",
+   "bytes": "02",
    "value": "0x2 (CRC64); read, the flags at 0x2C carry 0x40",
    "decoder": "forefst.volume_checksum_type",
    "slot": 2,
    "link": {
     "page": "structures/vbr.md",
     "anchor": "checksum-algorithm-selector-offset-0x2a"
+   },
+   "row": true,
+   "table": null
+  },
+  {
+   "off": "0x2B",
+   "len": 1,
+   "name": "Not decoded",
+   "frame": null,
+   "group": null,
+   "bytes": "00",
+   "value": "0x00",
+   "decoder": "bytes",
+   "slot": 3,
+   "link": {
+    "page": "structures/vbr.md",
+    "anchor": "field-layout"
    },
    "row": true,
    "table": null
@@ -228,7 +245,7 @@
    "bytes": "66 00 00 00",
    "value": "0x66: bits 0x02, 0x04, 0x20, 0x40",
    "decoder": "forefst.le16/le32/le64",
-   "slot": 3,
+   "slot": 4,
    "link": {
     "page": "structures/vbr.md",
     "anchor": "volume-flags-offset-0x2c"
@@ -262,7 +279,7 @@
    "bytes": "f5 f9 11 c2 31 12 c2 b2",
    "value": "0xb2c21231c211f9f5",
    "decoder": "forefst.le16/le32/le64",
-   "slot": 4,
+   "slot": 5,
    "link": {
     "page": "structures/vbr.md",
     "anchor": "field-layout"
@@ -279,7 +296,7 @@
    "bytes": "00 00 00 04 00 00 00 00",
    "value": "0x4000000 (64 MiB): 16384 clusters per container",
    "decoder": "forefst.vbr_container_size",
-   "slot": 5,
+   "slot": 6,
    "link": {
     "page": "structures/vbr.md",
     "anchor": "derived-values"
@@ -296,7 +313,7 @@
    "bytes": "96 0b 35 70 e7 1e d7 4a b5 17 01 03 bb 19 5d f8",
    "value": "70350b96-1ee7-4ad7-b517-0103bb195df8",
    "decoder": "forefst._guid_str",
-   "slot": 6,
+   "slot": 7,
    "link": {
     "page": "structures/vbr.md",
     "anchor": "field-layout"
@@ -451,7 +468,7 @@
     ],
     [
      11,
-     "02 00"
+     "02"
     ],
     [
      -1,
@@ -459,6 +476,14 @@
     ],
     [
      12,
+     "00"
+    ],
+    [
+     -1,
+     " "
+    ],
+    [
+     13,
      "66 00 00 00"
     ]
    ],
@@ -481,10 +506,14 @@
     ],
     [
      11,
-     ".."
+     "."
     ],
     [
      12,
+     "."
+    ],
+    [
+     13,
      "f..."
     ]
    ]
@@ -493,7 +522,7 @@
    "o": "0030",
    "h": [
     [
-     13,
+     14,
      "00 00 00 00 00 00 00 00"
     ],
     [
@@ -501,17 +530,17 @@
      "  "
     ],
     [
-     14,
+     15,
      "f5 f9 11 c2 31 12 c2 b2"
     ]
    ],
    "a": [
     [
-     13,
+     14,
      "........"
     ],
     [
-     14,
+     15,
      "....1..."
     ]
    ]
@@ -520,7 +549,7 @@
    "o": "0040",
    "h": [
     [
-     15,
+     16,
      "00 00 00 04 00 00 00 00"
     ],
     [
@@ -528,17 +557,17 @@
      "  "
     ],
     [
-     16,
+     17,
      "96 0b 35 70 e7 1e d7 4a"
     ]
    ],
    "a": [
     [
-     15,
+     16,
      "........"
     ],
     [
-     16,
+     17,
      "..5p...J"
     ]
    ]
@@ -547,7 +576,7 @@
    "o": "0050",
    "h": [
     [
-     16,
+     17,
      "b5 17 01 03 bb 19 5d f8"
     ],
     [
@@ -555,17 +584,17 @@
      "  "
     ],
     [
-     17,
+     18,
      "00 00 00 00 00 00 00 00"
     ]
    ],
    "a": [
     [
-     16,
+     17,
      "......]."
     ],
     [
-     17,
+     18,
      "........"
     ]
    ]

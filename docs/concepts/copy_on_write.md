@@ -37,7 +37,7 @@ its old copy, and the checkpoint makes the new tree current. The sequence is:
    recorded after that checkpoint.
 6. The **old pages persist** on disk until the allocator reuses their clusters.
 
-In the driver (read on 26100.8115), the new clusters are taken when a changed page is pinned for writing:
+In the driver (read on Windows 11 24H2), the new clusters are taken when a changed page is pinned for writing:
 `CmsVolume::Pin` calls `AllocateLcnForPage`, which calls `CmsAllocator::AllocateLcns`. A table's new root is pinned
 the same way, and `CmsCowRootComposite::CreateNewRoot` reserves the Object Table update that records it.
 
@@ -76,7 +76,7 @@ The reason recovery can be redo-only is therefore on disk: a changed page is wri
 checkpoint's tree is still intact after a crash, and recovery only has to replay forward.
 
 ```c
-// MsUpdateDataWithRoot (refs.sys 26100.8115) — thin dispatcher into the virtual table method
+// MsUpdateDataWithRoot (refs.sys, Windows 11 24H2) — thin dispatcher into the virtual table method
 void MsUpdateDataWithRoot(CmsTransactionContext *param_1, CmsBPlusTable *param_2, ...)
 {
     if (*(code **)(*(longlong *)param_2 + 0x10) == CmsBPlusTable::UpdateDataWithRoot)
@@ -87,7 +87,7 @@ void MsUpdateDataWithRoot(CmsTransactionContext *param_1, CmsBPlusTable *param_2
 ```
 
 ```c
-// CmsBPlusTable::UpdateDataWithRoot (refs.sys 26100.8115, excerpt)
+// CmsBPlusTable::UpdateDataWithRoot (refs.sys, Windows 11 24H2, excerpt)
 pSVar4 = AllocateUndo(this,param_1,0xc,uVar7,param_3,param_4, ...);   // undo record, in memory
 if (pSVar4 == 0) { lVar3 = -0x3fffff66; goto LAB_exit; }             // no undo record: return, page unchanged
 lVar3 = CmsTransactionContext::AddRedoRecord(param_1,this,4, ...);    // redo record (skipped for an unlogged table)
@@ -228,24 +228,19 @@ contrast.
 
 ## Evidence
 
-The allocate-new step is in the driver (refs.sys 26100.8115): a page pinned for writing gets new clusters
+The allocate-new step is in the driver (Windows 11 24H2): a page pinned for writing gets new clusters
 (`CmsVolume::Pin` → `AllocateLcnForPage` → `CmsAllocator::AllocateLcns`), and a table's new root is pinned the same
 way and recorded through an Object Table update (`CmsCowRootComposite::CreateNewRoot`).
 `CmsBPlusTable::UpdateDataWithRoot` logs a redo record, keeps the old bytes in an undo record allocated in memory
 (`AllocateUndo`, `FormatUndoRecord`) and then copies the new bytes into the pinned page. The file-create chain to
-`MsUpdateDataWithRoot` was read on 17134.
+`MsUpdateDataWithRoot` was read on Windows 10 1803.
 
 The redo-only recovery model is confirmed in the driver: the restarter has an analysis pass and a redo pass and no
-undo pass (read on 17134, 26100.8115 to .9444 and Insider 29574). The survival states and the checkpoint-comparison
+undo pass (read on Windows 10 1803, Windows 11 24H2 and an Insider build). The survival states and the checkpoint-comparison
 limit were read on disk, on the volumes described above.
 
-The counts behind the text:
-
-- the two checkpoint copies decode to the same root list on 25 of the 26 volumes of the first blind audit;
-- the raw-byte differences between the copies, 11 to 15 bytes, were measured on 18 volumes (the allocator clock
-  differs by exactly 1 on all 18); the natural clock tie is on one "millions of actions" volume;
-- the `files --cow-before` series is 23 captures of one test volume, all read from checkpoint virtual clock 46 (the
-  other copy holds 45).
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

@@ -1,7 +1,7 @@
 # OID Allocation — Monotonic Counter and Deletion Estimation
 
 Every persistent ReFS **directory and system object** draws its 64-bit Object ID (OID) from a single per-volume
-counter: the 26100 and Insider drivers keep it on the volume, the Windows 10 1803 driver re-derives it at
+counter: the Windows 11 24H2 and Insider drivers keep it on the volume, the Windows 10 1803 driver re-derives it at
 each mount ([At mount](#at-mount)). **Files are not allocated an OID** — a new file instead takes the next
 per-directory child ordinal (NextFileId) from its parent directory.
 
@@ -26,12 +26,12 @@ of what they manage is the [Object Table](../structures/object_table.md), whose 
 half).
 
 **Initialization — `MsSetMinimumNewObjectId` (the 0x700 boundary).** At mount (`RefsMountVolume` calls it on
-26100.9444) the driver clamps the counter so it can never sit below `0x700`. The constant is hardcoded; the routine
+Windows 11 24H2) the driver clamps the counter so it can never sit below `0x700`. The constant is hardcoded; the routine
 compares the 128-bit counter (`+0x10` high half, `+0x18` low half) with 0x700 and, only when the counter is below it,
 sets it to 0x700 and marks the structure dirty:
 
 ```c
-// MsSetMinimumNewObjectId (refs.sys 26100.9444, excerpt)
+// MsSetMinimumNewObjectId (refs.sys, Windows 11 24H2, excerpt)
 uStack_40 = 0x700; // minimum value
 ...                                        // only when the counter is below 0x700:
 *(undefined8 *)(lVar1 + 0x10) = 0;         // high half of the 128-bit counter
@@ -71,7 +71,7 @@ lVar3 = CmsTable::DeleteRow(*(CmsTable **)(this + 0x28), ...);
 // counter at this+0x18 is never decremented — OID retired forever
 ```
 
-The removed row is gone from the live tree, and the Windows 11 (26100) and Insider drivers do not issue its OID
+The removed row is gone from the live tree, and the Windows 11 24H2 and Insider drivers do not issue its OID
 again: they keep the counter across mounts. The Windows 10 1803 driver keeps it only within a mount; after a remount
 it resumes above the highest OID still in use, so an OID deleted above that one can be issued again (see
 [at mount](#at-mount)). This is the mechanical reason deletions leave
@@ -91,17 +91,17 @@ one deletion signal that needs *no* surviving record at all.
 
 ### At mount
 
-**The Windows 11 (26100) and Insider drivers store the counter.** `GenerateIdentifier` marks the Object Table dirty
+**The Windows 11 24H2 and Insider drivers store the counter.** `GenerateIdentifier` marks the Object Table dirty
 each time it draws an OID, and the next checkpoint writes the counter into the table's root
 (`CmsVolume::PersistCheckpointCaches`). At mount `CmsObjectTable::InitializeTable` reloads it (when the root data holds
 one) and raises it to the table's largest key if that is higher, unless a volume state bit is set (bit 0x2 of the
-volume's +0xD34 on 26100.9444). The counter therefore survives a remount even when the directories holding the
+volume's +0xD34 on Windows 11 24H2). The counter therefore survives a remount even when the directories holding the
 highest OIDs were deleted, and an OID is never issued twice. After a crash, the replay of the log raises the counter
-above every directory it re-creates (read on 26100.9444). One exception: a volume upgraded from ReFS 3.4 holds no stored counter until its
+above every directory it re-creates (read on Windows 11 24H2). One exception: a volume upgraded from ReFS 3.4 holds no stored counter until its
 first mount by one of these drivers, which starts from the largest OID in use, so the OIDs of directories deleted above it
 while the volume was 3.4 can be issued once more (derived from the two readings, not measured). From then on the counter is stored.
 
-**The Windows 10 1803 driver (17134) does not.** It writes no counter to the table's root data. At each mount its counter
+**The Windows 10 1803 driver does not.** It writes no counter to the table's root data. At each mount its counter
 restarts from the table's largest key (`FindLastInIndex`), then the 0x700 floor. So after a remount, a deleted
 directory whose OID was above every live one can have its OID issued again (the first one above the largest live
 OID to the next new directory). This is read in the
@@ -133,10 +133,10 @@ deleted_est = (max_OID - min_OID + 1) - present_OIDs
 `deleted_est` estimates the directories deleted from the volume: failed creations would raise it, and deletions
 above the highest surviving OID are not counted (pitfall 4), so it is neither a strict lower nor a strict upper
 bound. On a volume of 3.10 or later, take `max_OID` from the [stored counter](#at-mount) instead: the deletions above
-the highest surviving directory are then counted too (on one corpus volume, 1,509 OIDs above its largest live one).
+the highest surviving directory are then counted too (on one test volume, over a thousand OIDs above its largest live one).
 
-Density is **100% on fresh volumes** (near-definitional) and, on the worked volumes measured, fell into roughly a
-**55–79%** band (an observed range over the — largely v3.14 — corpus, not a fixed constant) — so a volume showing
+Density is **100% on fresh volumes** (near-definitional) and well under it on the worked volumes measured (the figure
+varies by volume) — so a volume showing
 density well under 100% has a deletion (or failed-creation) history even when no deleted records survive in any
 directory. The metric is independent of CoW or slack recovery: it works from the live Object Table alone.
 
@@ -155,7 +155,7 @@ unlike NTFS, where MFT-record reuse can place a newer file in an older record nu
    draw OIDs, so a deleted file leaves no gap, and a rename consumes no new OID.
 3. OID 0x600 (root) and all OIDs `<= 0x6FF` are system objects — exclude them from the density math by starting
    at 0x701.
-4. Density gives an estimate, not an exact count. On the corpus's 3.4, 3.7 and 3.9 volumes a long run of sequential
+4. Density gives an estimate, not an exact count. On 3.4, 3.7 and 3.9 volumes a long run of sequential
    deletions at the high end is masked, because the high-water mark is only the largest *surviving or logged* key; on 3.10 and later the stored
    counter gives it, as of the last checkpoint.
 
@@ -165,7 +165,7 @@ unlike NTFS, where MFT-record reuse can place a newer file in an older record nu
 |----------|-----------------|----------|
 | Width | 48-bit | 64-bit |
 | Sequential | Yes | Yes |
-| Reused after deletion | **Yes** (sequence number bumps) | **No** on volumes the 26100 / Insider drivers write (stored counter), except once on a volume upgraded from 3.4; the Windows 10 1803 driver can re-issue the OIDs above the largest live one after a remount |
+| Reused after deletion | **Yes** (sequence number bumps) | **No** on volumes the Windows 11 24H2 / Insider drivers write (stored counter), except once on a volume upgraded from 3.4; the Windows 10 1803 driver can re-issue the OIDs above the largest live one after a remount |
 | Chronology reliability | Partial (reuse obscures) | Strong (a new OID is above every live one) |
 | Scope | Per-MFT | Per-volume |
 | Deletion estimate from gaps | Unreliable (slots refill) | An estimate of deleted directories (neither a strict lower nor upper bound) |
@@ -185,22 +185,22 @@ record numbers cannot — see [NTFS comparison](ntfs_comparison.md) for the broa
 
 ## Evidence
 
-Verified in the driver builds where it was read (17134, 26100.8115, 26100.9444, Insider 29574) and on the raw-disk
+Verified in the driver builds where it was read (Windows 10 1803, Windows 11 24H2, an Insider build) and on the raw-disk
 corpus. The driver gives the same `0x700` boundary in `MsSetMinimumNewObjectId`, the same increment-and-return
-(`CmsObjectTable::GenerateIdentifier` on the 26100 and Insider builds, `MsAllocateObjectId` under a guarded mutex on
-17134), and a `DeleteIdentifier` that removes the row and never decrements the counter. The 0x700/0x600 split is the
-`RefsIsSystemObjectId` predicate. The counter location is build-specific (`+0x40` of the 17134 structure, `+0x18` of
-`CmsObjectTable` on the 26100 builds), but the mechanism is not.
+(`CmsObjectTable::GenerateIdentifier` on the Windows 11 24H2 and Insider builds, `MsAllocateObjectId` under a guarded mutex on
+Windows 10 1803), and a `DeleteIdentifier` that removes the row and never decrements the counter. The 0x700/0x600 split is the
+`RefsIsSystemObjectId` predicate. The counter location is build-specific (`+0x40` of the Windows 10 1803 structure, `+0x18` of
+`CmsObjectTable` on Windows 11 24H2), but the mechanism is not.
 
-OID monotonicity, the gaps, and the **100%** fresh / **55–79%** worked density figures are raw-disk decoded across
-the corpus; the four published samples' outputs hold no OID 0x700 and 40 to 2,316 occurrences of 0x701. That a failed
-creation leaves a gap is read in the driver (26100.9444), not measured.
+OID monotonicity, the gaps, and the density figures (100% fresh, well under it worked) are raw-disk decoded across
+the test volumes; the four published samples' outputs hold no OID 0x700 and 40 to 2,316 occurrences of 0x701. That a failed
+creation leaves a gap is read in the driver (Windows 11 24H2), not measured.
 
 How the counter is kept across mounts is read in the driver on every build with symbols (stored and reloaded by the
-26100 and Insider builds, re-derived at each mount by 17134) and measured on the 124 ReFS volumes of the corpus: the
+Windows 11 24H2 and Insider builds, re-derived at each mount by Windows 10 1803) and measured on the test volumes: the
 stored counter is in both copies of the Object Table root on every volume of 3.10 and later, equal to the largest OID
-on 99 and above it on 13, and zero on the 12 volumes of 3.4, 3.7 and 3.9; in the change journals of the 42 corpus
-images that have one, no directory OID is created again after its deletion (13,907 deleted directories, counted per image). A re-issued
+or above it, and zero on 3.4, 3.7 and 3.9; in the change journals measured, no directory OID is created again after its
+deletion. A re-issued
 OID on a volume the Windows 10 1803 driver wrote is not measured.
 
 See [how this was verified](../methodology.md) for the method.

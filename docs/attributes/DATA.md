@@ -17,7 +17,7 @@
 | Instances | single-instance (marker 0x80000001) for the inline form; multi-instance (marker 0x80000002) for the extent form (on 3.4 its key carries no marker). A record carries its main `$DATA` in one form, never both |
 | Where it lives | the file's record: its type-0x30 name row (an embedded record) or its type-0x40 backing (a split record) |
 | Size | inline form: 60 bytes (0x3C) + the allocated size; extent form: a 0x88-byte header, then the extent map |
-| Added in | 3.4 or earlier: present on every format read (3.4, Windows 10 1803, driver 17134, is the oldest held). The inline form from 3.11 (the corpus holds no 3.11 to 3.13 volume; it is seen on 3.14) |
+| Added in | 3.4 or earlier: present on every format read (3.4, Windows 10 1803, is the oldest held). The inline form from 3.11 (the corpus holds no 3.11 to 3.13 volume; it is seen on 3.14) |
 
 See [Directory Entries](../structures/directory_entries.md) for the sub-record chain that holds it.
 
@@ -71,13 +71,13 @@ Value:
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | Padding | 0 |
-| 0x04 | 4 | Data-area size | value length − 12 |
+| 0x04 | 4 | Data-area size | the size of the content that follows the header: the rest of the value |
 | 0x08 | 4 | Content offset | 0x0C |
 | 0x0C | 4 | Summary size | 0x30 (48) |
 | 0x10 | 8 | Reserved | 0 |
 | 0x18 | 8 | Allocated size | stream allocated size (≈ file size, but not a fixed 8-byte round-up — e.g. a 129-byte file reads 129, not 136) |
 | 0x20 | 8 | File size | exact stream length in bytes |
-| 0x28 | 8 | Valid data length | equal to the file size (+0x20) on every inline `$DATA` value of the corpus (563,606) |
+| 0x28 | 8 | Valid data length | equal to the file size (+0x20) on every inline `$DATA` value measured |
 | 0x30 | 8 | Total allocated | usually equals allocated size |
 | 0x38 | 2 | Checksum type | the table's checksum type: 2 on CRC64 volumes, 4 on SHA-256 volumes (see [Checksum fields](#checksum-fields)) |
 | 0x3A | 2 | Integrity algorithm | 0 without integrity; the stream's per-cluster checksum type when integrity is on (see [Checksum fields](#checksum-fields)) |
@@ -93,11 +93,11 @@ The two u16 fields at `value+0x38` and `+0x3A` hold the stream's checksum settin
 - `+0x38`, the table's checksum type: 4 on SHA-256 volumes, 2 otherwise (CRC64 volumes, and volumes with no data
   checksum).
 - `+0x3A`, the stream's integrity algorithm: 0 without integrity. With integrity on, the driver takes it from the
-  volume (26100.9444): on a CRC64 volume, 1 (CRC-32C) with 4 KiB clusters and 2 (CRC64) with larger ones. Read as one u32 with
+  volume (Windows 11 24H2): on a CRC64 volume, 1 (CRC-32C) with 4 KiB clusters and 2 (CRC64) with larger ones. Read as one u32 with
   `+0x38`, an integrity stream on a 4 KiB-cluster CRC64 volume gives 0x10002; no corpus volume holds an integrity stream on 64 KiB
   clusters, so the CRC64 case is the driver's alone.
 - Written by the driver's `RefsCreateDataAttribute`; `RefsSetIntegrity` sets the integrity algorithm.
-- Measured over every inline file of the corpus (563,606 on 124 volumes): `+0x38` is 4 on every one of a SHA-256
+- Measured over every inline file of the test volumes: `+0x38` is 4 on every one of a SHA-256
   volume and 2 on every other; `+0x3A` is 1 on every inline file that has the integrity attribute (3) and 0 on every
   other. A file whose data is in extents has no such pair at these offsets (in that form `+0x38` is the stream size from 3.7 on): its
   integrity is in its record's table descriptor ([integrity streams](../concepts/integrity_streams.md)).
@@ -112,7 +112,7 @@ stream's sizes and its extent map; snapshots add one record per version.
   id at `key+0x10`.
 - The value does not use the common 12-byte sub-record header.
 
-Value (extent record), format 3.14 layout (the offsets hold from 3.7):
+**Value (extent record)** (format 3.7 and later; the layout read on 3.14):
 
 <!-- site: hexfig "attr_data_ext_win11refstestmftecmd" -->
 
@@ -125,7 +125,7 @@ Value (extent record), format 3.14 layout (the offsets hold from 3.7):
 | 0x38 | 8 | Stream size | the stream size in this form (not the stream-flags field of the inline form) |
 | 0x40 | 8 | Valid data length | equal to the stream size on every non-empty record measured (3.7 to 3.14); nothing is decided from it |
 | 0x48 | 8 | Disk allocated | |
-| 0x50 | 4 | Stream flags | bit 31 = the stream is sparse; bit 30 = the stream is encrypted; bit 29 = a flag the driver sets together with the file attribute 0x20000000, only on a volume on SMR storage (what it marks is not known; never seen set); the low 16 bits read 1 (their meaning is not decoded) |
+| 0x50 | 4 | Stream flags | bit 31 = the stream is sparse; bit 30 = the stream is encrypted; bit 29 = a flag the driver sets together with the file attribute 0x20000000, only on a volume on SMR storage (what it marks is not known; never seen set); the low 16 bits read 1 in every row an index lists, and can read 0 in a copy of the row left unlisted in a page (their meaning is not decoded) |
 | 0x54 | 4 | (not decoded) | 0 on every record measured |
 | 0x88 | var | Extent map | a B+-tree node holding the extent records (below) |
 
@@ -141,20 +141,24 @@ CoW version namespace (in the key, not the value): the `sub_id` at key[16:20] se
 - 0x1000 = the live data version;
 - 0x1001+ = CoW / snapshot versions.
 
-### Format 3.4 difference (the extent record)
+### The extent record on format 3.4
 
-On format 3.4 the key is 14 bytes with no instance marker (type 0x80 at `key+0x08`), and the size fields sit 4
-bytes later:
+On format 3.4 the key is 14 bytes with no instance marker (type 0x80 at `key+0x08`), and the value puts the stream
+flags before the sizes, so each size sits 4 bytes later than from 3.7. Rows in **bold** differ from format 3.7 and
+later; the others are identical.
+
+**Value (extent record)** (format 3.4):
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x28 | 4 | Stream flags | as at 0x50 from 3.7; the word comes before the sizes, which is why they sit 4 bytes later |
-| 0x34 | 8 | Total allocated | carries the allocation alone |
-| 0x3C | 8 | Stream size | |
-| 0x44 | 8 | Valid data length | |
-| 0x4C | 8 | Disk allocated | 0 |
-
-The node offset (0x88), the schema id 0x1A0 and the extent map at `0x88` are as above.
+| 0x00 | 4 | Node offset | 0x88 (136): where the extent map starts |
+| 0x0C | 4 | Schema id | the data stream's table: 0x1A0 |
+| **0x28** | **4** | **Stream flags** | **the same bits as at 0x50 from 3.7** |
+| **0x34** | **8** | **Total allocated** | **carries the allocation alone** |
+| **0x3C** | **8** | **Stream size** | **the stream size** |
+| **0x44** | **8** | **Valid data length** | **the valid data length** |
+| **0x4C** | **8** | **Disk allocated** | **0** |
+| 0x88 | var | Extent map | a B+-tree node holding the extent records, as from 3.7 |
 
 ## Extracting inline content
 
@@ -177,32 +181,22 @@ a copy and this sub-record disagree, the sub-record is authoritative; see the cr
 
 Type 0x80 and the inline layout are read from the driver (`RefsCheckValidAttributeAccess`,
 `GetChecksumTypeForStreams`, `SetResidentStreamSummary`) and decoded on 3.14 volumes; the extent-bearing layout is
-decoded on disk across 3.4 to 3.14, among them that allocated_size is not a fixed round-up (rounded up to 8 on 18 of
-19 values read) and that the `$SI+0x38` slot of a file's record holds the stream's allocated size. The page is
+decoded on disk across 3.4 to 3.14, among them that allocated_size is not a fixed round-up (rounded up to 8 on most
+values read) and that the `$SI+0x38` slot of a file's record holds the stream's allocated size. The page is
 documented against the project's claim register. See [how this was verified](../methodology.md).
 
 The measurements behind the text:
 
-- One form per record: none of the 730,556 records measured carries both.
-- Inline key subtype 0x0000 on 563,606 inline `$DATA` keys on 109 volumes.
-- Sub-2 KiB extent-backed main streams: 86 over 24 volumes. Identified triggers: 13 encrypted and 12 snapshotted
-  (callers of `RefsConvertToNonResident`), 11 written under ≤ 3.10 before an upgrade (the format gate), 6 created on
-  integrity-streams volumes (extent-backed from their creation); 44 have no identified trigger.
+- One form per record: no record measured carries both.
 - The allocation and end-of-file settings convert a stream only when the size set is 2 KiB or more
-  (`RefsSetAllocationInfo` / `RefsSetEndOfFileInfo`, read on 26100.8115). A lab file given a 1 MiB allocation
+  (`RefsSetAllocationInfo` / `RefsSetEndOfFileInfo`, read on Windows 11 24H2). A lab file given a 1 MiB allocation
   became extent-backed at 16 bytes; a `SetEndOfFile` before any write did not convert.
-- Valid data length at `+0x40`: equal to the stream size on 75,112 of 75,112 non-empty records (3.7 to 3.14), never
-  greater, never smaller.
 - The 3.4 key (14 bytes, no marker) and the +4 shift of the size fields are measured on the 3.4 corpus volumes.
-- The stream flags, over every extent-form `$DATA` record of the 124 ReFS test volumes (six metadata pages of one 2 TB
-  volume, stored as holes in its four images, not read): bit 31 is set on exactly the 130 records (25 images) of files with
-  the sparse attribute, bit 30 on exactly the 33 (12 images) of encrypted files, no other high bit on any record. The
-  low 16 bits read 1 on all 166,950 current streams and 144 snapshot versions of 3.7 to 3.14, and on all 2,638 records
-  of the 3.4 form (at `+0x28`; `+0x50` and `+0x54` read 0 there). `+0x2C` reads 0x28 and `+0x54` reads 0 on every
-  record of 3.7 to 3.14. No 3.4 test volume holds a sparse or encrypted file. A file whose data is in the record has
-  no such word (four records of one sparse file in that form were measured).
 - refs.sys sets bit 31 when it makes a stream sparse and clears it when it makes it not sparse, and sets bit 30 when
-  it encrypts a stream and clears it when it decrypts it (read on 10.0.26100.8115, 10.0.26100.9818 and Insider
-  29574); the Windows 10 1803 driver (17134) keeps the word before the sizes.
+  it encrypts a stream and clears it when it decrypts it (read in Windows 11 24H2 and
+  Insider builds); the Windows 10 1803 driver keeps the word before the sizes.
+
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: MD_ATTR_RA_009, MD_DATA_RA_008, MD_DATA_RA_009, MD_DATA_RA_010, MD_DATA_RA_011, MD_DATA_RA_022, MD_DATA_RA_024, MD_DATA_RA_025, MD_DATA_RA_029, MD_SI_RA_002, MD_SI_RA_016 -->

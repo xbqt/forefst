@@ -47,7 +47,7 @@ Only **two** key_flags values exist on disk (distribution {0x01, 0x02} only, zer
 
 A directory is stored with **key_flags 0x02** (the index-entry value layout) and is identified by the directory attribute bit `0x10000000` at value+0x40: `RefsAddFileNameIndexEntry` ORs the `0x10000000` bit into the attribute word. There is no separate 0x04 = directory flag.
 
-The index-entry value length is **72 or 84 bytes**. The 26100 and Insider drivers' `RefsAddFileNameIndexEntry` sets
+The index-entry value length is **72 or 84 bytes**. The Windows 11 24H2 and Insider drivers' `RefsAddFileNameIndexEntry` sets
 `0x54` (84) on a volume of format 3.9 or later and `0x48` (72) below; on the corpus, the volumes formatted at 3.4, 3.7
 and 3.9 by their own drivers hold 72-byte entries and those formatted at 3.10 or later hold 84.
 
@@ -58,8 +58,8 @@ anything new. Take the size from the row's own length; keying on the volume vers
 entry on an upgraded volume.
 
 Across the corpus every natively-formatted volume carries a single size matching its format-time version, and
-exactly the upgraded volumes carry a mixture. Every field below sits at or under `value+0x44`, which is identical
-in both layouts, so testing the length as a **range** is both correct and version-independent.
+exactly the upgraded volumes carry a mixture. The fields from 0x00 to 0x47 are identical in both
+layouts, so testing the length as a **range** is both correct and version-independent.
 
 ## Embedded-record value (key_flags = 0x01)
 
@@ -74,13 +74,13 @@ structure.
 |--------|------|-------|-------------|
 | 0x00 | 4 | Node offset (u32) | `0xA8` (0x28 + the root data's 0x80 bytes) on every record of the corpus: where the record's node begins |
 | 0x04 | 2 | Descriptor size (u16) | `0x28` (40 bytes) |
-| 0x06 | 2 | Not decoded (u16) | 1 on every record |
+| 0x06 | 2 | Schema value (u16) | The schema definition's value, stamped with the table, as on a table's root page ([B+-tree page](btree_node.md)); 1 on every record |
 | 0x08 | 4 | Flags (u32) | 1 on every record |
 | 0x0C | 4 | Schema id (u32) | The record table's schema, by the format under which the file was created or last converted: 0x180 below 3.6, 0x1C0 from 3.6 to 3.10, 0x1E0 from 3.11 ([Schema Table](schema_table.md#which-id-a-record-carries)) |
 | 0x10 | 4 | Schema id, copy (u32) | Equal to 0x0C |
 | 0x14 | 2 | Checksum type (u16) | The volume's checksum type: 4 on a SHA-256 volume, 2 on the other volumes measured |
-| 0x16 | 2 | Integrity (u16) | 1 on a file whose data is in extents and carries integrity checksums (its file attribute 0x8000 set; 2 files with it lack the attribute, see Evidence); 0 on a directory, and on an inline file, whose integrity is in its `$DATA` value |
-| 0x18 | 8 | Leaf-page count (u64) | 0 while the node is in the value; 1 when the sub-record table moved to a child page ([below](#when-the-sub-record-table-moves-into-a-child-node)) |
+| 0x16 | 2 | Integrity (u16) | 1 on a file whose data is in extents and carries integrity checksums (its file attribute 0x8000 set; a few files carry it without the attribute); 0 on a directory, and on an inline file, whose integrity is in its `$DATA` value |
+| 0x18 | 8 | Pages below the root (u64) | 0 while the node is in the value; 1 when the sub-record table moved to a child page ([below](#when-the-sub-record-table-moves-into-a-child-node)) |
 | 0x20 | 8 | Row count (u64) | The number of rows of the record's table: its sub-records ([below](#sub-record-row-count-offset-0x20-in-the-embedded-value)) |
 | 0x28 | 8 | Creation time | FILETIME (100 ns since 1601-01-01) |
 | 0x30 | 8 | Modification time | FILETIME |
@@ -89,8 +89,8 @@ structure.
 | 0x48 | 4 | File attributes (u32) | Win32 flags + ReFS extensions |
 | 0x4C | 4 | Internal flags (u32) | ReFS-specific state |
 | 0x50 | 8 | Security ID (u64) | Links to Security Descriptors table (OID 0x530) |
-| 0x58 | 8 | File size (u64) | Logical file/stream size, and nonzero even on USN-inactive images. It is a **cached copy** of the `$DATA` size, not the `$DATA` record itself: it agrees on **623,322 of 623,326** embedded rows over 117 images, and the 4 exceptions are all **stale-low on an actively-appended file**, all on the two images of one Windows installation (`winsider` `StorGroupPolicy.log` 10,792 vs 12,029; a System32 file 730 vs 876; `wpndatabase.db-wal` 3,188,912 vs 3,271,312 on `winsider` and 3,230,112 vs 3,275,432 on `winsiderv2`). Where the two disagree the `$DATA` record is authoritative. |
-| 0x60 | 8 | Allocated size (u64) | Roundup-to-cluster on most rows; inline byte count for tiny files. A cached copy like 0x58, and stale with it: `wpndatabase.db-wal` on `winsider` carries 3,211,264 against a stream of 3,271,312 bytes, whose own allocation — and the extent map — is 3,276,800. While the copy is current it is the file's allocation, and it can be **below the file size** on a sparse file, which counts only the clusters it has allocated (53 embedded rows over 117 images, every one carrying the sparse attribute). Neither allocation field of the `$DATA` record reproduces it alone — it follows the disk allocation on a sparse file and the total allocation where blocks are shared ([extent records](extent_descriptors.md)). |
+| 0x58 | 8 | File size (u64) | Logical file/stream size, and nonzero even on USN-inactive images. It is a **cached copy** of the `$DATA` size, not the `$DATA` record itself: it agrees with it on nearly every row, and where it does not it is **stale-low on an actively-appended file** (a log or a database journal being written). Where the two disagree the `$DATA` record is authoritative. |
+| 0x60 | 8 | Allocated size (u64) | Roundup-to-cluster on most rows; inline byte count for tiny files. A cached copy like 0x58, and stale with it: on an actively-appended file it can carry less than the stream's own allocation (and its extent map). While the copy is current it is the file's allocation, and it can be **below the file size** on a sparse file, which counts only the clusters it has allocated (every such row measured carries the sparse attribute). Neither allocation field of the `$DATA` record reproduces it alone — it follows the disk allocation on a sparse file and the total allocation where blocks are shared ([extent records](extent_descriptors.md)). |
 | 0x68 | 8 | LastUsn (u64) | File's last USN = virtual byte offset of its most recent `$UsnJrnl:$J` record (OID 0x520). 0 if the journal is inactive. This (offset 0x68) is the per-file USN. |
 | 0x70 | 8 | UsnJournalId (u64) | The id of the change journal the file's LastUsn belongs to: the journal instance's id, which can change (`fsutil usn createjournal` over an existing journal keeps it; `deletejournal` then `createjournal` gives a new one, the new journal's creation time); 0 when no journal has recorded a change to the file. |
 | 0x78 | 8 | PackedEaSize / ReparseTag (2 x u32) | `$SI+0x50` and `$SI+0x54` |
@@ -157,15 +157,33 @@ The marker does **not** partition the type codes: `0x80` appears under both, and
 
 Sub-records begin at offset 0xA8+ and form a chain. Single-instance sub-records carry one attribute each; multi-instance sub-records may appear multiple times for streams with the same descriptor.
 
+### The shared sub-record value header
+
+Most sub-record values open with the same 12-byte prefix: types 0x90, 0xB0, 0xC0, 0xD0, 0xE0, 0xF0 and 0x100, the
+inline (single-instance) form of `$DATA` and the type-0x38 `$OBJ_LINK` (format 3.4 and volumes upgraded from it). The
+extent form of `$DATA` and the type-0x39 `$OBJ_LINK` (format 3.7 and later) do not (see
+[Attributes](../concepts/attributes.md#the-shared-sub-record-value-header)).
+
+**Value header** (12 bytes; format 3.4 and later):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 4 | Padding | 0, except on a type-0xB0 row, whose u16 at 0x02 is the attribute flags: bit 0x0400 a snapshot, bit 0x1000 a stream in extents, 0 on an inline alternate data stream |
+| 0x04 | 4 | Data-area size | the size of the content that follows the header; the value can be longer, with zero bytes after the content |
+| 0x08 | 2 | Content offset | 0x0C: the type-specific content follows |
+| 0x0A | 2 | (not decoded) | 0, but 1 on a type-0x38 `$OBJ_LINK` the Windows 10 driver wrote |
+
 ### ADS and snapshot sub-records (descriptor 0x000500B0)
 
 Both alternate data streams (ADS) and snapshot streams are stored as multi-instance sub-records with the same descriptor 0x000500B0. The StreamSummary.Flags field (u16) at the start of the StreamSummary region discriminates them: **0 = ADS, 2 = snapshot**. See [$SNAPSHOT](../attributes/SNAPSHOT.md) for the value format.
+
+**Key** (marker, descriptor and stream name; format 3.7 and later):
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | Marker (u32) | 0x80000002 (multi-instance) |
 | 0x04 | 4 | Descriptor (u32) | 0x000500B0 |
-| 0x08 | var | Stream name | UTF-16LE, **not NUL-terminated** — its length comes from the key length. Measured: 0 of 254 type-0xB0 stream names and 0 of 3,830 reverse-index names carry a terminator. Worked case (`win11refs2g`, 38-byte key): `6a00…` value_length, marker `0x80000002`, type `0xB0` subtype `0x0005`, then 22 bytes of name ending `34 00` with no NUL |
+| 0x08 | var | Stream name | UTF-16LE, **not NUL-terminated** — its length comes from the key length. No stream name and no reverse-index name measured carries a terminator. Worked case (a 38-byte key): `6a00…` value_length, marker `0x80000002`, type `0xB0` subtype `0x0005`, then 22 bytes of name ending `34 00` with no NUL |
 | -- | 0-6 | Alignment padding | Pad to (offset - marker_start) % 8 == 4 |
 
 **Sub-record header** (immediately after alignment):
@@ -174,7 +192,7 @@ Both alternate data streams (ADS) and snapshot streams are stored as multi-insta
 |--------|------|-------|-------------|
 | +0x00 | 2 | Padding (u16) | Always 0 |
 | +0x02 | 2 | Attribute flags (u16) | 0 for an inline ADS; bit 0x1000 marks the extent-backed form (see [$NAMED_DATA](../attributes/NAMED_DATA.md)) |
-| +0x04 | 4 | Data-area size (u32) | Value length minus 12 |
+| +0x04 | 4 | Data-area size (u32) | The size of the content that follows the header; the value can be longer, with zero bytes after the content |
 | +0x08 | 4 | Content offset (u32) | Always 0x0C |
 | +0x0C | 4 | Summary size (u32) | Always 0x30 (48 bytes) |
 | +0x10 | 2 | StreamSummary flags (u16) | **0 = ADS, 2 = snapshot** (bit 1 set by `RefsCreateStreamSnapshot`) |
@@ -193,13 +211,13 @@ coexist in one value: the stream-set record (sub-stream id 0x8), the live stream
 stream snapshots, one per snapshot (0x1001 and up). An extent-backed alternate data stream keeps its extents in a
 record of its own (key size 0x50), not here — see [$NAMED_DATA](../attributes/NAMED_DATA.md).
 
-Each is identified by its 40-byte key:
+Each is identified by its key (part of the 40-byte key, from key+0x08; format 3.7 and later):
 
 | Key offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | +0x08 | 4 | Marker (u32) | 0x80000002 |
 | +0x0C | 4 | Descriptor (u32) | 0x000E0080 (type 0x0080, subtype 0x000E) |
-| +0x10 | 8 | Sub-stream id (u64) | Id `0x8` is the stream-set metadata record, not the default data stream: all **1,448** records carrying it are a fixed 40-byte value with **no extent node, stream size 0 and disk-allocated 0**, so it can hold no content |
+| +0x10 | 8 | Sub-stream id (u64) | Id `0x8` is the stream-set metadata record, not the default data stream: every record carrying it is a fixed 40-byte value with **no extent node, stream size 0 and disk-allocated 0**, so it can hold no content |
 
 The value of the live stream's record is the extent-bearing `$DATA` record: a 0x88-byte header, then the extent
 node. See [Extent Records](extent_descriptors.md).
@@ -212,13 +230,16 @@ A directory is identified by the directory attribute bit `0x10000000` at offset 
 
 Its size depends on the driver that wrote the entry and the volume's format at the time:
 
-- **84 bytes** when a 26100 or Insider driver wrote it on a volume of format 3.9 or later, and on the corpus's volumes
+- **84 bytes** when a Windows 11 24H2 or Insider driver wrote it on a volume of format 3.9 or later, and on the corpus's volumes
   formatted at 3.10 or later;
-- **72 bytes** when a 26100 or Insider driver wrote it below 3.9, and on the corpus's volumes formatted at 3.4, 3.7 and
+- **72 bytes** when a Windows 11 24H2 or Insider driver wrote it below 3.9, and on the corpus's volumes formatted at 3.4, 3.7 and
   3.9 by their own drivers. The entry keeps that size after an upgrade, so an upgraded volume holds both sizes (see
   [Key flags](#key-flags)).
 
-The two forms differ only after the reparse tag at 0x44: the 84-byte form adds the EA size and 10 more bytes.
+The two forms share the first 0x48 bytes, the reparse tag included; the 84-byte form continues with the EA size and 10
+more bytes.
+
+**84-byte form** (84 bytes; format 3.10 and later; also an entry a Windows 11 24H2 driver writes on 3.9):
 
 <!-- site: hexfig "index_entry_win11refstestmftecmd" -->
 
@@ -233,10 +254,27 @@ The two forms differ only after the reparse tag at 0x44: the 84-byte form adds t
 | 0x30 | 8 | Allocated size (u64) | Total allocated bytes (cluster-aligned) |
 | 0x38 | 8 | File size (u64) | Logical content length |
 | 0x40 | 4 | File attributes (u32) | Win32 flags + ReFS extensions (dir bit 0x10000000) |
-| 0x44 | 4 | Reparse tag (u32) | The object's reparse tag when its attributes carry `0x400` (reparse point), else 0 (read on the 84-byte form) |
-| 0x48 | 2 | EA size (u16) | 84-byte form only: the object's packed EA size, capped at 0xFFFF |
-| 0x4A | 2 | (not decoded) | 84-byte form only: 0, or a small value on ReFS 3.14 entries that carry an EA size |
-| 0x4C | 8 | Reserved | 84-byte form only: 0 on every such entry of the corpus (310,882) |
+| 0x44 | 4 | Reparse tag (u32) | The object's reparse tag when its attributes carry `0x400` (reparse point), else 0 |
+| 0x48 | 2 | EA size (u16) | the object's packed EA size, capped at 0xFFFF |
+| 0x4A | 2 | (not decoded) | 0, or a small value on ReFS 3.14 entries that carry an EA size |
+| 0x4C | 8 | Reserved | 0 on every such entry measured |
+
+The same rows as the 84-byte form up to 0x47; the entry ends there, with no EA size.
+
+**72-byte form** (72 bytes; format 3.4 to 3.9):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 8 | Child ordinal (u64) | 0 in a directory's entry (a directory is identified by its OID at 0x08). In a file's entry, the file's per-directory ordinal (`$SI+0x58` of its record), shared by all hard-link names of one file and never reused within its home directory. The same value recurs in sibling directories, so alone it is **not a globally-unique FileId**: pair it with value+0x08. It also keys the type-0x40 backing record. See [Hard links](#hard-links). |
+| 0x08 | 8 | Home-dir backref (u64) | In a directory's entry, the directory's own OID. In a file's entry, the OID of the directory the file was **first created in** — not necessarily its current parent. Frozen for the life of the object: it is unchanged by a rename or a move to another directory, and is shared by every hard-link name of the file. Together with value+0x00 it is the file's `(HomeOID, FileID)` identity (see [File IDs](../concepts/file_ids.md)). |
+| 0x10 | 8 | Creation time | FILETIME |
+| 0x18 | 8 | Modification time | FILETIME |
+| 0x20 | 8 | Metadata change time | FILETIME |
+| 0x28 | 8 | Last access time | FILETIME |
+| 0x30 | 8 | Allocated size (u64) | Total allocated bytes (cluster-aligned) |
+| 0x38 | 8 | File size (u64) | Logical content length |
+| 0x40 | 4 | File attributes (u32) | Win32 flags + ReFS extensions (dir bit 0x10000000) |
+| 0x44 | 4 | Reparse tag (u32) | The object's reparse tag when its attributes carry `0x400` (reparse point), else 0 |
 
 The times, sizes and attributes of a file's index entry are a **cached copy** of its record's, refreshed lazily:
 the size can be stale in either direction and the attributes can differ. Where they disagree, the record in the
@@ -304,7 +342,7 @@ record the number of the file's names, as the driver last wrote it.
 
 Hard links exist on a volume whose boot sector carries the hard-link support bit (0x20 of the flags at +0x2C): on
 the corpus, every volume natively formatted at 3.7 or later but one, and no volume formatted at 3.4 or upgraded from
-it. The 3.4 driver (17134) has no hard links. See [Hard Links](../concepts/hard_links.md) for the full resolution
+it. The 3.4 driver (Windows 10 1803) has no hard links. See [Hard Links](../concepts/hard_links.md) for the full resolution
 model and forensic implications.
 
 ## Reverse index (type 0x20)
@@ -332,27 +370,12 @@ re-parents the file's table under the type-0x40 key), and each further name is w
 other field-level statements are registered findings, each with its own evidence tier and witness in the claim
 register.
 
-The counts behind the text:
+The record's 40-byte descriptor holds the fields the driver reads when it opens the record's table
+(`MsParseEmbeddedTableInfoFromRow`, `CheckEmbeddedRoot`, `CmsBPlusTable::CreateIndex`), and the file's `$SI` is written into
+the table's root data (`MsUpdateDataWithRoot`); every record measured reads node offset 0xA8 and descriptor size 0x28.
 
-- kf=0x01 file rows on 3.4–3.10: 3,153 / 442 / 701 / 250 rows over the 79 distinct volumes measured, none inline; on 3.14, the embedded rows whose
-  `$DATA` is extent-backed run from 0 % (`win11refsmini`, 0 of 9) to 96.2 % (`lab314_64k` and `lab314_4kn`, 611 of
-  635);
-- the mixed index-entry sizes: `win1122h2test_afteropenedwithinsider` holds 482 retained 72-byte entries beside 333
-  new 84-byte ones;
-- the attribute records in a child node: 1,329 files across 19 volumes, 4,094 records hidden, 548 of them
-  alternate data streams; `win1122h2test` goes from 0 to 60 ADS-bearing files;
-- the controlled move: of 9,521 files present in both images, 5 changed placement and 0 changed data residency;
-- the link count: equal to the number of size-matched names on 99.84 % of backings;
-- the hard-link support bit: the one natively formatted volume without it is the one whose boot sector
-  `refsutil fixboot` rewrote;
-- the record's descriptor, on every record of the 124 ReFS volumes of the corpus (820,293 file records, directory own
-  rows and backings): node offset 0xA8, size 0x28, the schema ids of the record's format (older ids only on volumes
-  upgraded to 3.14), the row count equal to the table's rows on all but 5; the checksum type 4 on every record of the
-  four SHA-256 volumes; integrity 1 on 4,034 of the 4,037 files with the attribute 0x8000 (the 3 others keep their data
-  inline, where the integrity is the `$DATA` value's +0x3A) and on 2 files without it.
-- The descriptor's fields are those the driver reads when it opens the record's table (`MsParseEmbeddedTableInfoFromRow`,
-  `CheckEmbeddedRoot`, `CmsBPlusTable::CreateIndex`), and the `$SI` is written into the table's root data
-  (`MsUpdateDataWithRoot`).
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) to trace these to the exact images and measurements in `analysis/`.
 

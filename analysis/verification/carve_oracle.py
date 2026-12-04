@@ -96,7 +96,7 @@ def main():
     img = find(a.images, SAMPLE + ".raw")
     exp = find(os.path.join(TREE, "analysis", "samples"), "usn_readjournal_export.txt")
     if not (tool and img and exp):
-        print("carve oracle: SKIP -- need the tool, %s.raw (git-lfs) and the shipped journal export" % SAMPLE)
+        print("carve oracle: SKIP -- need the tool, %s.raw (refs-main on Zenodo) and the shipped journal export" % SAMPLE)
         return 0
     hist = journal(exp)
     live = {}

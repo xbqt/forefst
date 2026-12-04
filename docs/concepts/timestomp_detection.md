@@ -87,7 +87,7 @@ that:
   itself through the native API was not tested.
 
   What the records do not tell is why. On a real Windows volume such calls are routine: in the log of the corpus's
-  Windows Server Insider system drive, 957 updates set a file's Created and 2,275 set Modified or Accessed back, by
+  Windows Server Insider system drive, hundreds of updates set a file's Created and thousands its Modified or Accessed back, by
   Windows servicing and application updates extracting files with their package dates. Use them to establish what was
   set, and when, on a file you are examining, not to screen a volume. `mlog --parse -v` lists the records (opcode 0x04
   on the file's table) under a row dated by the latest time its payload's records carry (for a call that set times
@@ -184,7 +184,7 @@ confirms an edit and dates it, not its intent.
 rule; not measured beyond the one-day margin).
 
 `ROUND_TIMESTAMPS`: a set date is one cause, but VirtIO/QEMU driver packages also carry whole-second Created and
-Modified times (145 of the 157 such files on a 30-image sweep). The lab's zip extraction (.NET)
+Modified times (most such files in a sweep of the test volumes). The lab's zip extraction (.NET)
 does not raise it: it restored a whole-second Modified but set Created when it wrote the file.
 
 ### What the hard-link signal says
@@ -263,7 +263,7 @@ MEDIUM has its own limit: a copy of a file newer than this volume, a late attrib
 also produce `CHANGE_LATE` without `PRE_FORMAT`.
 
 LOW is unreachable because a journal or hard-link signal gives HIGH, `CHANGE_LATE` without `PRE_FORMAT` gives MEDIUM,
-and every other signal is in the copy set that gives INFO (the enumeration is in the Evidence section).
+and every other signal is in the copy set that gives INFO (the enumeration is kept in the project's records).
 
 ### Why `PRE_FORMAT` + `CHANGE_LATE` is INFO, and what INFO does *not* mean
 
@@ -288,20 +288,20 @@ timestamp-preserving copy made while it was recording. **INFO is a lower tier; i
 
 ### How often each signal fires
 
-Base rates over the corpus, measured in a single pass. Read them as lower bounds, not as the rates of a typical volume: the corpus is
-mostly small purpose-built lab images.
+How often each signal fires on the test volumes, measured in a single pass. Read it as an order of magnitude, not as the
+rate of a typical volume: the test volumes are mostly small purpose-built lab images.
 
-| Signal | Base rate (about) | Tier contribution |
+| Signal | How often | Tier contribution |
 |---|---|---|
-| `PRE_FORMAT` | 23 % | INFO |
-| `CHANGE_LATE` | 22 % | MEDIUM only *without* `PRE_FORMAT` |
-| `CREATE_GT_MODIFY` | 1 % | INFO |
-| `ROUND_TIMESTAMPS` | 0.04 % | never lifts a tier |
-| `HARDLINK_MACB_MISMATCH` | 0.04 % | **HIGH** |
+| `PRE_FORMAT` | very common | INFO |
+| `CHANGE_LATE` | very common | MEDIUM only *without* `PRE_FORMAT` |
+| `CREATE_GT_MODIFY` | uncommon | INFO |
+| `ROUND_TIMESTAMPS` | rare | never lifts a tier |
+| `HARDLINK_MACB_MISMATCH` | rare | **HIGH** |
 
-The split by volume kind is the reason the tiers are shaped this way. On the corpus's one **real Windows
-installation** the copy signature fires on **nearly every file (about 95 %)**, because installing an operating
-system produces it, against **about 2 %** across the lab-built volumes. With the tiers above, the reviewable set on
+The split by volume kind is the reason the tiers are shaped this way. On a **real Windows
+installation** the copy signature fires on **nearly every file**, because installing an operating
+system produces it, against a small share of the files on the lab-built volumes. With the tiers above, the reviewable set on
 that volume is **a few hundred HIGH and a few hundred MEDIUM**, rather than more than a hundred thousand rows all
 claiming the same thing.
 
@@ -388,7 +388,7 @@ content change, check whether the file has streams.
 
 The four-FILETIME `$SI` layout, the NextFileId ordinal, and the per-handle "caller supplied this time explicitly"
 tracking are confirmed in the driver: `RefsComputeStandardInformationFromFcb` builds the `$SI` fields from the FCB
-(26100.9444), `RefsMoveFile` writes the directory child-creation ordinal, and `RefsSetBasicInfo` honours an explicit
+(Windows 11 24H2), `RefsMoveFile` writes the directory child-creation ordinal, and `RefsSetBasicInfo` honours an explicit
 `FILE_BASIC_INFORMATION.ChangeTime`.
 
 The two journal-independent witnesses are the embedded timestamp of the file's creating MLog transaction (measured
@@ -420,19 +420,8 @@ The controlled-set calibration (eight files with one known cause each, six flagg
 write updating the parent's LastWrite and LastAccess are registered findings too, as is each statement above; that
 `$MFT`-editing tools cannot work here was reported by prior work for ReFS 3.2 and is not tested.
 
-The counts behind the text:
-
-- the controlled pair is `labA_image1` / `labA_image2`;
-- on the real Windows installation (120,617 files) the copy signature alone covers 95.4 % of the files, and 95.7 %
-  carry at least one signal; the back-dating lab volume's generator log records 74 timestamp-setting actions per
-  replay;
-- the base rates, over 96 images and 521,060 files (2026-09-06): `PRE_FORMAT` 22.67 %, `CHANGE_LATE` 22.32 %,
-  `CREATE_GT_MODIFY` 1.04 %, `ROUND_TIMESTAMPS` 0.04 %, `HARDLINK_MACB_MISMATCH` 0.04 %; the copy signature on
-  1.86 % of the files of the 95 lab-built volumes of the same pass;
-- the reviewable set on the real Windows installation: 324 HIGH and 336 MEDIUM (measured 2026-09-21), against roughly
-  115,000 rows under a tiering that treated the pair as corroboration;
-- the tier enumeration: of the 128 inputs the pipeline can build (5 signals × journal corroboration × hard-link
-  corroboration), `timestomp_verdict()` gives HIGH 111, MEDIUM 4, INFO 11, NONE 2 and LOW 0.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) to trace these statements to the exact images and measurements in
 `analysis/`.

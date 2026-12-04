@@ -69,7 +69,7 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
   reference names.
 
 **Container**
-: A fixed 64 MiB region of the volume. The volume is divided into containers, each tracked by a row in the Container
+: A 64 MiB region of the volume (the size at VBR offset 0x40). The volume is divided into containers, each tracked by a row in the Container
   Table.
 
 **Container Table**
@@ -179,7 +179,7 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 : Two copies of one table, each checked against its own reference in the checkpoint; neither is a primary. The
   Object ID (roots 0 and 5), Schema (3 and 9) and Container (7 and 8) tables are kept so.
 
-  When one copy fails its check the other is read. For the Object Table, the driver read (26100.8115) also repairs
+  When one copy fails its check the other is read. For the Object Table, the driver read (Windows 11 24H2) also repairs
   the failed copy from the good one on a writable mount.
 
   See [Checkpoint](structures/chkp.md) for the pairs, and [Redundancy](concepts/redundancy.md) for the boot-sector,
@@ -331,6 +331,14 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 
   See [Deletion Recovery](concepts/deletion_recovery.md).
 
+**Not decoded**
+: In a field table, bytes whose values are seen but whose meaning is not known. The description says what was seen.
+  See also Not written, Padding and Reserved.
+
+**Not written**
+: In a field table, bytes no writer in the driver sets: they keep whatever the buffer held, which is often, but not
+  always, zero.
+
 **Object Table**
 : The master OID-to-location mapping. Every persistent directory or system object has one entry (files have none) —
   ReFS's closest equivalent to NTFS's `$MFT`. Kept as a failover pair.
@@ -366,6 +374,9 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 
   See [Deletion Recovery](concepts/deletion_recovery.md).
 
+**Padding**
+: In a field table, bytes that only align the next field, or the end of a value, to a 4- or 8-byte boundary.
+
 **Page**
 : A metadata page: a block that begins with the common 80-byte [page header](structures/page_header.md) — a
   superblock or checkpoint copy (one cluster), or a B+-tree node (`MSB+`: 16 KiB on a 4 KiB-cluster volume, 64 KiB on
@@ -384,7 +395,7 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 
   - A B+-tree node's inner rows hold 48-byte (CRC64) or 72-byte (SHA-256) references.
   - A checkpoint stores its root references at the size it declares at `CHKP+0x5C`: 48 or 72 bytes from format
-    3.10, 104 bytes on a volume formatted at 3.4 to 3.9.
+    3.10, 104 bytes while the volume is at 3.4 to 3.9.
 
   See [Page References](structures/page_references.md).
 
@@ -417,10 +428,10 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 **Redo opcode**
 : The operation type in an MLog redo record (offset 0x04, u32). The dispatched ranges are contiguous:
 
-  - v3.4 (17134) dispatches 29 values (0x00–0x1C);
-  - v3.14 (26100) dispatches 44 values (0x00–0x2B), and the Insider builds read dispatch 45 or 46.
+  - v3.4 (Windows 10 1803) dispatches 29 values (0x00–0x1C);
+  - v3.14 (Windows 11 24H2) dispatches 44 values (0x00–0x2B), and the Insider builds read dispatch 45 or 46.
 
-  0x12 and 0x15 call no handler; on 26100 and the Insider builds 0x17 returns the explicit unhandled-opcode error.
+  0x12 and 0x15 call no handler; on Windows 11 24H2 and the Insider builds 0x17 returns the explicit unhandled-opcode error.
 
   See [MLog](structures/mlog.md).
 
@@ -436,6 +447,11 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
   target/data follows in the `$REPARSE_POINT` attribute.
 
   See [$REPARSE_POINT](attributes/REPARSE_POINT.md).
+
+**Reserved**
+: In a field table, bytes the driver writes with a fixed value (usually 0) and to which no meaning has been found.
+  Some tables still say "Reserved" or "Unused" where the driver has not yet been read for those bytes, so the label
+  does not yet tell which of these four cases applies; each is settled when its structure is audited.
 
 **Resident / Non-resident**
 : Retired wording for two *different* properties that a single word cannot express — use **record placement** and
@@ -569,8 +585,9 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
   extent map.
 
 **Version echo**
-: A CHKP field (offset 0x50) populated on native v3.10+ volumes (e.g. `0x000E0003`) and zero on upgraded or legacy
-  volumes — a corroborating version marker.
+: The CHKP field at 0x50 / 0x52: the major / minor version the volume was formatted at, from 3.10 (e.g.
+  `0x000E0003` for 3.14), zero on a volume formatted earlier, upgraded ones included; the driver reads it and does
+  not write it -- a corroborating version marker.
 
 **Virtual Clock**
 : A monotonically increasing counter in each checkpoint, at `CHKP+0x60` (the page header repeats it at `+0x10`),

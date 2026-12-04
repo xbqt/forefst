@@ -62,7 +62,10 @@ def load_spec():
             if p[0] == "id":
                 continue
             if len(p) < 5:
-                continue
+                # 1.14.2 (N689): a short row was dropped here without a word, so a new claim with a missing column was
+                # never checked while the gate passed; it is refused, by its id and its column count
+                sys.exit("retired claims: FAIL -- row %r of %s has %d column(s), 5 expected (id, pattern, unless, "
+                         "retired_by, correct)" % (p[0], os.path.basename(SPEC), len(p)))
             rows.append({"id": p[0], "pattern": p[1], "unless": p[2],
                          "retired_by": p[3], "correct": p[4]})
     return rows
@@ -210,6 +213,12 @@ def main():
         "data-v34-flags-0x54": "| 0x54 | 8 | Version count + sparse flag | as at 0x50 from 3.7 |",
         "data-only-sparse-files": ("attribute 0x200, no extent): `+0x50` reads `0x80000001`, a version count of 1 with bit 31 set. No other sparse file is in the corpus.",
                                    "the corpus's only sparse files; clear on the 31,678 stream records of the census, which held none."),
+        # E183 (1.14.2, 2026-11-28, N700): docs/structures/supb.md as it stood in 1.14.1 (its table row and its table)
+        "supb-desc-len-by-version": ("| 0x7C | 4 | Self-descriptor length (u32) | 0x68 (v3.4), 0x30 (v3.14 CRC64), 0x48 (SHA-256) |",
+                                     "| v3.4 | 0x68 (104 bytes) |"),
+        # F7 (1.14.2, the auditor's check of 1.14.1, 2026-11-28): the Known issues page as it stood in 1.14.1
+        "mlog-missing-below-end": ("`summary --mlog` (its MLog section) report records missing below that end as a finding (exit 2). Records written",
+                                   "What to do: read a clean result as \"no record is missing up to the recorded log end\", not as proof that the log is"),
         # U (2026-11-21, N665): the pages as they stood before the U round
         'vinfo-0x540-schema-count': ('| 0x540 | 16 bytes — schema count (u32) at +0x00, flags (u32) at +0x04, a u32 (=1, purpose unknown) at +0x08 |',
                                      # RC3b item 11: refsanalysis `summary --plus`, as 1.13.1 / RC3 printed it
@@ -361,6 +370,27 @@ def main():
                                "| File identification | MFT record number (reusable) | Object ID (64-bit, monotonic, never reused) |"),
         "chk-proves-genuine": ("a recomputable checksum proves a *metadata* page is genuine",
                                "a checksum you can recompute is a way to *prove* a metadata page is the original on-disk content"),
+        # 1.14.2 (PLAN_1.14.2 G step 6): the readings the bootstrap and table audits retired, verbatim as the pages, the
+        # master or the tool wrote them before the landing (analysis/reports/v1.14.2/landing/docs_before/,
+        # *.before_landing, forefst.py.before_step6)
+        "vbr-2a-u16": ("| 0x2A | 2 | Checksum algorithm selector (u16) | See Checksum algorithm selector below |",
+                       "Fields: `0x28` version (u16), `0x2A` checksum selector (u16), `0x2C` volume flags (u32)",
+                       "C6: VBR 0x2A is a u16 selector (vbr.md); low byte carries 0/2/4, 0x2B==0 on all corpus images"),
+        "ot-key-offset": "| 0x08 | 4 | Key offset (u32) | `0x18` on every row measured |",
+        "ot-value-offset": "| 0x0C | 4 | Value offset (u32) | `0x30` on every row measured |",
+        "brc-81c-field": ("| 0x81C | 4 | Unknown (4 bytes) | Not padding: zero on most rows, structured content on the rest (below) |",
+                          "the **u16[1024] array @ 0x1C..0x81B** and a 4-byte trailing field @ 0x81C, 2,080 bytes when"),
+        "brc-redundant-copy": ("| 0x00 | 8 | Start LCN (u64) | Redundant copy of key |",
+                               "| 0x00 | 8 | Container ID (u64) | Redundant copy of key |",
+                               "- **The long form** carries a redundant copy of the start VLCN and cluster count"),
+        "ct-flag-old-labels": ("| 0 | 0x0001 | Contains metadata | INFERRED |", "| 6 | 0x0040 | Contains file data | INFERRED |",
+                               "| 9 | 0x0200 | Specific allocation tier | INFERRED |"),
+        "reparse-marker-coincidental": "(A u16/u16 split reads `0x0001`/`0x8000` in LE -- coincidental, not two fields.)",
+        "schema-key-descriptor-size": "| `u32[1]` | +0x04 | Key-descriptor size (0x18, constant) |",
+        # E216 (1.14.2, the auditor's final-delta check): the 1.14.1 / 1.14.2 page cells verbatim
+        "subrecord-value-minus-12": ("| 0x04 | 4 | Data-area size | value length − 12 |",
+                                     "| +0x04 | 4 | Data-area size (u32) | Value length minus 12 |"),
+        "index72-tag-not-read": "| **0x44** | **4** | **(not decoded)** | **the reparse tag in the 84-byte form; not read on this form** |",
     }
     dead = []
     for e in spec:

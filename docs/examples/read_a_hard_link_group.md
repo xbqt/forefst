@@ -169,14 +169,14 @@ ordinal, under the shared home, that separates them; the size only confirms each
 A shortcut that fails: reading the field the layout names *HardLinkCount* at `$SI+0x70` in a name row.
 
 - In a name row that holds the file's record (an embedded record, key_flags 0x01) it reads **1** on every such row
-  measured — 329,120 of 329,120 rows over 141 image paths — because a file with several names does not keep its
+  measured — because a file with several names does not keep its
   record there.
 - These hard-linked names use the index-entry layout (key_flags 0x02): their 84-byte value has no `$SI+0x70` field.
 
 The count is in the file's own record, its split-out type-0x40 backing: the driver keeps it in the file's FCB and
 writes it at `$SI+0x70` on every change of the file's names (`RefsConvertToStandardInfoLinkCount`). On this volume
-the three backings read **4 / 2 / 1**, as `fsutil` counts them; over 107,525 backings on 78 images it equals the
-number of size-matched names on 99.84 %.
+the three backings read **4 / 2 / 1**, as `fsutil` counts them; over the backings measured it equals the
+number of size-matched names on nearly all.
 
 It gives the number of names, not the names: those come from the join of Step 1. A parser that reads the name row's
 copy reports "no hard links" on a volume that has them.

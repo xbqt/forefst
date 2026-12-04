@@ -549,7 +549,8 @@ def _generic(rows):
     `extract` -- stdout only -- or `details`, whose row names a target, not its arguments)."""
     return {c: p for c, p in rows.items()
             if not re.search(r"export resident-all|snapshots --extract|export deleted --carve| extract <target:"
-                             r"| details (?:--\S+ )*<target:", c)}          # N635: `details --json <target:..>` too
+                             r"| details (?:--\S+ )*<target:", c)          # N635: `details --json <target:..>` too
+            and not re.search(r"export recyclebin| <id:", c)}               # 1.14.2 (P2): test_1142_golden_rows.py
 
 
 def test_e5_control_the_fake_run_reproduces_each_generic_rows_merged_hash(tmp_path_factory):
@@ -572,7 +573,7 @@ def test_n399b_golden_gen_fingerprints_integrity_json(tmp_path_factory):
 
 
 _STREAM_LINE = re.compile(r"^([^|]+)\|([^|]+)\|stdout=([0-9a-f]{64})\|stderr=([0-9a-f]{64})$")   # LB23's line
-_EXTRACT_ROW = re.compile(r" extract <target:")          # LB34: a side line too; its stdout hash = the row's hash
+_EXTRACT_ROW = re.compile(r" extract <(?:target|id):")  # LB34: a side line too; its stdout hash = the row's hash
 _EMITTER_KINDS = re.compile(r" extract <target:| details <target:|export resident-all|snapshots --extract|deleted --full"
                             r"|export deleted --carve")
 

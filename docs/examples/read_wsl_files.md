@@ -3,6 +3,8 @@
 **Goal:** find the files the Windows Subsystem for Linux (WSL) wrote through a metadata-enabled mount, and read the
 Linux facts they carry (file type, mode, owner, device number), which no Windows tool shows.
 
+> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
+
 ## Setup
 
 Image: `win11refs2gtargeted.raw`, a native ReFS 3.14 lab volume. In its `wsltests` directory each kind of Linux file

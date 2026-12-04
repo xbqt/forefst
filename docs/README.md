@@ -18,7 +18,7 @@ It began as a master thesis, and combines:
 > - **[How this was verified](methodology.md)** — the dual-evidence methodology, evidence levels, and how to trace
 >   any claim to its provenance.
 
-**Known issues in 1.14.1:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [Known issues in 1.14.0](tools/known_issues.md).
+**Known issues in 1.14.2:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [Known issues in 1.14.2](tools/known_issues.md).
 
 **New to ReFS forensics?** Start with:
 
@@ -70,7 +70,7 @@ It began as a master thesis, and combines:
 | [Tiered Storage](concepts/tiering.md) | Fast/slow tier relocation and the heat engine |
 | [What ReFS Is](concepts/what_is_refs.md) | What ReFS is, why it exists, and where it is used |
 | [Driver builds analysed](methodology/driver_builds.md) | The `refs.sys` builds read, and how each one was read |
-| [Test images](methodology/test_images.md) | The disk images every release is checked on, and what each one is |
+| [Test images](methodology/test_images.md) | What the disk images every release is checked on cover, and which are published on Zenodo |
 | [Driver Evolution](concepts/driver_evolution.md) | What changed from one build to the next, and the functions that change a file's storage |
 | [Metadata bundle](tools/metadata_bundles.md) | What an `export metadata` bundle contains, and what it does not |
 | [File Systems](concepts/file_systems.md) | General file system background |

@@ -18,19 +18,21 @@ the index entry. `0x540` and `0x541` are the two copies of one failover pair —
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 4 | Instance marker (u32) | 0x80000001 (single-instance) |
+| 0x00 | 4 | Marker (read as 2 x u16) | Written as the u32 0x80000001; the table's comparator reads it as two u16: `+0x00` (1) is compared first, and bit 15 of `+0x02` selects the binary comparison of the key's words that sorts the table |
 | 0x04 | 4 | Reparse tag (u32) | `IO_REPARSE_TAG_*` value — the primary sort key. The tag multiset matches the on-disk reparse tags exactly |
-| 0x08 | 8 | Entry ordinal (u64) | A small per-entry ordinal (2–32 observed) — the low (`FileID`) half of the reparse file's 128-bit file reference. Driver: `[fcb+0x58]+0xf8`. |
-| 0x10 | 8 | Home (creation) directory OID (u64) | The OID of the directory the reparse file was **created in** — the home half of its [FileRef](../concepts/file_ids.md); ReFS files have no own OID. Driver: `[fcb+0x58]+0x100`. This is the *creation* directory, frozen: it equals the current parent for a file that has never been moved, and stays at the creation directory when the file is relocated. Disk-verified that every index row sits at its file's creation directory: for every never-moved file measured, and for every relocated reparse object measured (home ≠ current parent), indexed at the creation directory with none at the current parent. |
+| 0x08 | 8 | Entry ordinal (u64) | The low half of the reparse-bearing object's 16-byte reference: for a file, its id in its home directory; for a directory (a junction, a directory symlink), 0. Driver: `[fcb+0x58]+0xf8`. |
+| 0x10 | 8 | Home directory OID, or the directory's own OID (u64) | For a file, the OID of the directory it was **created in** — the home half of its [FileRef](../concepts/file_ids.md); ReFS files have no own OID. For a directory (a junction, a directory symlink), its own OID. Driver: `[fcb+0x58]+0x100`. This is the *creation* directory, frozen: it equals the current parent for a file that has never been moved, and stays at the creation directory when the file is relocated. Disk-verified that every file's index row sits at its creation directory: for every never-moved file measured, and for every relocated reparse object measured (home ≠ current parent), indexed at the creation directory with none at the current parent. |
 
-Sorting by `(tag, …)` is what makes "enumerate all files with reparse tag X" an index range-scan rather
+The rows are sorted in the key's binary order: the u16 at `+0x00`, then the tag, then the reference's words (low half
+first). Sorting by `(tag, …)` is what makes "enumerate all files with reparse tag X" an index range-scan rather
 than a tree walk.
 
 ## The 0x540 / 0x541 mirror
 
 The mount opens the index through `InitializeReparseIndexTable`, which calls `MsCreateDurableFailoverTableObject` — the
 same durable-failover pattern used by other system tables, so `0x540` and `0x541` are two full copies of one table, not
-a copy and a delta. Both are present on every image, on every format read (3.4 to 3.14). On every volume measured, the
+a copy and a delta. Every insert and delete runs on 0x540 then 0x541; the enumeration reads 0x540 unless it fails, and
+a failed copy is rebuilt from the other when the volume allows; neither copy is a primary. Both are present on every image, on every format read (3.4 to 3.14). On every volume measured, the
 tag multiset in the index matches the actual on-disk reparse tags, which is the invariant a forensic tool can check the
 index against.
 
@@ -60,7 +62,7 @@ len(target)`.
 | `RefsDeleteReparsePointInternal` | Calls `RefsDeleteAttributeRecord()` to remove the 0xC0 attribute and its index entry. |
 | `RefsGetReparsePoint` | Retrieves reparse data for a file. |
 | `RefsFlushReparseIndex` | Persists pending reparse-index changes to OID 0x540 / 0x541. |
-| `InitializeReparseIndexTable` | Called at every mount from `RefsMountVolume`: opens the reparse index (OIDs 0x540 / 0x541, schema 0x160). 26100.9444 does not create a missing one; 17134 and Insider 29574 create it at mount when a mount condition holds. |
+| `InitializeReparseIndexTable` | Called at every mount from `RefsMountVolume`: opens the reparse index (OIDs 0x540 / 0x541, schema 0x160). Every driver read recreates a missing reparse index at mount when a mount condition holds. |
 
 ## Forensic notes
 
@@ -81,7 +83,7 @@ len(target)`.
 - [Schema Table](schema_table.md) — the reparse index's schema 0x160
 - [System OIDs](system_oids.md) — OIDs 0x540 and 0x541
 - [Object Table](object_table.md) — OID resolution for the reparse-index tables
-- [File IDs](../concepts/file_ids.md) — the FileRef whose home half the index key's 0x10 field records
+- [File IDs](../concepts/file_ids.md) — the FileRef the index key's 0x08..0x17 records (for a directory, 0 and its own OID)
 - [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) — the reparse tag mirrored at `$SI+0x54`
 
 ## Where a split record keeps its reparse buffer
@@ -113,9 +115,9 @@ Measured on the corpus: file links on every format, directory links on format 3.
 
 The 24-byte index key, the empty-value/pure-existence behavior, and the byte-identical 0x540 ↔ 0x541
 mirror are decoded from the disk across the corpus. That the key's 0x10 field is the **creation** directory
-OID (frozen when the file is relocated), not merely the current parent, is disk-proven on 881 relocated
-reparse objects — all indexed at their creation directory, none at their current parent (881/881); the never-moved
-files sit at their creation directory on 262/262 rows across 13 images. The index identity (OIDs 0x540 / 0x541, schema 0x160,
+OID (frozen when the file is relocated), not merely the current parent, is disk-proven on the relocated
+reparse objects measured — all indexed at their creation directory, none at their current parent; the never-moved
+files sit at their creation directory. The index identity (OIDs 0x540 / 0x541, schema 0x160,
 durable-failover creation) and the driver functions are confirmed in the decompiled driver:
 `InitializeReparseIndexTable` opens the pair with `MsCreateDurableFailoverTableObject` at mount. A split record's reparse
 buffer lives in its type-0x40 backing on v3.14, with the tag mirrored at `+0x7C`. These, the symlink attribute values and the doubled target path are registered findings, each with its own evidence tier and witness in the claim register.

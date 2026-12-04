@@ -3,7 +3,9 @@
 This page describes the evidence behind every other page. The structure, attribute, and concept references state facts in
 clean prose:
 
-- each page's `## Evidence` section says what was read or measured for it, with the precise counts;
+- each page's `## Evidence` section says what was read or measured for it; the counts behind it (how many test volumes
+  show each value, and which) are in `analysis/site_values.md`, the claim register and the errata, and the pages state
+  the rules and their known exceptions in words;
 - each page names the **finding IDs** it rests on in a closing comment the [knowledge map](KNOWLEDGE_MAP.md) reads;
 - each finding's evidence grades are in the central claim register.
 

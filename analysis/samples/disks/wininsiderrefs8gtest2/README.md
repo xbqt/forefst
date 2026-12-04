@@ -19,8 +19,15 @@ streams enabled on the directory).
 
 ## Layout
 
-- `wininsiderrefs8gtest2.raw.zst` — the ReFS disk image: a zstd archive (`zstd --ultra -22`) stored via Git LFS.
-  Decompress before use (see **Reproduce** below). All tool output here was produced from the raw image.
+- The ReFS disk image is not in this folder: it is `images/github_samples/wininsiderrefs8gtest2.raw` in the pack
+  `refs-main.tar.zst` of the Zenodo record [10.5281/zenodo.24747110](https://doi.org/10.5281/zenodo.24747110) (see
+  **Reproduce** below). All tool output here was produced from the raw image.
+
+> The images are sparse files: most of each image is empty space. Extract them with GNU tar (on macOS `gtar`) onto a
+> file system with sparse files (ext4, XFS, Btrfs, ZFS, APFS; on Windows, inside WSL2), and copy them only with
+> `cp --sparse=always`, `rsync --sparse` or `tar -S`. Otherwise each image takes its full size: 2 TB or 15 TB for the
+> large ones.
+
 - `provenance/`
   - `commands.md` — curated creation / populate / unmount commands, verified against the on-disk tree.
   - `fsactivity/` — the 4 `Generate-FSActivity` run reports that actually shaped this volume.
@@ -34,8 +41,10 @@ streams enabled on the directory).
 ## Reproduce (from the repo root)
 
 ```bash
-cd analysis/samples/disks/wininsiderrefs8gtest2
-git lfs pull --include "analysis/samples/disks/wininsiderrefs8gtest2/*" && zstd -d wininsiderrefs8gtest2.raw.zst && cd -   # fetch + decompress -> wininsiderrefs8gtest2.raw
-python3 forefst.py      analysis/samples/disks/wininsiderrefs8gtest2/wininsiderrefs8gtest2.raw --summary-plus
-python3 refsanalysis.py analysis/samples/disks/wininsiderrefs8gtest2/wininsiderrefs8gtest2.raw boot -vv
+# refs-main.tar.zst from https://doi.org/10.5281/zenodo.24747110, extracted with GNU tar (see ../../README.md):
+zstd -dc refs-main.tar.zst | tar -xSf -
+IMG=refs-main/images/github_samples/wininsiderrefs8gtest2.raw
+python3 forefst.py      "$IMG" summary
+# refsanalysis 1.14.0 runs only with forefst 1.14.0: take both from the v1.14 release
+python3 refsanalysis.py "$IMG" boot -vv
 ```

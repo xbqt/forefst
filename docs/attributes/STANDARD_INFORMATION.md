@@ -17,14 +17,17 @@ pointer, which makes it the first record an examiner reads.
 | Instances | — no instance marker (it is not a sub-record); exactly one per record |
 | Where it lives | `value+0x28` of the record: a directory's or system object's type-0x10 own row; a file's type-0x30 name row, or its type-0x40 backing once the record is split out of the name row |
 | Size | 124 bytes (0x7C) on format 3.7 and later; 116 bytes (0x74) on 3.4 |
-| Added in | 3.4 or earlier: present on every format read (3.4, Windows 10 1803, driver 17134, is the oldest held); the 124-byte layout from 3.7 (Windows 11 21H2) |
+| Added in | 3.4 or earlier: present on every format read (3.4, Windows 10 1803, is the oldest held); the 124-byte layout from 3.7 (Windows 11 21H2) |
 
 See [Directory Entries](../structures/directory_entries.md) for the record around it.
 
-## Value layout (format 3.14)
+## Value layout (format 3.7 and later)
 
-The layout below is that of format 3.14 (124 bytes); formats 3.7 to 3.10 share its offsets, with the differences
-listed under [Differences between versions](#differences-between-versions).
+The layout of formats 3.7 to 3.14 (124 bytes). They share every offset; where a field's content depends on the
+format or on the driver that wrote the row, the description says so, and
+[Differences between versions](#differences-between-versions) lists each case.
+
+**Value** (124 bytes):
 
 <!-- site: hexfig "attr_si_win11refstestmftecmd" -->
 
@@ -49,24 +52,40 @@ listed under [Differences between versions](#differences-between-versions).
 | 0x70 | 4 | HardLinkCount | the file's link count as the driver last wrote it: 1 in an embedded record, the number of the file's names in a type-0x40 backing. See [HardLinkCount](#hardlinkcount) |
 | 0x74 | 8 | NextStreamSetId | per-file next-stream-set-ID allocator, base 0xF000; non-zero only on a file owning an extra stream set |
 
-## Format 3.4 difference
+## Value layout (format 3.4)
 
-On format 3.4 the `$SI` is shorter: total 116 bytes (0x74), against total 124 bytes (0x7C) from 3.7. Offsets
-0x00 to 0x57 are those of the table above, with the per-offset differences of the next section; the tail reads:
+On format 3.4 the `$SI` is total 116 bytes (0x74), against total 124 bytes (0x7C) from 3.7: the same fields up to
+0x73, and no NextStreamSetId. Rows in **bold**
+differ from format 3.7 and later; the others are identical.
+
+**Value** (116 bytes):
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x58 | 8 | NextFileId (ExternalFileId_1) | the directory child-creation ordinal (see [NextFileId ordinal](#nextfileid-ordinal)); non-zero on every 3.4 entry, a directory's own row included |
-| 0x60 | 8 | Reference ordinal | the ordinal of the file's own FileRef when the file sits outside that reference's directory (a file moved on a volume without hard-link support), else 0 |
-| 0x68 | 8 | Reference directory | the directory of that FileRef (where the file was created), set with 0x60, else 0. The file's identity is (0x68 : 0x60) when set |
-| 0x70 | 4 | HardLinkCount | 1 on every 3.4 record: the format has no hard links and no type-0x40 backings, and the 3.4 driver (17134) has no link-count writer |
+| 0x00 | 8 | Creation time | FILETIME (100 ns since 1601-01-01) |
+| 0x08 | 8 | Modification time | last content modification |
+| 0x10 | 8 | Metadata change time | last metadata change. A directory has a second copy in its index entry: see [A directory's change time](#a-directorys-change-time) |
+| 0x18 | 8 | Last access time | not updated on read unless the machine enables it: see [Last access time](#last-access-time) |
+| 0x20 | 4 | File attributes | Win32 `FILE_ATTRIBUTE_*`. A directory's own row can carry the ReFS directory flag (bit 28), as on 3.7 and 3.9: see [The directory flag (bit 28)](#the-directory-flag-bit-28) |
+| **0x24** | **4** | **Internal flags** | **always 0 on 3.4** (a 6-bit field on 3.14; see [Internal flags](#internal-flags)) |
+| 0x28 | 8 | Security ID | resolves directly in the security table (OID 0x530) |
+| 0x30 | 8 | File size | in a file's record, a cached copy of the file size (see [Directory Entries](../structures/directory_entries.md)); 0 in a directory's own row |
+| 0x38 | 8 | Allocated size | in a file's record, a cached copy of the allocated size; 0 in a directory's own row |
+| 0x40 | 8 | LastUsn | the file's last USN, written while a change journal is active: see [LastUsn / UsnJournalId](#lastusn--usnjournalid) |
+| 0x48 | 8 | UsnJournalId | a FILETIME identifying the journal instance the file's LastUsn belongs to |
+| **0x50** | **4** | **ReparseTagLow16** | **the reparse tag's low 16 bits** (from 3.10, the packed EA size: see [Differences between versions](#differences-between-versions)) |
+| 0x54 | 4 | ReparseTag | `IO_REPARSE_TAG_*` (0 if none) |
+| **0x58** | **8** | **NextFileId** | **the child-creation ordinal, non-zero on every 3.4 record: a file's record holds its own and a directory's own row holds the directory's counter** (see [NextFileId ordinal](#nextfileid-ordinal)) |
+| **0x60** | **8** | **Reference ordinal** | **the ordinal of the file's own FileRef when a move left the record outside that reference's directory, else 0. A 3.4 volume has no hard-link support, so a moved record stays embedded and carries its reference here** |
+| **0x68** | **8** | **Reference directory** | **the directory of that FileRef (where the file was created), set with 0x60, else 0. The file's identity is (0x68 : 0x60) when set** |
+| **0x70** | **4** | **HardLinkCount** | **1 on every 3.4 record: the format has no hard links and no type-0x40 backings, and the 3.4 driver (Windows 10 1803) has no link-count writer** |
 
-There is no NextStreamSetId: the 3.4 layout ends at 0x73.
+The 3.4 layout ends at 0x73: there is no NextStreamSetId (0x74 from 3.7).
 
 ## Differences between versions
 
 - **Size.** 116 bytes (0x74) on 3.4, 124 bytes (0x7C) from 3.7. The mapper enforces the size: the Windows 10 driver
-  (17134) requires `value > 0x73` (at least 116 bytes), the Windows 11 drivers read (26100 and Insider) require
+  (Windows 10 1803) requires `value > 0x73` (at least 116 bytes), the Windows 11 drivers read (Windows 11 24H2 and Insider) require
   `value > 0x7b` (at least 124 bytes), which is why a Windows 11 driver rejects a Windows 10-sized `$SI`.
 - **0x20, bit 28.** A directory's own row carries the directory flag only on formats 3.4, 3.7 and 3.9 and on a
   volume upgraded from 3.4; see [The directory flag (bit 28)](#the-directory-flag-bit-28).
@@ -92,7 +111,7 @@ There is no NextStreamSetId: the 3.4 layout ends at 0x73.
 A directory's metadata change time exists twice: at `$SI+0x10` of its own row, and in its index entry in the parent
 (the type-0x30 row with `key_flags` 0x02, `value+0x20`).
 
-- The two copies can differ. They differ rarely: on about 1 % of the directories measured.
+- The two copies can differ. They differ rarely: on a small share of the directories measured.
 - Where they differed on a volume with Windows ground truth, Windows reported the index-entry copy, and no volume
   with ground truth shows the reverse.
 - `forefst` reports the index-entry value for a directory.
@@ -132,7 +151,7 @@ A 6-bit field at `$SI+0x24`, 0 on 3.4 to 3.10 and active on 3.14. Bits 0–3 are
 ### Case-sensitive directories (bit 1)
 
 `RefsSetCaseSensitiveInfo` sets the bit, `RefsQueryCaseSensitiveInfo` reads it, and `RefsUpdateFcbInfoFromDisk` reads
-it back from the disk on open (the 26100 builds read; the 17134 driver of Windows 10 1803 has no case-sensitive
+it back from the disk on open (read in Windows 11 24H2; the Windows 10 1803 driver has no case-sensitive
 directories).
 
 The flag is rare on the corpus: a few directories on two of the readable volumes carry it (a directory created inside
@@ -148,12 +167,13 @@ stream.
   volumes above 3.10. A file created encrypted or sparse does not get it, and the driver makes further tests on the
   file and its parent.
 - `RefsConvertToNonResident` clears it when the data moves to extents.
-- Read in the 26100.8115 and 26100.9711 drivers, and recognised in Insider; not in 17134.
+- Read in the Windows 11 24H2 drivers, and recognised in Insider; not in Windows 10 1803.
 - On the corpus it is set on every file whose data is inline, on no file with extents and on no directory.
 
 ### How the tools print the field
 
-`files` (CSV and JSON), `details` and `refsanalysis attributes` print bits 0, 1, 3 and 5 by the names above
+`files` (CSV and JSON), `details` and `refsanalysis attributes` (refsanalysis runs only with forefst 1.14.0)
+print bits 0, 1, 3 and 5 by the names above
 (`DataInRecord|RedirectionTrust` for a symbolic link's `0x28`), and bits 2 and 4, which have no established name, as
 their hex (`0x4`). The `InternalFlagsHex` column holds the whole word.
 
@@ -223,7 +243,7 @@ ReFS does not update the last access time on read by default, and the machine ca
 - The setting is the registry value `RefsDisableLastAccessUpdate` (DWORD) under
   `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem`. It defaults to 1 (updates disabled) when the value is absent;
   set to 0 (any value other than 1), it enables tracking.
-  - The 26100.9818 driver reads the value under `HKLM\SYSTEM\CurrentControlSet\Policies` first, and under
+  - The Windows 11 24H2 driver reads the value under `HKLM\SYSTEM\CurrentControlSet\Policies` first, and under
     `Control\FileSystem` only when the policy value is absent: check both keys on the machine.
 - It is a machine-wide setting held by the driver, not a volume setting: nothing on the volume records it, so an
   image cannot say whether updating was enabled.
@@ -308,9 +328,8 @@ The `$SI` layout and the USN / NextFileId fields are read from the drivers (the 
 `RefsWriteFcbUsnRecordToJournal`, `RefsMoveFile`; the 3.4 driver: `RefsUpdateStandardInformation`,
 `RefsMapStandardInfo`) and decoded on disk across the corpus.
 
-Per-name time divergence is measured on disk over the corpus: the names' Changed times diverge routinely (12,170
-files), their Created times on 31 files of the 36 volumes whose change journal was read (20 of them with a
-basic-information change in the journal, the other 11 with no record left). A divergence is evidence when present,
+Per-name time divergence is measured on disk over the corpus: the names' Changed times diverge routinely, their Created times on a few files (most
+of them with a basic-information change in the change journal, the others with no record left). A divergence is evidence when present,
 disappears when the file is opened through the stale name, and its absence proves nothing (see
 [Hard Links](../concepts/hard_links.md)).
 
@@ -319,33 +338,7 @@ witness. Prior work tabulated these fields twice — once as a *File Table* and 
 both sets describe this one structure, since a file's `$SI` and a directory's `$SI` share the layout; both are kept
 in the register because each records a distinct source table. See [how this was verified](../methodology.md).
 
-The measurements behind the text:
-
-- A directory's change time: the own-row and index-entry copies disagree on 994 of 86,955 directory pairs (1.14 %),
-  on 106 of 141 image paths (the paths include byte-identical copies of one volume). Against the PowerShell
-  inventory of `lab314_main`, 26 directories compared: 25 equal, 1 differed (OID 0x712, a `$RECYCLE.BIN` entry), and
-  there Windows matched the index-entry copy; the same on `lab314_main_step2`; `lab314_4kn` and `lab314_64k` 18 of
-  18 identical. The lab314 volumes are the only ones with such ground truth.
-- File size and allocated size slots: 0 in 87,674 of 87,674 directory own rows (OID 0x600 and above) over 141 image
-  paths.
-- HardLinkCount: 1 in 329,120 of 329,120 embedded rows over 141 image paths. Over 107,525 type-0x40 backings on 78
-  images it reads more than 1 on 101,252 (94.2 %), equals the number of size-matched names on 99.84 % and reads 0
-  on 38 (each with `$SI+0x24` bit 0x01 or 0x04, or a system object). On the `fsutil`-ground-truthed volume the three
-  backings read 4 / 2 / 1 against `fsutil hardlink list`'s 4 / 2 / 1.
-- The directory flag in own rows (bit 28): 3.4 (`win10refsmini`) 1 of 9, 3.7 (`win1121h2test`) 33 of 113, 3.9
-  (`win1122h2test`) 27 of 140, 3.10 (`win1123h2test`) 0 of 91, native 3.14 (`win11refsmini`,
-  `win11refstestmftecmd`) 0 of 15 and 0 of 241, 3.14 upgraded from 3.4 (`win10to11refs4g`) 2 of 42. The index entry
-  carries it on 86,955 of 86,955 directory index entries.
-- Internal flags bit 3 (DataInRecord): set on 586,574 of 586,574 files whose data is inline, on none of 263,526
-  files with extents, snapshot-shared or unallocated data, on no directory and on no volume below 3.14 (129 corpus
-  images). 0x08 is the most common value on `winsider` (33,553 entries), the one volume counted.
-- The case-sensitive flag: 12 directories on 2 of 102 readable volumes; 2 of them hold two names that differ only by
-  case.
-- UsnJournalId: `fsutil usn createjournal` over an existing journal kept the id on `lab314_main`.
-- Last access time: no file with the access time more than 1 s past both other times on `win11bidule` (a copy-heavy
-  volume); exactly 1 of 1,286 on the volume with a deliberate read test (`ok.txt`, Accessed 10.4 s after Modified);
-  a 60 s margin misses that file. The default (1, disabled) is read in the 17134, 26100 and Insider 29574 drivers.
-- The raw example is the own row of the directory `System Volume Information\EDP` (OID 0x7a0) on
-  `win11refs4gattributestest2` (table page at image offset 0x1808000, row +0x3f8).
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: FN_DTBL_001, FN_LINK_002, FN_LINK_003, FS_OTBL_RA_008, FS_SNAP_RA_001, MD_ATTR_RA_015, MD_CS_RA_003, MD_DDIR_001, MD_DDIR_002, MD_DDIR_003, MD_DDIR_004, MD_DDIR_006, MD_FTBL_001, MD_FTBL_002, MD_FTBL_003, MD_FTBL_004, MD_FTBL_006, MD_INTG_RA_001, MD_SI_RA_002, MD_SI_RA_004, MD_SI_RA_005, MD_SI_RA_006, MD_SI_RA_007, MD_SI_RA_008, MD_SI_RA_010, MD_SI_RA_011, MD_SI_RA_012, MD_SI_RA_013, MD_SI_RA_014, MD_SI_SA_001, MD_SI_SA_002, MD_TS_RA_001, MD_TS_RA_002, MD_TS_RA_004, MD_TS_RA_008 -->

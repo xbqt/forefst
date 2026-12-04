@@ -34,9 +34,9 @@ def run(*argv, timeout=1800):
 def _sample_image():
     """A ReFS volume to round-trip, preferring one that SHIPS.
 
-    A clone has the published samples under analysis/samples/disks/<name>/ once `git lfs pull` and
-    `zstd -d` have run, so the round-trip is reproducible by a reader and not only in the maintainer's
-    tree. The corpus images are the fallback for a development checkout.
+    A reader who extracts the pack refs-main of the Zenodo record (DOI 10.5281/zenodo.24747110) and puts a
+    sample at analysis/samples/disks/<name>/<name>.raw makes the round-trip reproducible outside the
+    maintainer's tree. The corpus images are the fallback for a development checkout.
     """
     pub = os.path.join(REPO, "analysis", "samples", "disks")
     if os.path.isdir(pub):

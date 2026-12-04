@@ -224,3 +224,5 @@ svg.diagram .dg-fill-surface{fill:var(--surface)}
   border-radius:var(--radius-sm);background:var(--bg);color:var(--text);font-size:.95rem}
 .gloss-search-wrap #gloss-search:focus{outline:none;border-color:var(--text-secondary)}
 .gloss-search-wrap #gloss-count{color:var(--text-secondary);font-size:.85rem}
+/* 1.14.2: a glossary term's anchor (build.py glossary_anchors) lands below the sticky top bar */
+.gl-a{scroll-margin-top:calc(var(--topbar-h) + 1rem)}

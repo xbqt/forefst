@@ -59,7 +59,7 @@ restart. After such a restart a file's `$SI+0x40` LastUsn may point at **another
 do, and a few dozen more resolve to no record at all.
 
 **Source info.** refs.sys copies the flags from the handle into the record (`RefsMarkHandle` -> `RefsCommonWrite`
--> `RefsWriteUsnJournalChanges`, read on 26100.8115, 26100.9444 and Insider 29574). No corpus journal carries a
+-> `RefsWriteUsnJournalChanges`, read on Windows 11 24H2 and an Insider build). No corpus journal carries a
 non-zero value, which shows that no process of the corpus set them, not that the field is unused.
 
 ## 128-bit File ID structure
@@ -133,7 +133,7 @@ An operation is identified by its combination of reason codes, not by a single f
 | Move (to another directory) | RENAME_OLD_NAME + RENAME_NEW_NAME; **same File ID**, but the **Parent file ID changes** (old directory → new directory) — the file's identity is preserved, only its location moves |
 | Sparse flag set | Basic info change (0x8000); file attributes change from 0x20 to 0x220 |
 | EFS encrypt/decrypt | Transient `EFS0.LOG` in system directory (OID 0x701); reason 0x40000 |
-| $RECYCLE.BIN creation | Not a deletion signal: on the test volume whose 23 captures were kept, `$RECYCLE.BIN` is in the root from the first capture, before any file was deleted |
+| $RECYCLE.BIN creation | Not a deletion signal: on a test volume captured repeatedly, `$RECYCLE.BIN` is in the root from the first capture, before any file was deleted |
 | Junction creation | Reparse point change (0x100000) as a separate event |
 | Symlink creation | Reparse change combined with create (0x100100) |
 | ADS on symlink | No record: writing an ADS to a symlink fails on ReFS (Windows refuses it on NTFS too) |
@@ -169,6 +169,8 @@ The `$Max` value is 44 bytes: the 12-byte sub-record header, then four u64 field
 extents), and its fields start at `+0x0C`, so a read on 8-byte boundaries from the start of the value misses every
 one of them by four bytes.
 
+**The `$Max` value** (44 bytes):
+
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | Padding | 0 |
@@ -189,7 +191,7 @@ journal larger than ~896 KiB.
 
 The journal does nonetheless **declare its own lengths**, in the embedded `$DATA` row whose inline-header
 offset (value+0x00) is `0x88`: allocated size, stream size, valid data length and disk allocation at
-`+0x30`, `+0x38`, `+0x40`, `+0x48`. On all 21 corpus volumes that have a journal, exactly one row matches
+`+0x30`, `+0x38`, `+0x40`, `+0x48`. On every volume measured that has a journal, exactly one row matches
 and **all four equal the sum of the `$J` extents' clusters** — across 32, 64 and 128 MiB allocations, both
 cluster sizes and a 4Kn volume. Reading the whole allocation is still the right thing for recovery, since
 records fill it; but a declared length that *disagrees* with the allocation is evidence that the
@@ -241,7 +243,7 @@ the clock's, not as a second journal: a journal created again restarts its numbe
 |-------------|---------------------|----------------------|
 | Fresh (never activated) | 1 (descriptor only) on format 3.9 and later; 3.4 and 3.7 volumes, and volumes upgraded from them, also hold three down-level children | Absent |
 | Active journaling | 3+ | Present (type 0x30, "Change Journal") |
-| Deactivated | Varies | `$J` stays as it was: deactivating changes only the driver's in-memory state, and deleting the journal removes its file as a file delete (26100.9444) |
+| Deactivated | Varies | `$J` stays as it was: deactivating changes only the driver's in-memory state, and deleting the journal removes its file as a file delete (Windows 11 24H2) |
 
 ### Recreation: a journal that starts at USN 0 on a volume that has been used
 
@@ -272,7 +274,7 @@ apart — no earlier record survives and the id was kept — so `usn --info` pri
 
 A recreated journal is not proof of intent: the driver creates a journal through one control code only, 0x900E7
 (`FSCTL_CREATE_USN_JOURNAL`, which `fsutil usn createjournal` sends), for any caller whose volume handle passes one
-access check (`RefsCreateUsnJournal`, 26100.9444), so the recreation does not say which program asked. It does mean
+access check (`RefsCreateUsnJournal`, Windows 11 24H2), so the recreation does not say which program asked. It does mean
 **absence of a record in the journal is not evidence the operation did not happen**, and a
 timeline built from it starts at the recreation, not at the volume's birth, apart from the earlier records that
 survive (listed under the boundary statement).
@@ -284,7 +286,7 @@ refs.sys copies each record into a **4 KiB cache page of `$J`** (`RefsWriteUsnJo
 `CcPinRead`, then `CcSetDirtyPinnedData` with no LSN). **The record bytes never go through the log**: only the
 file's 16-byte `$SI+0x40` pointer (LastUsn and journal id) is logged, as redo opcode 4, and only for a close record
 that is not a delete. A record never straddles a 4 KiB page (the tail is zero-filled), and its time is read when it
-is copied. Read on 17134, 26100.8115/.8521/.8972/.9444/.9549 and Insider 29574; the cache manager's later write of
+is copied. Read on Windows 10 1803, Windows 11 24H2 and an Insider build; the cache manager's later write of
 the page, a `$J` held inline and references held only in data tables were not covered.
 
 The consequence: a volume captured before that page reached the disk can hold files whose LastUsn points past the
@@ -355,13 +357,13 @@ column is used as evidence:
   have been created and deleted over time.
 - **A parent that was unlinked but not yet reclaimed** shows `<unlinked 0x…>`: its object is still in the
   Object Table, but no directory holds a name for it, so it has no path either. On the same installation
-  **about 4 % of the records**, under about a hundred such directories. Its remaining contents can still be read —
+  **a small share of the records**, under about a hundred such directories. Its remaining contents can still be read —
   `deleted --orphans` reports them.
 - **A parent the tool cannot look up** shows `<undetermined 0x…>` when the Object Table, or the directory tree
   the tool walks from the root, was read only in part (a page or a table could not be read, so whether the
   directory exists, or where it is, is not determined), and `<system 0x…>` for a system object (an OID below
   0x700).
-- The others (**about 42 %** on that installation) get a path, because their parent directory exists in the
+- The others get a path, because their parent directory exists in the
   image; a few carry no name at all. How many of those parents were renamed or moved after the event was not measured. That path is
   where the parent is today, so it is where the event happened only if the
   parent was not renamed or moved since:
@@ -394,19 +396,19 @@ against a volume re-created the same way whose earlier sequence survives above t
 The `USN_RECORD_V3` layout and the 128-bit File ID split (upper = the creation/home directory OID, lower =
 entry ordinal) are decoded from the disk across the corpus; the reason-code names are Microsoft's, and the codes
 are read from the records. That the upper half is the *creation* directory and is **frozen across rename and
-move** — while the Parent file ID at 0x18 follows the parent — is disk-proven on 1,858 cross-directory `RENAME_OLD_NAME`/`RENAME_NEW_NAME`
-pairs across nine v3.14 volumes (File ID unchanged in every case) and corroborated in the driver
+move** — while the Parent file ID at 0x18 follows the parent — is disk-proven on the cross-directory `RENAME_OLD_NAME`/`RENAME_NEW_NAME`
+pairs measured on v3.14 volumes (File ID unchanged in every case) and corroborated in the driver
 (`RefsMoveFile` migrates only the FileId-resolution index, never the stored reference). The record length range and the
 `pad8` rule are measured corpus-wide (driver minimum 80 (0x50), observed 80–408 B, 8-byte aligned). The
-USN ↔ `$SI+0x40` LastUsn link is both decompiled and disk-proven — on `winsider` 13,550 of 13,550 in-window
-LastUsns of the current journal resolve to a `$J` record naming that file (after a restart at USN 0, stale
+USN ↔ `$SI+0x40` LastUsn link is both decompiled and disk-proven — on a real Windows installation's volume every in-window
+LastUsn of the current journal resolves to a `$J` record naming that file (after a restart at USN 0, stale
 pointers do not). Journal activation, the OID 0x520 Change Journal entry,
 and the type-0xF0 `$Max` attribute are corroborated in the driver
 (`RefsSetupUsnJournal`, `RefsWriteFcbUsnRecordToJournal`) and verified on disk. The `$Max` layout is measured on
-the 21 corpus volumes that have a journal (content offset 12, MaximumSize equal to the `$J` allocation and
-AllocationDelta 0 on all 21); its UsnJournalID was compared with the journal id `fsutil` reports on one lab volume,
+every volume measured that has a journal (content offset 12, MaximumSize equal to the `$J` allocation and
+AllocationDelta 0); its UsnJournalID was compared with the journal id `fsutil` reports on one lab volume,
 and they are equal. The in-place ring is
-**observed, not assumed**: across 14 corpus journals all 338,439 records sit at their USN modulo the
+**observed, not assumed**: every record measured sits at its USN modulo the
 allocation, and on the one volume whose journal has wrapped — a highest USN of 2.22 windows, every record's USN
 past the end of the window — the buffer holds two generations cleanly split by position, which
 front-trimming cannot produce. The two quantities compared there are independent: the offset comes from the
@@ -418,26 +420,7 @@ measurements in `analysis/`.
 The remaining field-level statements on this page are each registered with their own evidence tier and witness in
 the claim register.
 
-The counts behind the text:
-
-- record length: on `winsider` (217,892 records) the maximum is 408 B and 1,779 records exceed 312 B (320 B ×488,
-  328 ×379, 336 ×741, 344 ×119, 352 ×4, 360 ×4, 368 ×2, 384 ×38, 408 ×4); `winsiderv2`, a later capture of the same
-  volume, reaches 408 B with 1,644 over 312;
-- the absent parent: 234 records on each of `lab314_main`, `lab314_main_step3` and `lab314_main_step3_dirty`;
-- the USN restart, on `lab314_main`: `fsutil queryjournal` shows the id `0x01dd3e1feaee8191` with `Next Usn 0`,
-  then `First USN 0, Next USN 3142048`; afterwards 8 of 4,680 files' `$SI+0x40` LastUsn point at another object's
-  record, and 38 more at no record;
-- the source info at `+0x3C`: 0 on every record of 38 corpus journals;
-- the on-disk File ID example: record 0 of `lab314_main`'s journal, at physical `0x19008000`;
-- the File ID across moves: 1,858 real cross-directory moves, the File ID unchanged in every case;
-- the ring, on the one wrapped journal (`winsider`): all 217,892 records at their USN modulo the window, the older
-  generation at offsets 7,352,320–33,554,168 and the newer at 0–7,350,976 (the write head at about 7.35 MB of the
-  32 MiB window); 75,448 of them are dated before the journal's own creation time;
-- `FullPath` on that installation (217,892 records): `<oid 0x…>` on 118,172 (54.2 %), `<unlinked 0x…>` on 8,931
-  (4.1 %) under 108 directories, a path on 90,597 (41.6 %), of which 192 carry no name;
-- the Change Journal entry's value length: 704 B on 30 of the 43 corpus volumes that have one; 856 B on 6 (images of
-  one volume), 3016 B on 4, and 720 B, 800 B and 3576 B on one each;
-- the 4 KiB framing: 7 journals (332,745 records), 0 records across a 4 KiB boundary; 10,499 inter-record gaps, the
-  largest 1,216 B (on `winsider`), and in 10,498 of 10,499 the next record would not have fitted in the gap.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: AP_CHJN_001, AP_CHJN_002, AP_CHJN_004, FS_OTBL_005, GN_ARCH_RA_002, MD_EFS_RA_001, MD_EFS_RA_002, MD_LK_RA_003, MD_LK_RA_004, MD_SF_RA_002, MD_SI_RA_013, MD_SI_RA_015, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_003, MD_USN_RA_004, MD_USN_RA_007, MD_USN_RA_008, MD_USN_RA_009, MD_USN_RA_010, MD_USN_SA_001 -->

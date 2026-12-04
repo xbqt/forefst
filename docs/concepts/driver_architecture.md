@@ -3,7 +3,7 @@
 The on-disk structures are one source of evidence; the code that writes them is the other.
 
 This page is the static-analysis companion to the [Driver Architecture](architecture.md) model. It reads the
-`refs.sys` binary across three builds (Win10 17134 for v3.4, Win11 26100.8115 for v3.14, Insider 29574) and reports
+`refs.sys` binary across three builds (Windows 10 1803 for v3.4, Windows 11 24H2 for v3.14, an Insider build) and reports
 what the imports, embedded libraries, class tables, and IRP dispatch reveal about *which features a given driver can
 produce*.
 
@@ -15,11 +15,11 @@ against the function catalog.
 
 ## What the binary reveals across builds
 
-The driver grows from 3,959 functions in v3.4 (17134) to 5,818 in v3.14 (26100.8115), about 47 % more, and the
-Insider build 29574 has 6,430.
+The driver grows from 3,959 functions in v3.4 (Windows 10 1803) to 5,818 in v3.14 (Windows 11 24H2), about 47 % more, and
+an Insider build has 6,430.
 
-Almost every function carries its own name from Microsoft's symbol file: 3,723 of the 17134 functions and 5,519 of
-the 26100.8115 ones; the rest are unnamed (`FUN_*`, about 5 % on both) or thunks. The names quoted on this site are
+Almost every function carries its own name from Microsoft's symbol file: 3,723 of the Windows 10 1803 functions and 5,519 of
+the Windows 11 24H2 ones; the rest are unnamed (`FUN_*`, about 5 % on both) or thunks. The names quoted on this site are
 those names, not guesses.
 
 So what is known about the v3.4 structures remains a baseline, but each build can write metadata the previous one
@@ -29,9 +29,9 @@ could not.
 
 The import table is the cleanest external evidence of what a driver build can do, because a feature that needs a kernel
 service must import the API that provides it. The v3.4 driver imports 415 functions from just two libraries —
-`ntoskrnl.exe` (core kernel services) and `HAL.dll` (one performance-counter call). The 26100.8115 driver imports 566
-(+36%) from seven libraries — adding five (26100.9444: 567; Insider 29574 and 29683: 564 and 572, from six) — and each
-addition maps to a specific new capability, read from its callers on 26100.9444:
+`ntoskrnl.exe` (core kernel services) and `HAL.dll` (one performance-counter call). The Windows 11 24H2 driver imports 566
+(+36%) from seven libraries — adding five (a later 24H2 update: 567; two Insider builds: 564 and 572, from six) — and each
+addition maps to a specific new capability, read from its callers on Windows 11 24H2:
 
 | Library | Purpose | Capability it gates |
 |---------|---------|---------------------|
@@ -64,16 +64,16 @@ on disk: if the binary contains a ZSTD decompressor, the volume can hold ZSTD-co
 
 Note that the v3.14 *checksum* consolidation does **not** rely on an embedded crypto library — CRC32-C/CRC64 are
 computed in-driver via ClMul intrinsics and XXH64 (the `CmsChecksum` class), with SHA-256 delegated to
-`cng.sys`/`CmsBCrypt`. The embedded SymCrypt library (153 functions) is in the Insider builds read (29574, 29659,
-29683) and in no 17134 or 26100 build read: on 29574 it computes the volume attestation's HMAC-SHA256 of checkpoint and
+`cng.sys`/`CmsBCrypt`. The embedded SymCrypt library (153 functions) is in the Insider builds read
+and in no Windows 10 1803 or Windows 11 24H2 build read: in them it computes the volume attestation's HMAC-SHA256 of checkpoint and
 log records and checks the PKCS#7 / RSA signatures of attestation certificates.
 
 ## Where the growth landed
 
-Counted in the project's function catalogue (17134: 3,929 functions; 26100.8115: 5,787), the growth includes new
+Counted in the project's function catalogue (Windows 10 1803: 3,929 functions; Windows 11 24H2: 5,787), the growth includes new
 feature code and embedded libraries:
 
-| Code (rule) | 17134 | 26100.8115 |
+| Code (rule) | Windows 10 1803 | Windows 11 24H2 |
 |-------------|-------|------------|
 | EFS (names starting `Efs` or `Edp`) | 0 | 157 |
 | ZSTD and LZ4 libraries (names starting `ZSTD`, `LZ4`) | 0 | 296 |
@@ -83,9 +83,9 @@ feature code and embedded libraries:
 | B+-tree class `CmsBPlusTable` | 186 | 160 |
 | Restart (`CmsRestarter`) | 29 | 28 |
 
-Per-class counts also move when classes are merged or renamed: `CmsCrc32` and `CmsCrc64` (96 functions on 17134) are
-gone on 26100.8115, where `CmsChecksum` does their work, and `CmsAllocator` (1 → 106) took over `CmsGlobalAllocator`
-and `CmsAllocatorBase` (85 on 17134). So the counts show where named code is, not how much an on-disk structure
+Per-class counts also move when classes are merged or renamed: `CmsCrc32` and `CmsCrc64` (96 functions on Windows 10 1803) are
+gone on Windows 11 24H2, where `CmsChecksum` does their work, and `CmsAllocator` (1 → 106) took over `CmsGlobalAllocator`
+and `CmsAllocatorBase` (85 on Windows 10 1803). So the counts show where named code is, not how much an on-disk structure
 changed. Two of the additions have on-disk artifacts, which appear only on volumes written by the builds that carry the code:
 EFS (the [$EFS](../attributes/EFS.md) attribute) and the heat engine (the
 [heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30)).
@@ -121,7 +121,7 @@ IRP-level trace is not a complete record of activity — a read served from cach
 
 The lower-layer [Minstore engine](architecture.md#the-lower-layer-cmsms-minstore) is organized as a set of
 C++ classes whose method counts can be read straight from the symbol tables. The tables below give method
-counts per class for **Win10 v3.4 (17134) / Win11 v3.14 (26100.8115) / Insider (29574)**; every class name, method
+counts per class for **Windows 10 1803 (v3.4) / Windows 11 24H2 (v3.14) / an Insider build**; every class name, method
 ownership, and count is verified against the function catalog.
 
 ### B+-tree infrastructure
@@ -195,12 +195,12 @@ disk:
 | Field | Offset | Role | Detail |
 |-------|--------|------|--------|
 | CHKP flags | CHKP + 0x78 | Feature-activation register | Decoded bits select which structures/behaviors are live |
-| VBR checksum algorithm selector | VBR + 0x2A | Metadata checksum type | read only when the volume flags carry 0x40 (0x0002 = CRC64, 0x0004 = SHA-256); without 0x40 the volume uses CRC64; 17134 never reads it |
+| VBR checksum algorithm selector | VBR + 0x2A | Metadata checksum type | read only when the volume flags carry 0x40 (0x0002 = CRC64, 0x0004 = SHA-256); without 0x40 the volume uses CRC64; Windows 10 1803 never reads it |
 | VBR volume flags | VBR + 0x2C | Run-time flags, two format bits | written at run time (a writable mount sets 0x02, among others); its bits 0x20 and 0x40 come from the format; 0x06 (Win10) vs 0x66 (Win11 native) on the volumes measured |
 | CHKP page reference size | CHKP + 0x5C | Size of the checkpoint's root page references | 104, 48, or 72 bytes |
 
 Of the VBR fields, the checksum selector (0x2A) and the Extended GUID (0x48) are format-time: no boot-sector write
-path of refs.sys 26100.9444 assigns them (`refsutil fixboot` rewrites both), and they kept their values across the two
+path of Windows 11 24H2 assigns them (`refsutil fixboot` rewrites both), and they kept their values across the two
 upgrades measured (3.4 to 3.14 and 3.9 to 3.14) — which is what makes them
 [version-detection](version_detection.md) markers on a volume upgraded in place.
 
@@ -215,14 +215,14 @@ the direction of ReFS development:
 
 | Subsystem | Marker | Purpose |
 |-----------|--------|---------|
-| Boot-volume support | ~50+ functions | Lets ReFS host the system volume — the first bootable ReFS (the test corpus holds the C: drive of an Insider 29574 machine). |
-| Volume attestation | `CmsVolumeAttestation` (40 methods, **0 in 26100.8115**) | Binds the volume identity to a TPM-backed measurement to detect offline tampering (`Attest*` methods). |
+| Boot-volume support | ~50+ functions | Lets ReFS host the system volume — the first bootable ReFS (a test volume is the C: drive of a machine that runs an Insider build). |
+| Volume attestation | `CmsVolumeAttestation` (40 methods, **0 in Windows 11 24H2**) | Binds the volume identity to a TPM-backed measurement to detect offline tampering (`Attest*` methods). |
 
 Two classes that *look* Insider-only are not, and getting this right matters for dating a volume:
 
-- `CmsRollbackProtection` (NVRAM checkpoint-clock rollback detection) is present in **26100.8115 (14 methods)** and
+- `CmsRollbackProtection` (NVRAM checkpoint-clock rollback detection) is present in **Windows 11 24H2 (14 methods)** and
   Insider (13);
-- `CmsVolumeHeatEngine` is in **26100.8115 (24)** and Insider (20).
+- `CmsVolumeHeatEngine` is in **Windows 11 24H2 (24)** and Insider (20).
 
 Neither is exclusive to the Insider build. The embedded cryptographic libraries the Insider subsystems rely on
 (SymCrypt, MinCrypt) are present in the Insider binary.

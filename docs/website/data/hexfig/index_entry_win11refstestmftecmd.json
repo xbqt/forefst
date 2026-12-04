@@ -1,7 +1,7 @@
 {
  "id": "index_entry_win11refstestmftecmd",
  "generated_by": "analysis/tools/analysis_scripts/gen_hex_figures.py",
- "decoded_by": "forefst 1.14.1 (forefstdev/forefst.py)",
+ "decoded_by": "forefst 1.14.2 (forefstdev/forefst.py)",
  "title": "An example index entry: the 84-byte name row of a directory, read with forefst.",
  "image": {
   "name": "win11refstestmftecmd.raw",
@@ -13,7 +13,7 @@
  "offset_hex": "0x301ade0",
  "length": 84,
  "bytes": "0000000000000000b907000000000000e72fd9f487eadc01ca7b19f987eadc01ca7b19f987eadc0146a01bf987eadc01000000000000000000000000000000000000001000000000000000000000000000000000",
- "note": "The bytes are the 84-byte index-entry value of the directory `testspecials/dir_romeo_413583` (OID 0x7b9) in its parent's table. Not coloured: +0x44 to +0x47.",
+ "note": "The bytes are the 84-byte index-entry value of the directory `testspecials/dir_romeo_413583` (OID 0x7b9) in its parent's table. Not coloured: nothing.",
  "fields": [
   {
    "off": "0x00",
@@ -169,6 +169,23 @@
    "table": null
   },
   {
+   "off": "0x44",
+   "len": 4,
+   "name": "Reparse tag",
+   "frame": null,
+   "group": null,
+   "bytes": "00 00 00 00",
+   "value": "0x00000000",
+   "decoder": "forefst.le16/le32/le64",
+   "slot": 1,
+   "link": {
+    "page": "structures/directory_entries.md",
+    "anchor": "index-entry-value-key_flags--0x02"
+   },
+   "row": true,
+   "table": null
+  },
+  {
    "off": "0x48",
    "len": 2,
    "name": "EA size",
@@ -177,7 +194,7 @@
    "bytes": "00 00",
    "value": "0 bytes",
    "decoder": "forefst.le16/le32/le64",
-   "slot": 1,
+   "slot": 2,
    "link": {
     "page": "structures/directory_entries.md",
     "anchor": "index-entry-value-key_flags--0x02"
@@ -194,7 +211,7 @@
    "bytes": "00 00",
    "value": "0x0000",
    "decoder": "forefst.le16/le32/le64",
-   "slot": 2,
+   "slot": 3,
    "link": {
     "page": "structures/directory_entries.md",
     "anchor": "index-entry-value-key_flags--0x02"
@@ -339,15 +356,15 @@
     ],
     [
      -1,
-     " 00 00 00 00  "
+     " "
     ],
     [
      9,
-     "00 00"
+     "00 00 00 00"
     ],
     [
      -1,
-     " "
+     "  "
     ],
     [
      10,
@@ -359,6 +376,14 @@
     ],
     [
      11,
+     "00 00"
+    ],
+    [
+     -1,
+     " "
+    ],
+    [
+     12,
      "00 00 00 00"
     ]
    ],
@@ -368,12 +393,8 @@
      "...."
     ],
     [
-     -1,
-     "...."
-    ],
-    [
      9,
-     ".."
+     "...."
     ],
     [
      10,
@@ -381,6 +402,10 @@
     ],
     [
      11,
+     ".."
+    ],
+    [
+     12,
      "...."
     ]
    ]
@@ -389,7 +414,7 @@
    "o": "0050",
    "h": [
     [
-     11,
+     12,
      "00 00 00 00"
     ],
     [
@@ -399,7 +424,7 @@
    ],
    "a": [
     [
-     11,
+     12,
      "...."
     ],
     [

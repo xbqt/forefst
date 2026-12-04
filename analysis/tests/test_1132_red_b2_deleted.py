@@ -170,6 +170,7 @@ def _page(lcn, table_oid, live=(), slack=()):
     Everything sits in the first cluster, so an orphan copy of the page is reachable by the orphan scans too."""
     p = bytearray(PAGE)
     p[0:4] = b"MSB+"
+    p[4] = 2                        # 1.14.2 (item 3.5): the page-header version, 2 on every real page
     struct.pack_into("<I", p, 0x0C, AB._VOLSIG)
     struct.pack_into("<4Q", p, 0x20, lcn, lcn + 1, lcn + 2, lcn + 3)
     struct.pack_into("<Q", p, 0x48, table_oid)
@@ -199,7 +200,12 @@ def _ot(lcn, objects, digests):
     for oid in sorted(objects):
         plcn, pg = objects[oid]
         v = bytearray(0x98)
+        # 1.14.2 (item O9): the row's own offsets as every real row has them (+0x00 2, +0x08 0x18, +0x0C 0x30, +0x10
+        # 0x50, descriptor type 2 / digest offset 8 at +0x42 / +0x43): the tool reads the block where +0x08 points
+        v[0] = 2
+        struct.pack_into("<III", v, 0x08, 0x18, 0x30, 0x50)
         struct.pack_into("<4Q", v, 0x20, plcn, plcn + 1, plcn + 2, plcn + 3)
+        v[0x42], v[0x43] = 2, 8
         if digests:
             struct.pack_into("<I", v, 0x44, 8)
             struct.pack_into("<Q", v, 0x48, F.refs_crc64(pg))

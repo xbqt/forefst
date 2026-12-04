@@ -16,18 +16,18 @@ measurement.
 |---|---|---|---|---|---|---|---|
 | File records & attributes | 41 | 15 | 14 | 14 | 71 | 25 | 21 |
 | Journals & log | 17 | 3 | 1 | 2 | 22 | 7 | 48 |
-| B+-tree structure | 48 | 14 | 10 | 13 | 53 | 2 | 2 |
-| Object & container tables | 41 | 6 | 6 | 7 | 41 | 5 | 8 |
-| Boot & volume | 32 | 5 | 5 | 7 | 34 | 3 | 10 |
-| Checkpoints | 27 | 1 | 1 | 1 | 21 | 3 | 0 |
+| B+-tree structure | 50 | 18 | 14 | 17 | 56 | 0 | 2 |
+| Object & container tables | 43 | 8 | 8 | 9 | 43 | 4 | 7 |
+| Boot & volume | 32 | 6 | 6 | 8 | 35 | 3 | 10 |
+| Checkpoints | 28 | 2 | 2 | 2 | 21 | 3 | 0 |
 | Architecture & driver | 7 |  |  |  | 6 | 3 | 19 |
 | Security & links | 8 | 4 | 2 | 3 | 17 | 3 | 3 |
 | Deletion & recovery | 2 |  |  |  | 3 | 4 | 4 |
 | Snapshots & CoW |  |  |  |  | 6 | 0 | 2 |
 | Other | 2 |  |  |  | 2 | 0 | 4 |
 
-Of 503 statements, **382 were confirmed on an image**; 55 of them without a
-recorded format, and **121 are not confirmed on an image**. Both are counted in their columns
+Of 503 statements, **383 were confirmed on an image**; 52 of them without a
+recorded format, and **120 are not confirmed on an image**. Both are counted in their columns
 rather than dropped: leaving them out would make coverage look strongest exactly where it is least
 documented. A statement confirmed on two formats is counted under each.
 

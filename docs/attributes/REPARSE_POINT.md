@@ -15,19 +15,21 @@ WSL special file (embedded type 0xC0).
 | Type code | 0xC0 (the 3.4 driver reads reparse data as type 0xC0 too; no type-0x70 row is observed in user objects) |
 | Instances | single-instance (marker 0x80000001) |
 | Where it lives | the object's own record: a file's name row or type-0x40 backing; a directory's type-0x10 own row (see [Where to find it on a directory](#where-to-find-it-on-a-directory)) |
-| Size | variable: from 20 bytes (a WSL special file) to 972 bytes (a symlink) on the corpus; a symlink's or junction's grows with its path strings |
-| Added in | 3.4 or earlier: the 3.4 driver (17134) already reads type 0xC0 |
+| Size | variable: from 20 bytes (a WSL special file) to several hundred bytes (a symlink); a symlink's or junction's grows with its path strings |
+| Added in | 3.4 or earlier: the 3.4 driver (Windows 10 1803) already reads type 0xC0 |
 
 ## Value layout
 
 Sub-record: marker 0x80000001 (single-instance), type code 0x00C0, subtype 0x0000.
+
+**Header** (every reparse point):
 
 <!-- site: hexfig "attr_reparse_point_win11refs2tspecials" -->
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | Padding | 0 |
-| 0x04 | 4 | Data-area size | value length − 12 |
+| 0x04 | 4 | Data-area size | the size of the reparse buffer that follows the header (8 + the reparse data length for a Microsoft tag); the value can be longer, with zero bytes after the buffer |
 | 0x08 | 4 | Content offset | 0x0C |
 | 0x0C | 4 | Reparse tag | `IO_REPARSE_TAG_*` constant |
 | 0x10 | 2 | Reparse data length | length of the type-specific data |
@@ -50,8 +52,8 @@ Symlink (tag 0xA000000C):
 Mount point / junction (tag 0xA0000003): the same layout *without* the 4-byte Flags field — the path strings begin
 at 0x1C.
 
-On the corpus a symlink's value is 68 to 972 bytes and a junction's 68 to 380, growing with the two path strings; a
-WSL socket's, FIFO's or device's is 20 bytes, and a WSL symlink's 36 to 44.
+A symlink's and a junction's value are 68 bytes or more, growing with the two path strings; a WSL socket's, FIFO's or
+device's is 20 bytes, and a WSL symlink's a few dozen.
 
 ### Where to find it on a directory
 
@@ -122,17 +124,13 @@ corpus; the recognize-vs-store-verbatim behaviour is from the driver's reparse h
 
 The measurements behind the text:
 
-- Buffers kept only in a directory's embedded tree: 98 of 341 reparse-bearing objects across the image corpus; 78
-  of 81 on the real Windows volume.
 - Split files: the target buffer is recovered from the file's own backing on 3.14; on 3.7 to 3.10 the backing carries
   only the tag mirror, and where the buffer is kept there is not established.
-- Type 0x70: zero sub-records in user objects across 111 images; the 17134 driver's reparse lookup asks for
-  attribute 0xC0.
-- Tags observed over the 124 ReFS volumes of the corpus (4,153 type-0xC0 rows): SYMLINK 3,906, MOUNT_POINT 161,
-  APPEXECLINK 72, LX_SYMLINK 8 (the `win11refs8g` volumes), LX_FIFO 3, and AF_UNIX, LX_CHR and LX_BLK one each
-  (`win11refs2gtargeted`). WOF, WCI and DEDUP are not observed.
-- Value lengths by tag: SYMLINK 188 to 700 bytes on 3.4 to 3.10 and 68 to 972 on 3.14; MOUNT_POINT 68 to 380;
-  APPEXECLINK 356 to 516; LX_SYMLINK 36 to 44; the other WSL tags 20.
+- Value lengths grow with the path strings: a symbolic link's and a junction's from 68 bytes, the WSL tags' 20 to 44
+  bytes.
+
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: FS_REPS_RA_002, FS_REPS_RA_003, FS_REPS_RA_005, MD_ATTR_RA_010, MD_ATTR_RA_012, MD_ATTR_RA_016
      errata: E57 -->

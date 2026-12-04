@@ -310,7 +310,7 @@ def validate_image(path, die_fn=None, partition_start=None):
 
 # ─── Constants ────────────────────────────────────────────────────────
 PROG = "forefst"
-VERSION = "1.14.1"
+VERSION = "1.14.2"
 # Phase 3 (4.D): directory walks default to FULL depth (no artificial cap); `--depth N` overrides. The real
 # recursion depth equals the actual directory nesting (ReFS trees are shallow — tens of levels), so this
 # constant is never the binding limit; it just means "don't truncate". main() also raises the interpreter
@@ -1109,7 +1109,7 @@ def parse_vbr(f, ps):
     cs = vbr_cluster_size(bs, rec["offset"])
     vmaj = bs[0x28]
     vmin = bs[0x29]
-    chk_algo = le16(bs, 0x2A)   # C6: VBR 0x2A is a u16 selector (vbr.md); low byte carries 0/2/4, 0x2B==0 on all corpus images
+    chk_algo = bs[0x2A]   # 1.14.2 (item 2.8, E184): +0x2A is one byte (InitializeVcbFromBootSector reads the byte)
     bpc = vbr_container_size(bs)[0]
     # B3 (Q18): every command reads the boot sector here first (bootstrap; refsanalysis chkp and containers), so a
     # volume the image ends inside is said on stderr once per run, whatever the command reads afterwards
@@ -3908,6 +3908,28 @@ def object_lookup_undetermined(obj_map, oid, prog=None):
     return 2
 
 
+def object_row_block(vd):
+    """1.14.2 (item O9): an Object Table row's {LSN, root reference} block, located as refs.sys locates it -- the LSN at
+    the offset the row's +0x08 gives, the reference 8 bytes after it (`GetObjectRecordOfIdentifier` 26100.9818 export
+    :101-122, 17134 `GetDurableLsnFromRow` :12-18), the digest at the reference descriptor's offset byte (reference
+    +0x23) and of the length at reference +0x24 (master D.1). Returns (lsn, the four LCN slots, digest length, digest)
+    -- the digest None when it does not fit in the value, the length 0 when the descriptor does not -- or None when the
+    value is too short for the LSN and the slots. Until 1.14.2 the tool read the fixed +0x18 / +0x20 / +0x44 / +0x48,
+    which is the same on every corpus row (+0x08 = 0x18, the offset byte 8: 87,780 of 87,780); a row with other
+    values was read at the wrong bytes. One parser for `build_object_map` and `verify_page_references`."""
+    if len(vd) < 0x0C:
+        return None
+    at = le32(vd, 0x08)
+    if at + 0x28 > len(vd):
+        return None
+    slots = [le64(vd, at + 8 + 8 * j) for j in range(4)]
+    desc = at + 0x28                                   # the reference's descriptor: +0x20 of the reference
+    if desc + 8 > len(vd):
+        return le64(vd, at), slots, 0, None
+    clen, start = le32(vd, desc + 4), desc + vd[desc + 3]
+    return le64(vd, at), slots, clen, (bytes(vd[start:start + clen]) if start + clen <= len(vd) else None)
+
+
 def build_object_map(f, ps, cs, tr, ot_vlcns, register=True):
     """oid -> root LCNs from the Object Table at `ot_vlcns`. With `register` (bootstrap's call), it also records each
     object's root-page digest (_OBJ_ROOT_REF/_OBJ_ROOT_LCNS) and the highest object LSN (_OT_MAX_LSN) for the copy in
@@ -3934,14 +3956,14 @@ def build_object_map(f, ps, cs, tr, ot_vlcns, register=True):
         _OBJ_ROOT_FAILED.clear()
     _hi = 0
     for kd, vd in rows:
-        if len(kd) < 16 or len(vd) < 64: continue
+        blk = object_row_block(vd) if len(kd) >= 16 else None          # 1.14.2 (item O9): the row's own offsets
+        if blk is None: continue
         oid = le64(kd, 8)
         # B7/K052: value+0x18 is the object's last-write LSN (E104). The highest of them is the log
         # position the volume actually reached; the checkpoint records the position it was flushed to.
         # Captured here because this walk already happens in every bootstrap -- it costs one comparison.
-        _l = le64(vd, 0x18)
+        _l, lcns, _clen, _dig = blk
         if _l > _hi: _hi = _l
-        lcns = [le64(vd, 0x20 + j*8) for j in range(4)]
         valid = [s for s in lcns if s not in (0, 0xFFFFFFFFFFFFFFFF)]
         objects[oid] = valid
         # B1/A9 (RC2): capture the page reference that binds this object's ROOT page, so the listing and
@@ -3950,9 +3972,8 @@ def build_object_map(f, ps, cs, tr, ot_vlcns, register=True):
         # flipped in a directory's root page was therefore listed and extracted silently, and only
         # `integrity --checksums` noticed. Captured here because this walk already happens in every
         # bootstrap -- the row is in hand, so it costs no extra I/O.
-        _clen = le32(vd, 0x44) if len(vd) >= 0x48 else 0
-        if register and valid and _clen in (8, 32) and 0x48 + _clen <= len(vd):
-            _OBJ_ROOT_REF[oid] = (_clen, bytes(vd[0x48:0x48 + _clen]))
+        if register and valid and _clen in (8, 32) and _dig is not None:
+            _OBJ_ROOT_REF[oid] = (_clen, _dig)
             _OBJ_ROOT_LCNS[oid] = list(valid)
             _OBJ_ROOT_BY_LCNS.setdefault(tuple(valid), []).append(oid)
     if register:
@@ -4482,6 +4503,21 @@ def parse_resident_btree_rows(vd, ctx=None, salvage=False):
                 break
             offsets.append(le16(vd, pos))
             pos -= 4
+        # 1.14.2 (item 4.8 (b)): where the node's header validates and the node is a leaf, the rows its key index
+        # lists are added to what the backward scan found (the scan stops at the first word whose upper u16 is not
+        # 0xFFFF, and a zero entry word at the end stopped it before listed rows); an offset inside the node header
+        # (the zero word: offset 0) names no row. The measurement (consolidation/fallback_4_8/, fb_rows_b3.py): 4
+        # rows on one volume; the other listed rows the scan missed were zero words (566) or child references of
+        # index roots (5,840)
+        if (salvage and _arr_lo is not None and 0 < _arr_lo < _arr_hi and base + _arr_hi <= len(vd)
+                and (_arr_hi - _arr_lo) % 4 == 0 and (_arr_hi - _arr_lo) // 4 == _cnt and 0 < _cnt <= 8192
+                and not vd[base + 0x0D] & 0x01):
+            _seen = set(offsets)
+            for _i in range(_cnt):
+                _o = le16(vd, base + _arr_lo + _i * 4)
+                if _o >= 0x28 and _o not in _seen:
+                    offsets.append(_o)
+                    _seen.add(_o)
     rows = []
     for off in offsets:
         abs_off = base + off
@@ -6826,11 +6862,12 @@ def volume_checksum_type(bs):
     """E136 (Q38, read twice): the checksum type refs.sys uses for the volume -- the boot sector's +0x2A only when its
     flags +0x2C carry 0x40 (`InitializeVcbFromBootSector`: 26100.8115, .9444 and Insider 29574 decompiled, 26100.9711
     decompiled and at instruction level), else 2, CRC64. Returns (type, name, note): `note` says, where +0x2A is not
-    read, what it holds; None otherwise. 1.13.1 and this tool until 2026-11-06 named +0x2A alone, so the 16 corpus
-    volumes whose flags lack 0x40 (12 formatted at 3.4-3.9, 3 upgraded from them, 1 rewritten by refsutil fixboot:
+    read, what it holds; None otherwise. 1.13.1 and this tool until 2026-11-06 named +0x2A alone, so the corpus
+    volumes whose flags lack 0x40 (formatted at 3.4-3.9, upgraded from them, or rewritten by refsutil fixboot:
     +0x2A = 0) read "none" while every root reference of their checkpoint declares type 2
-    (`LD/evidence/q38_census.jsonl`). 17134 does not read +0x2A."""
-    sel, flags = le16(bs, 0x2A), le32(bs, 0x2C)
+    (`LD/evidence/q38_census.jsonl`). 17134 does not read +0x2A. 1.14.2 (item 2.8, E184): the selector is the byte at
+    +0x2A, as the driver reads it; +0x2B is not decoded."""
+    sel, flags = bs[0x2A], le32(bs, 0x2C)
     names = {0: "none", 2: "CRC64", 4: "SHA-256", 5: "XXH64"}
     if flags & 0x40:
         return sel, names.get(sel, "unknown (0x%x)" % sel), None
@@ -7817,6 +7854,7 @@ class MLogSplit:
             self.key = (magic, None) if magic is not None else None
         self.earlier = earlier
         self.instances = {}         # (magic, uuid bytes) -> log records of that instance
+        self.own = []               # 1.14.2 (F7): (LSN, length in blocks) of every record of this log
         self.newest = None          # (lsn, blocks) of this log's newest record
         self.records = 0            # this log's type-2 records
 
@@ -7856,6 +7894,8 @@ class MLogSplit:
                 if 0 < eh and eh + 0x34 <= len(page) and le32(page, eh + 0x30) == 2:     # a data record
                     self.records += 1
                     lsn, nblk = le64(page, 0x28), le32(page, 0x38)
+                    # 1.14.2 (F7): every record of this log, for mlog_interior_check
+                    self.own.append((lsn, nblk if 1 <= nblk <= 64 else 1))
                     if self.newest is None or lsn > self.newest[0]:
                         # header +0x38: the record's length in 4 KiB blocks (1 on every record read); anything
                         # implausible counts as 1, so a damaged length cannot hide a missing tail
@@ -10406,13 +10446,11 @@ def walk_directory_tree(f, ps, cs, tr, obj_map, start_oid, max_depth, enrich):
     # tag@4, file_id@8, owner@0x10 (H3-verified). Used as the ReparseTag source for directory
     # junctions and as the fallback when a non-resident file's backing +0x7C tag is 0.
     reparse_idx = {}
-    if enrich and 0x540 in obj_map:
-        try:
-            for _kd, _vd in walk_bplus(f, ps, cs, tr, obj_map[0x540], oid=0x540):
-                if len(_kd) >= 0x18 and le32(_kd, 0) == 0x80000001:
-                    reparse_idx[(le64(_kd, 0x10), le64(_kd, 0x08))] = le32(_kd, 0x04)
-        except Exception as _e:
-            _skip_note("walk_directory_tree", "a directory", _e)
+    if enrich:
+        # 1.14.2 (item R8 (b)): the copy refs.sys enumerates -- 0x540, or 0x541 when 0x540 cannot be read
+        for _kd, _vd in reparse_index_walk(f, ps, cs, tr, obj_map, "walk_directory_tree")[0] or ():
+            if len(_kd) >= 0x18 and le32(_kd, 0) == 0x80000001:
+                reparse_idx[(le64(_kd, 0x10), le64(_kd, 0x08))] = le32(_kd, 0x04)
 
     def _walk_dir(oid, parent_path, parent_oid, depth):
         if depth > max_depth or oid in visited:
@@ -11894,6 +11932,12 @@ def cmd_fastsummary(f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns,
             summary["driver_version"] = f"{vol_detail.get('drv_major','?')}.{vol_detail.get('drv_minor','?')}"
             summary["volume_create_time"] = filetime_to_iso(vol_detail.get("vol_create_time", 0))
             summary["volume_last_writable_mount_time"] = filetime_to_iso(vol_detail.get("vol_modify_time", 0))
+            # 1.14.2 (item VI5): +0x84 and +0xB0 as hex words (JSON VolumeInfoFlagsHex / VolumeInfoChecksumType; step 10:
+            # the u16 at +0xB0 was a JSON integer -- the JSON rule writes an on-disk word as a hex string); null when the
+            # value is shorter than 0xB2 bytes
+            summary["volume_info_flags_hex"] = "0x%x" % vol_detail.get("vol_flags", 0)
+            _uct = vol_detail.get("upgrade_checksum_type")
+            summary["volume_info_checksum_type"] = None if _uct is None else "0x%x" % _uct
 
         # Feature E (upgrade detection) and K051 (the boot sector's version corroborated): one definition,
         # `version_findings`, shared with `integrity`, refsanalysis `summary` and `boot --verify` (N265)
@@ -11920,7 +11964,17 @@ def cmd_fastsummary(f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns,
                                   (0x540, "reparse_index_entries", "reparse index"),
                                   (0xD, "trash_table_entries", "trash table")):
             summary[_key] = 0
-            if _oid in obj_map:
+            if _oid == 0x540 and (0x540 in obj_map or 0x541 in obj_map):
+                # 1.14.2 (item R8 (b)): the copy refs.sys enumerates -- 0x540, or 0x541 when 0x540 cannot be read;
+                # A3's convention as `table_row_count` (null when the walk raised, the partial count when it recorded
+                # pages it could not read)
+                _rows, _used, _bad = reparse_index_walk(f, ps, cs, tr, obj_map, "fastsummary: %s" % _what)
+                summary[_key] = None if _rows is None else len(_rows)
+                if _used == 0x541:
+                    summary["reparse_index_copy"] = "0x541"     # step 10: the count is the copy's -- said (the key only then)
+                if _bad:
+                    _cu.append(_key)
+            elif _oid in obj_map:
                 summary[_key], _bad = table_row_count(
                     lambda: walk_bplus(f, ps, cs, tr, obj_map[_oid], oid=_oid), "fastsummary: %s" % _what,
                     "table 0x%x" % _oid)
@@ -12065,8 +12119,10 @@ def version_findings(vmaj, vmin, chkp_flags, vol_detail):
         implausible = "the boot sector declares ReFS %d.%d, and no ReFS volume format outside 3.x exists" % (vmaj, vmin)
     elif vmin > 14:
         # N444 (1.14.0): the basis, not an observation count (the tool's output does not cite corpus statistics)
+        # 1.14.2 (items 2.11 / 2.3, E185): the drivers' bounds -- 26100 refuses a minor above 14, Insider builds accept 15
         implausible = ("the boot sector declares ReFS 3.%d; 3.14 is the newest ReFS volume format known (3.15 is the "
-                       "drivers' version stamp, not a volume format)" % vmin)
+                       "drivers' version stamp, not a volume format; refs.sys 26100 refuses such a boot sector at mount, "
+                       "Insider builds accept minor 15)" % vmin)
     if isinstance(vol_mn, int) and isinstance(vol_mj, int) and (vol_mj, vol_mn) != (vmaj, vmin) and not reasons:
         uncorroborated = ("$VOLUME_INFORMATION says ReFS %d.%d but the boot sector says ReFS %d.%d, and there is no "
                           "upgrade evidence to explain the difference" % (vol_mj, vol_mn, vmaj, vmin))
@@ -12092,11 +12148,16 @@ def volume_information_fields(vd):
     `VolumeLastWritableMountTime` (summary, fastsummary, refsanalysis summary) and `VolumeLastWritableMount` (timestomp)
     -- 1.13.1: "Volume modified", `VolumeModifyTime`, `VolumeModified` (the maintainer's answer, 2026-11-06). One definition
     (single_source.tsv `volume_information`) for `read_volume_information`, forefst `fastsummary`, refsanalysis
-    `summary` and the two volume-time readers; each kept its own copy of the offsets."""
+    `summary` and the two volume-time readers; each kept its own copy of the offsets.
+    1.14.2 (item VI5): also +0x84, the volume's flags word (`vol_flags`; VI2: set and cleared through
+    `RefsSetClearVolumeFlag`, bit 0x4 cleared by every writable mount), and +0xB0 (`upgrade_checksum_type`; VI1: the
+    checksum type, written with +0x80 when a writable mount finds the version changed -- `InitializeVolumeInfoTable`
+    26100.9818, read twice), None when the value is shorter than 0xB2 bytes."""
     if len(vd) < 0xA8:
         return {}
     return {"vol_major": vd[0x80], "vol_minor": vd[0x81], "drv_major": vd[0x82], "drv_minor": vd[0x83],
-            "vol_create_time": le64(vd, 0x90), "vol_modify_time": le64(vd, 0xA0)}
+            "vol_create_time": le64(vd, 0x90), "vol_modify_time": le64(vd, 0xA0), "vol_flags": le32(vd, 0x84),
+            "upgrade_checksum_type": le16(vd, 0xB0) if len(vd) >= 0xB2 else None}
 
 
 def volume_label_value(obj_map, label, damage_before, rows_read):
@@ -12234,6 +12295,7 @@ def mlog_summary(f, ps, cs, tr, obj_map, chkp_lcns):
     counts = _mlog_json_counts(split, scan_mlog_data_area(f, ps, cs, tr, info, ctrl)) if ctrl is not None else None
     _tail_outcome = []
     tail = mlog_tail_check(f, ps, cs, info, ctrl, split, outcome=_tail_outcome)
+    tail = tail + mlog_interior_check(f, ps, cs, info, ctrl, split)[0]                       # 1.14.2 (F7)
     earlier = mlog_earlier_statement(split) if ctrl is not None else []
     return {"control_copy_slot": in_use["slot"] if in_use else None,            # one fact per field (the copy in use)
             "control_copy_plcn": in_use["plcn"] if in_use else None,
@@ -12522,6 +12584,7 @@ def _print_fastsummary(summary, plus_mode=False, is_summary=False):
             print(f"  Driver version:     {summary['driver_version']}")
             print(f"  Volume created:     {summary['volume_create_time']}")
             print(f"  Last mount (rw):    {summary['volume_last_writable_mount_time']}")
+            print(f"  Volume info flags:  {summary['volume_info_flags_hex']}")                 # 1.14.2 (VI5): +0x84
         vstate = summary.get("volume_state", "")
         if vstate == "UPGRADED":
             print(f"  Volume state:       ⚠ APPEARS UPGRADED (formatted {summary.get('upgraded_from','?')}, now running ReFS {summary['refs_version']})")   # K29
@@ -12541,8 +12604,16 @@ def _print_fastsummary(summary, plus_mode=False, is_summary=False):
                     _wprint(f"        ({_tail}")
                 else:
                     _wprint(f"      • {_dn}")
+        # 1.14.2 (item VI5): +0xB0 beside the upgrade report, when it is not 0 -- refs.sys 26100 writes it when a
+        # writable mount upgrades the version (a 0 is not printed: no other driver's upgrade path was read)
+        if summary.get("volume_info_checksum_type") and int(summary["volume_info_checksum_type"], 16):
+            _ut = int(summary["volume_info_checksum_type"], 16)
+            _wprint(f"  Upgrade checksum:   {_CKNAME.get(_ut, 'unknown')} (+0xb0 = {_ut}: written when a mount "
+                    f"upgraded the version)")
         print(f"  Security descs:     {count_text(summary, 'security_descriptors')}")          # N338
-        print(f"  Reparse index:      {count_text(summary, 'reparse_index_entries', ' entries')}")
+        print(f"  Reparse index:      {count_text(summary, 'reparse_index_entries', ' entries')}"
+              + ("  (read from OID 0x541, the second copy: OID 0x540 could not be read)"
+                 if summary.get("reparse_index_copy") else ""))
         print(f"  Trash table:        {count_text(summary, 'trash_table_entries', ' entries')}")
         # 7summary: every 64 MB container is mapped by the Container Table; exactly one — the first
         # (VLCN 0x8000) — has base PLCN 0, which is the boot region (physical cluster 0 = the VBR), not free
@@ -14605,6 +14676,65 @@ def mlog_tail_check(f, ps, cs, mlog_info, ctrl, split, outcome=None):
     return [head, why]
 
 
+def mlog_interior_check(f, ps, cs, mlog_info, ctrl, split):
+    """1.14.2 (the auditor's F7 on 1.14.1): records missing INSIDE this volume's log. `mlog_tail_check` covers the
+    newest record to the log end only; with 4,096 of 4,824 blocks zeroed below the newest record a log read clean
+    (exit 0). Here the data area's blocks are walked forward -- it is circular -- from the oldest record of this log
+    (lowest LSN) to the last block of the newest; a block no record of this log spans is missing. A record's LSN
+    offset is its 4 KiB block (F5; 0 exceptions in the census below), and only THIS log's records count (`split`,
+    the control area's key), so an earlier log's records neither cover nor open a gap. Census of 2026-11-28
+    (analysis/reports/v1.14.2/f7_census/, 124 ReFS volumes of corpus.lst): 0 such blocks on 120, 3 wrapped logs
+    among them; one run of 28,404 on the four captures of one 2 TB volume (win11refs2tmillionsofactions), whose
+    image files read as zeros over those log blocks (1.14.2, item 9.1: holes of the image files; whether the volume
+    held zeros there or the capture did not store those blocks is not known). Returns (statement lines, count of
+    missing blocks or None when not measured) and records the finding."""
+    own = [r for r in (getattr(split, "own", None) or [])]
+    if not ctrl or not own:
+        return [], None
+    ds, de = mlog_data_range(mlog_info, ctrl, cs)
+    nblocks = max(0, (de - ds) * max(1, cs // MLOG_BLOCK))
+    own = [(lsn, n) for lsn, n in own if (lsn & 0xFFFFFFFF) < nblocks]      # an offset past the area: N424's case
+    if not nblocks or not own:
+        return [], None
+    covered = set()
+    for lsn, n in own:
+        o = lsn & 0xFFFFFFFF
+        for k in range(n):
+            covered.add((o + k) % nblocks)
+    oldest, newest = min(own), max(own)
+    p, stop = oldest[0] & 0xFFFFFFFF, ((newest[0] & 0xFFFFFFFF) + newest[1] - 1) % nblocks
+    runs, cur, total = [], None, 0
+    while True:
+        total += 1
+        if p not in covered:
+            if cur is not None and cur[1] == (p - 1) % nblocks:
+                cur[1] = p
+            else:
+                cur = [p, p]
+                runs.append(cur)
+        else:
+            cur = None
+        if p == stop or total >= nblocks:
+            break
+        p = (p + 1) % nblocks
+    count = sum((b - a) % nblocks + 1 for a, b in runs)
+    if not count:
+        return [], 0
+    states = [_image_hole_state(f, ps, cs, ps + ds * cs + a * MLOG_BLOCK, ps + ds * cs + (b + 1) * MLOG_BLOCK)
+              for a, b in runs if b >= a]
+    head = ("MLog: records are missing inside this volume's log: %d log block(s) of 4 KiB between its oldest record "
+            "%s and its newest %s hold no record of the log (%d run(s); the first is blocks 0x%x-0x%x)."
+            % (count, mlog_lsn_text(oldest[0]), mlog_lsn_text(newest[0]), len(runs), runs[0][0], runs[0][1]))
+    if states and all(st in ("hole", "source-hole", "bundle-absent") for st in states):
+        why = _mlog_missing_why(states)
+    elif states and all(st == "none" for st in states):
+        why = "Their log blocks are in the image and hold no record of this log; the log does not say why."
+    else:
+        why = _mlog_missing_why(states)
+    _finding("mlog interior", head + " " + why)
+    return [head, why], count
+
+
 def _mlog_missing_why(states):
     """The sentence after an A7 statement of missing log records: what the image says of their blocks (`states`, one
     `_image_hole_state` per span). RC3 F3: one function for `mlog_tail_check`'s two statements."""
@@ -15280,6 +15410,8 @@ def cmd_mlog(image, remaining, partition_start):
             pages = list(split.pages(pages_all))
             records = extract_redo_records(pages, redo_ops)
         tail_lines = mlog_tail_check(f, ps, cs, mlog_info, ctrl, split)
+        _int_lines, interior_missing = mlog_interior_check(f, ps, cs, mlog_info, ctrl, split)     # 1.14.2 (F7)
+        tail_lines = tail_lines + _int_lines
         # N554 (j) (1.14.0): the 0x2d statement, once, on stderr, in every mode that lists the records (`--json` makes
         # it after its document: its records are read while it is written)
         if mode in ("csv", "parse"):
@@ -15848,6 +15980,10 @@ def cmd_mlog(image, remaining, partition_start):
                         mlog_block_loc(pl, bl), st, co, "  (%s)" % case_text(_ci) if _ci else ""))        # LB53
                 if iv["failures_truncated"]:
                     print("    (only the first %d failing records are listed)" % len(iv["failures"]))
+            if not earlier_view and interior_missing is not None:
+                # 1.14.2 (F7): stated on every volume, 0 included, so a reader sees that the check ran
+                print("  Blocks without a record inside this log (between its oldest and newest record): %d"
+                      % interior_missing)
             for c in copies:
                 v = c.get("verify")
                 if v is None:
@@ -16518,6 +16654,7 @@ def cmd_timeline(image, remaining, partition_start):
                 counts["mlog_undated"] = mlog_undated
             _redo_print_0x2d_note([{"opcode": 0x2D}] * _n2d, redo_ops)     # N554 (j): as `mlog` states it
             mlog_lines += mlog_tail_check(f, ps, cs, mlog_info, ctrl, _split)
+            mlog_lines += mlog_interior_check(f, ps, cs, mlog_info, ctrl, _split)[0]         # 1.14.2 (F7)
             if _split.earlier_records:
                 # the earlier logs' records, resolved as this view would have shown them, to count its ROWS per case
                 _old = MLogSplit(ctrl, earlier=True, magic=_vmagic)
@@ -17328,7 +17465,7 @@ def _live_holder_offset(vd):
     return None
 
 
-def _parse_inline_holder_extents(vd, cs, tr, why=None):
+def _parse_inline_holder_extents(vd, cs, tr, why=None, distances=False):
     """Decode a v3.4/v3.7/v3.9/v3.10/upgraded inline-holder non-resident file's extent map by walking the
     embedded B+-tree node's INDEX ARRAY, so fragmented / multi-node files (whose runs are laid out as B+-tree
     leaf rows, not a contiguous array) decode correctly. Returns extents forming a contiguous cover of the
@@ -17344,7 +17481,11 @@ def _parse_inline_holder_extents(vd, cs, tr, why=None):
     345 indexed rows (E115: superseded slots; not traced to the driver). A contiguous-cover check then validates the
     result (a wrong pick can't form a clean cover). See §C.4a/§C.3b -- bit 0x04 here is the extent flags@0x08, NOT
     the B+-tree director *key* bit (a different field). E151 / N232 (1.14.0): this docstring presented the marker
-    scan as the reading and misnamed the bit-0x04 rows."""
+    scan as the reading and misnamed the bit-0x04 rows.
+    1.14.2 (item 4.8 (a)): with `distances`, the reading of a node whose header does not validate and whose +0x0D
+    carries bit 0x8 (an index word's upper u16 is then a key distance, not 0xffff): a word (u16 row offset, u16
+    distance) is kept only when its row's file VCN equals the distance plus the node's +0x18; [] for any other
+    node. `_decode_holder_extents` runs it last, where no reading before it gave a map."""
     if len(vd) < 0x68 or cs <= 0:
         return []
     alloc = le64(vd, 0x60)
@@ -17375,7 +17516,20 @@ def _parse_inline_holder_extents(vd, cs, tr, why=None):
     _lvl, _offs, _why = _extent_node_header(vd, node)
     if (_why is None and _lvl) or (_why == "index" and vd[node + 0x0C]):
         return []
-    if _why is None:
+    if distances:
+        # 1.14.2 (item 4.8 (a)): the measurement (analysis/reports/v1.14.2/consolidation/fallback_4_8/): on the corpus
+        # this reading tiles 10 deleted remnants (8 images) whose map no other reading recovers, and where a header
+        # validates it gives the header's runs on 77,075 of the 77,075 maps it tiles, never a different map
+        if _why is None or node + 0x20 > len(vd) or not vd[node + 0x0D] & 0x08:
+            return []
+        _base = le64(vd, node + 0x18)
+        cand = []
+        for off in range(node, len(vd) - 3, 2):
+            w, h = le16(vd, off), le16(vd, off + 2)
+            o = node + w
+            if 0x20 <= w < 0x200 and o + 24 <= len(vd) and le64(vd, o + 0x0C) == (h + _base) & 0xFFFFFFFFFFFFFFFF:
+                cand.append(o)
+    elif _why is None:
         cand = [o for o in _offs if o >= node]
     else:
         cand = []
@@ -17473,8 +17627,13 @@ def _decode_holder_extents(vb, cs, tr, ctx=None, allow_marker_scan=True, why=Non
         _size_cl = ((le64(vb, 0x58) + cs - 1) // cs) if len(vb) >= 0x60 else 0
         _own = [e for e in exts if e.get("hole_source") != "unallocated range"]
         if not (_sparse and _sparse_rows_ok(_own, need, _size_cl)):
-            return []
-        exts = _fill_sparse_holes(_own, _size_cl)
+            # 1.14.2 (item 4.8 (a)): the last reading, only where every reading above gave no map: a holder node
+            # whose header does not validate, its index words read as key distances (+0x0D bit 0x8)
+            exts = _parse_inline_holder_extents(vb, cs, tr, why, distances=True)
+            if not exts:
+                return []
+        else:
+            exts = _fill_sparse_holes(_own, _size_cl)
     # Report any address in an ACCEPTED cover that the container table cannot map. The cover is
     # structurally complete, so the extents are real; an unmappable address means the read of
     # those clusters will fall back to identity and return whatever is at that physical offset.
@@ -20096,6 +20255,11 @@ def cmd_extract(image, remaining, partition_start):
         args["refuse_holes"] = True
     id_arg = args["id"]
     filename = args["path"] or (args["_rest"][0] if args["_rest"] else None)
+    # 1.14.2 (the auditor's check of 1.14.1): a target that reads as an id -- an OID, or a FileRef HomeOID:FileID, what
+    # --id takes -- is the id, as `details` reads it since 1.14.1 (U1); 1.14.1 read `extract 0x819:0xd` as name:stream.
+    # A name that reads as an id is reached as a path: with its leading slash (/0x819:0xd) or with --path
+    if id_arg is None and not args["path"] and filename is not None and _ID_TARGET.match(filename):
+        id_arg, filename = filename, None
     start_oid = _int_arg(args["oid"], "--oid", 0) if args["oid"] else 0x600
     # Default bare-name search depth = 100 (parity with the `search` command), not 3 — a bare name is found at
     # any real tree depth. A full PATH does not use this at all (it resolves directly; see below). `--depth` overrides.
@@ -21063,6 +21227,9 @@ _CT_ROOT_INDICES = {7, 8, 12}
 _KNOWN_OIDS = {oid: long for oid, (_short, long) in SYSTEM_OID_NAMES.items()}      # C1-10: the long names, one table
 
 _VALID_SIGS = {b"MSB+", b"CHKP", b"SUPB", b"MLog"}
+# 1.14.2 (item 3.6, the auditor's F10): the blocks that carry the common page header. An `MLog` block has another
+# header (+0x04 the volume signature, +0x0C 0x1000), so the page header's tests are not made on it.
+_PAGE_HEADER_SIGS = {b"MSB+", b"CHKP", b"SUPB"}
 
 def _attrs_to_str(attrs, full=True):
     # adapter over the canonical helper (hex render on no-flags = legacy refsanalysis behaviour)
@@ -21164,25 +21331,59 @@ def _extract_reparse_from_resident(vd):
             off += 4
     return None
 
+def reparse_index_walk(f, ps, cs, tr, obj_map, stage):
+    """1.14.2 (item R8 (b)): the Reparse Point Index as refs.sys enumerates it. The index is a pair, OID 0x540 and
+    0x541, both written by every insert and delete; the enumeration reads 0x540 unless it fails, then the other copy
+    (R4: `CmsFailoverBPlusTable::InitializeTables` 26100.9818 :58794-58817, `InvokeTableMethodInternal` :58262-58333;
+    17134 :60053-60075, :60638-60679; two readings). So: 0x540's rows, or -- when 0x540 is not in the object map, its
+    walk raised or recorded a page it could not read -- 0x541's, when 0x541 is in the map and reads in full; else the
+    first copy tried, as read. Returns (rows, or None when that walk raised; the OID whose rows they are, None when
+    neither copy is in the map; True when the rows are not a census). A raise is recorded (`_skip_note(stage, ...)`).
+    Until 1.14.2 the tool read 0x540 only; on the corpus 0x540 reads in full on every ReFS volume, so no output
+    changes there."""
+    def _one(oid):
+        before = _walk_damage_count()
+        try:
+            rows = list(walk_bplus(f, ps, cs, tr, obj_map[oid], oid=oid))
+        except Exception as _e:
+            _skip_note(stage, "table 0x%x" % oid, _e)
+            return None, True
+        return rows, _walk_damage_count() > before
+    first = None
+    for oid in (0x540, 0x541):
+        if oid in obj_map:
+            rows, bad = _one(oid)
+            if not bad:
+                return rows, oid, False
+            first = first or (rows, oid, True)
+    return first or ([], None, False)
+
+
 def _parse_reparse_index(f, ps, cs, tr, obj_map):
-    if 0x540 not in obj_map:
+    """The Reparse Point Index's rows (`reparse_index_walk`: 0x540, or 0x541 when 0x540 cannot be read) as entries:
+    (entries, error, (the OID read, unreadable))."""
+    rows, used, bad = reparse_index_walk(f, ps, cs, tr, obj_map, "reparse index")
+    if used is None:
         # N358 (Q11): over an Object Table read in part, not determined -- not "not found"
         st, txt = object_absent_text(obj_map, 0x540, "the Reparse Point Index")
-        return [], (txt if st is not None else "OID 0x540 (Reparse Point Index) not found")
-    rows = walk_bplus(f, ps, cs, tr, obj_map[0x540], oid=0x540)
+        return [], (txt if st is not None else "OID 0x540 (Reparse Point Index) not found"), (None, False)
     entries = []
-    for kd, vd in rows:
+    for kd, vd in rows or ():
         if len(kd) >= 24:
             # 24-byte key (driver-verified 2026-07-05, E2 + disk-verified): u32 marker 0x80000001 @0,
-            # ReparseTag @4, then a 16-byte _REFS_FILE_REFERENCE = word0 @8 + OID @0x10. word0 is a small
-            # entry ordinal; the OID @0x10 is the reparse file's HOME (creation) directory, frozen across moves (SR C.8,
-            # E67: 881 of 881 relocated reparse objects indexed at their creation directory), NOT the file's own OID
-            # (ReFS files have none) and not its current directory. Together they are its ObjectRef, HomeOID:FileID.
-            # N323 (1.14.0): named so -- the comment and the labels said "containing directory" (`dir_oid`, `DirOID`)
+            # ReparseTag @4, then the reparse-bearing object's 16-byte file reference @8 (1.14.2, item R2: the one
+            # `RefsPackFileId` packs and the USN v3 record carries) -- for a file, its id in its home directory @8
+            # and that directory's OID @0x10 (its creation directory, frozen across moves: 881 of 881 relocated reparse
+            # files in E67's census); for a directory (a junction, a directory symbolic link), 0 @8 and its OWN OID @0x10.
+            # N323 (1.14.0): not the "containing directory". 1.14.2 (item R8 (a)): a directory's row is named as
+            # `files` names the directory -- ObjectRef `<oid>:0x0`, HomeOID / FileID empty -- where 1.14.1 printed
+            # "(none)" with HomeOID its own OID and FileID 0
             _ho, _fi = le64(kd, 16), le64(kd, 8)
+            _dir = _fi == 0
             entries.append({
                 "reparse_tag": le32(kd, 4), "tag_name": _tag_name(le32(kd, 4)),
-                "object_ref": _object_ref(_ho, _fi) or None, "home_oid": _ho, "file_id": _fi,
+                "object_ref": (_dir_object_ref(_ho) if _dir else _object_ref(_ho, _fi)) or None,
+                "home_oid": None if _dir else _ho, "file_id": None if _dir else _fi,
                 "marker": le32(kd, 0),
                 "key_hex": kd.hex(), "value_len": len(vd),
             })
@@ -21192,7 +21393,7 @@ def _parse_reparse_index(f, ps, cs, tr, obj_map):
                 "reparse_tag": reparse_tag, "tag_name": _tag_name(reparse_tag),
                 "key_hex": kd.hex(), "key_len": len(kd), "value_len": len(vd),
             })
-    return entries, None
+    return entries, None, (used, bad)
 
 def _walk_dir_for_reparse(f, ps, cs, tr, obj_map, oid, path, depth, max_depth):
     if depth > max_depth or oid not in obj_map: return []
@@ -23215,15 +23416,27 @@ def _check_page(data, lcn, expected_volsig, max_vc, report, verbose, hole=None, 
     # N398: the header checks below are made on a page with a valid signature only -- 1.13.1 credited an all-zero page
     # (signature 0, clock 0) with "Volume sig matches" and "VC within bounds", so a volume with 14 pages in holes counted
     # all 809 as matching; a page without a signature has no header to check (it is counted above as a hole or a FAIL)
-    if len(data) >= 0x10 and sig in _VALID_SIGS:
+    # 1.14.2 (item 3.5): the page-header version, the byte +0x04, is 2 (refs.sys tests the byte); the key is written
+    # only where a page fails it (decision 38)
+    if len(data) >= 0x05 and sig in _PAGE_HEADER_SIGS and data[4] != 2:
+        report["pages_version_bad"] = report.get("pages_version_bad", 0) + 1
+        report["issues"].append(("WARN", lcn, f"Page header version: +0x04 = 0x{data[4]:x} (refs.sys requires 2)"))
+        detail["issues"].append("version_bad")
+    # 1.14.2 (item 3.4): a volume signature of 0 is a mismatch -- refs.sys requires equality, and the signature it
+    # computes is never 0 (`CalculateVolumeSignature` gives 1 for a zero XOR); (item 3.6) not on an `MLog` block
+    if len(data) >= 0x10 and sig in _PAGE_HEADER_SIGS:
         page_volsig = le32(data, 0x0C)
-        if page_volsig == expected_volsig or page_volsig == 0:
+        if page_volsig == expected_volsig:
             report["pages_volsig_match"] += 1
         else:
             report["pages_volsig_mismatch"] += 1
             report["issues"].append(("WARN", lcn, f"Volume sig mismatch: page={_hx(page_volsig)} expected={_hx(expected_volsig)}"))
             detail["issues"].append("volsig_mismatch")
-    if len(data) >= 0x18 and sig in _VALID_SIGS:                     # N398
+    elif sig == b"MLog":
+        # 1.14.2 (item 3.6): counted apart, so the matches, the mismatches and the log blocks add up to the valid
+        # signatures; the key only where it occurs (decision 38)
+        report["pages_log_blocks"] = report.get("pages_log_blocks", 0) + 1
+    if len(data) >= 0x18 and sig in _PAGE_HEADER_SIGS:               # N398; 1.14.2 (item 3.6): not on an `MLog` block
         page_vc = le64(data, 0x10)
         if page_vc <= max_vc:
             report["pages_vc_ok"] += 1
@@ -23741,12 +23954,17 @@ def cmd_reparse(image, remaining, partition_start):
     try:
         if args["index"]:
             _dmg = _walk_damage_count()
-            entries, error = _parse_reparse_index(f, ps, cs, tr, obj_map)
+            entries, error, (_used, _bad) = _parse_reparse_index(f, ps, cs, tr, obj_map)
             if error: print(f"NOTE: {error}", file=sys.stderr)
             # N358 (Q11): no row read is "not determined", not "0 / (no entries)", when the Object Table was read in
-            # part and holds no OID 0x540, or (one table down) the index's own walk recorded a page it could not read
-            _undet = (object_absent_reason(obj_map, 0x540) if 0x540 not in obj_map else
-                      None if entries else table_unread_text("the Reparse Point Index (OID 0x540)", _dmg, 0))
+            # part and holds neither copy, or (one table down) the copy read recorded a page it could not read.
+            # 1.14.2 (item R8 (b)): the copy read is 0x541 when 0x540 could not be read (`reparse_index_walk`)
+            _undet = (object_absent_reason(obj_map, 0x540) if _used is None else
+                      None if entries or not _bad else
+                      table_unread_text("the Reparse Point Index (OID 0x%x)" % _used, _dmg, 0) or
+                      "the Reparse Point Index (OID 0x%x) could not be read" % _used)      # a walk that raised
+            _copy_note = ("read from OID 0x541, the second copy: OID 0x540 could not be read" if _used == 0x541
+                          else None)
             if tag_filter: entries = [e for e in entries if e.get("reparse_tag") == tag_filter]
             if args["json"]:
                 # N358: null (not []) when not determined -- the statement is on stderr
@@ -23754,19 +23972,23 @@ def cmd_reparse(image, remaining, partition_start):
                     print(f"NOTE: the Reparse Point Index: not determined: {_undet}", file=sys.stderr)
                 # N553 (c): the tag once -- `ReparseTag` (its name, or the word in hex) and `ReparseTagHex`; the
                 # text's `tag_name` is not written beside them
-                _emit_json_obj({"reparse_index": None if _undet else
-                                [{k: v for k, v in e.items() if k != "tag_name"} for e in entries]},
-                               _jdest, label="the reparse index")
+                _jo = {"reparse_index": None if _undet else
+                       [{k: v for k, v in e.items() if k != "tag_name"} for e in entries]}
+                if _copy_note:
+                    _jo["reparse_index_copy"] = "0x541"          # decision 38: the key only where it occurs
+                _emit_json_obj(_jo, _jdest, label="the reparse index")
                 return 2 if _undet else 0
             print("=" * 78)
-            print("ReFS Reparse Point Index (OID 0x540)")
+            print(f"ReFS Reparse Point Index (OID 0x{_used or 0x540:x})")    # step 9: the OID the rows came from
             print("=" * 78)
             print(f"  Image:        {_display_image(image)}")
             print(f"  ReFS version: {vmaj}.{vmin}")
+            if _copy_note:
+                print(f"  Copy:         {_copy_note}")
             if _undet:
                 print(f"\n  Total entries: not determined: {_undet}")
             else:
-                print(f"\n  Total entries: {len(entries)}  (rows in the OID 0x540 reparse index table)")
+                print(f"\n  Total entries: {len(entries)}  (rows in the OID 0x{_used or 0x540:x} reparse index table)")
             print("  Note: the driver inserts ONE index row per reparse-bearing OBJECT, when its reparse")
             print("        attribute is first created; extra hard-linked NAMES of that object add no row.")
             print("        The `reparse` command instead counts every REPARSE_POINT-flagged NAME, so its")
@@ -23919,7 +24141,7 @@ def cmd_reparse(image, remaining, partition_start):
             print("\n  No reparse points found in root directory")
             print("  (Reparse points may exist in subdirectories — use --file or --index)")
 
-        idx_entries, idx_error = _parse_reparse_index(f, ps, cs, tr, obj_map)
+        idx_entries, idx_error, _idx_copy = _parse_reparse_index(f, ps, cs, tr, obj_map)
         if not idx_error and idx_entries:
             print(f"\n  Reparse Index (OID 0x540): {count_noun(len(idx_entries), 'indexed entry', 'indexed entries')}")
             by_tag = {}
@@ -26616,7 +26838,7 @@ def verify_page_references(f, ps, cs, tr, roots, limit=None, obj_map=None):
     try:
         ot = getattr(obj_map, "root_vlcns", None) or _select_ot_root(f, ps, cs, tr, roots)     # B2: the copy in use
         rows = [(kd, vd) for kd, vd in walk_bplus(f, ps, cs, tr, ot)
-                if len(kd) >= 16 and len(vd) >= 0x50]
+                if len(kd) >= 16 and len(vd) >= 0x50 and object_row_block(vd) is not None]
     except Exception as e:
         _skip_note("page references", "object table not walkable", e)
         out["algorithms"] = sorted(algs)
@@ -26630,10 +26852,9 @@ def verify_page_references(f, ps, cs, tr, roots, limit=None, obj_map=None):
         if used[le64(kd, 8)] != i:
             out["superseded"] += 1
             continue
-        lcns = [le64(vd, 0x20 + 8 * j) for j in range(4)]
+        _lsn, lcns, clen, digest = object_row_block(vd)                 # 1.14.2 (item O9): the row's own offsets
         lcns = [x for x in lcns if x not in (0, 0xFFFFFFFFFFFFFFFF)]
-        clen = le32(vd, 0x44)
-        if not lcns or clen not in (8, 32) or 0x48 + clen > len(vd):
+        if not lcns or clen not in (8, 32) or digest is None:
             out["skipped"] += 1
             continue
         data = b""
@@ -26650,10 +26871,10 @@ def verify_page_references(f, ps, cs, tr, roots, limit=None, obj_map=None):
         out["checked"] += 1
         if clen == 8:
             algs.add("CRC64")
-            good = refs_crc64(data) == le64(vd, 0x48)
+            good = refs_crc64(data) == le64(digest, 0)
         else:
             algs.add("SHA-256")
-            good = hashlib.sha256(data).digest() == bytes(vd[0x48:0x48 + clen])
+            good = hashlib.sha256(data).digest() == digest
         if good:
             out["verified"] += 1
         elif not any(data):
@@ -26882,6 +27103,10 @@ def cmd_integrity(image, remaining, partition_start):
             _wprint(f"  Pages in holes:          {report['PagesInHoles']} {_holes_of}   <-- {_holes_phrase()}")
         print(f"  Volume sig matches:      {report['pages_volsig_match']}")
         print(f"  Volume sig mismatches:   {report['pages_volsig_mismatch']}")
+        if report.get("pages_log_blocks"):            # 1.14.2 (item 3.6): an MLog block has another header
+            print(f"  Log blocks (untested):   {report['pages_log_blocks']}")
+        if report.get("pages_version_bad"):           # 1.14.2 (item 3.5)
+            print(f"  Header version not 2:    {report['pages_version_bad']}")
         print(f"  VC within bounds:        {report['pages_vc_ok']}")
         print(f"  VC exceeds checkpoint:   {report['pages_vc_exceed']}")
         print(f"  Self-address valid:      {report['pages_selfaddr_ok']}")
@@ -28425,6 +28650,1734 @@ def cmd_export(image, remaining, partition_start):
     # a bare -o … => the metadata bundle (the documented `export -o DIR`)
     return cmd_export_metadata(image, remaining, partition_start)
 
+# ═══ `structure` (1.14.2, P1): refsanalysis 1.14.0's bootstrap views, ported ═════════════════════════════════════════
+# The maintainer (2026-11-27/28, PLAN_1.14.1 4.4-4.5): refsanalysis's structure views become forefst commands
+# (`forefst img structure chkp` = `refsanalysis img chkp`), the bootstrap views in 1.14.2. The code below is
+# refsanalysis 1.14.0's (versions/v1.14/refsanalysis.py, sha256 3076e48b...): its four command bodies and every helper
+# and constant they reach, taken by syntax tree and renamed apart from forefst's names (`_st_`; patch_1142_c.py), so
+# each view prints what refsanalysis 1.14.0 printed on the corpus (structure_ab.py), the program name aside. The
+# corrections of the bootstrap byte audit come after, one accounted difference each.
+
+def _st_validate_image(path, partition_start=None):
+    validate_image(path, die_fn=_st_die, partition_start=partition_start)
+
+
+def _st_read_at(f, offset, size):
+    # N378 (4w): the guarded read (N371). An offset no file can be read at -- a partition start taken from a GPT entry
+    # (find_refs_partition's first-Basic-Data fallback) -- ended the run with CPython's "cannot fit 'int' into an
+    # offset-sized integer"; it now stops with this tool's message naming the offset (exit 1, cannot run).
+    try:
+        data = _seek_read(f, offset, size)
+    except OffsetTooLarge as e:
+        _st_die(f"cannot read {count_noun(size, 'byte')} at 0x{offset:x}: {e}")
+    if len(data) != size:
+        _st_die(f"cannot read {count_noun(size, 'byte')} at 0x{offset:x} (got {len(data)})")
+    return data
+
+
+def _st_cksum_text(v):
+    """C2-6: a computed boot-sector checksum as the tables print it; None (no checksum over the copy's length)."""
+    return "0x%04x" % v if v is not None else "not computed (the length at +0x14 is not 88 up to the bytes read)"
+
+
+def _st_hexbytes(data, max_len=None):
+    if max_len and len(data) > max_len:
+        return " ".join(f"{b:02x}" for b in data[:max_len]) + " ..."
+    return " ".join(f"{b:02x}" for b in data)
+
+
+def _st_ascii_clean(d):
+    return "".join(chr(b) if 32 <= b <= 126 else "." for b in d)
+
+
+_st_human_size = _human_size   # K6 (1.14.0): forefst's reading-aid size (IEC units, whole when exact)
+
+
+def _st_ok(v):
+    return "OK" if v else "FAIL"
+
+
+_st_guid_to_text = _guid_str          # K4 (1.14.0): forefst's one GUID form (canonical, lower case)
+
+
+_st_TABLE_LAST_COL = 80     # N377: the last column wraps here (a root check's reason made one table 203 columns wide)
+
+
+def _st_print_table(headers, rows):
+    if not rows:
+        print("(no rows)"); print(); return
+    import textwrap
+    widths = [len(h) for h in headers]
+    for row in rows:
+        for i, cell in enumerate(row):
+            widths[i] = max(widths[i], len(str(cell)))
+    widths[-1] = min(widths[-1], max(_st_TABLE_LAST_COL, len(headers[-1])))
+    fmt = "  ".join(f"{{:<{w}}}" for w in widths)
+    print(fmt.format(*headers))
+    print(fmt.format(*["-" * w for w in widths]))
+    for row in rows:
+        cells = [str(c) for c in row]
+        # N377: a token (a path, a hash) is never split -- a line holds whole words, so the cell is the row's words joined
+        last = textwrap.wrap(cells[-1], widths[-1], break_long_words=False, break_on_hyphens=False) or [""]
+        print(fmt.format(*(cells[:-1] + [last[0]])))
+        for cont in last[1:]:
+            print(fmt.format(*([""] * (len(cells) - 1) + [cont])))
+    print()
+
+
+def _st_find_boot_offset(image, partition_start):
+    if partition_start is not None:
+        return int(partition_start, 0) if isinstance(partition_start, str) else partition_start
+    ps, msg = find_refs_partition(image)
+    if ps is not None:
+        return ps
+    _st_die(msg)
+
+
+# ── C1.8: these three were byte-identical copies of forefst's. The logic now lives ONCE in forefst; the
+# wrappers below exist only to pass this tool's PROG, because each body reads the module-level program name
+# and importing them bare would make refsanalysis print "forefst: error:". Identical source is not the same
+# as interchangeable when the body reads a module global.
+def _st_die(msg):
+    return die(msg, PROG)
+
+
+def _st_parse_args(remaining, flags=None, valued=None):
+    return _parse_args(remaining, flags, valued, PROG)
+
+
+# N288 (1.14.0): the names are forefst's (`_ROOT_LABELS`), one vocabulary for both tools ('Container Index' here was
+# 'Container Index Table', and five more carried a 'Table' forefst does not print)
+_st_CHKP_ROOT_INFO = [(_ROOT_LABELS[_i], _tid, _src) for _i, (_tid, _src) in enumerate([
+    (0x02, "CmsObjectTable, GetGlobalTableRoot(0)"),
+    (0x21, "CmsVolume::InitializeVolumeAllocator, root 1"),
+    (0x20, "CmsVolume::InitializeVolumeAllocator, root 2"),
+    (0x01, "CmsSchemaTable::InitializePhase2, root 3"),
+    (0x03, "CmsObjectTable::InitializeParentChildTable, root 4"),
+    (0x04, "CmsObjectTable failover root, root 5"),
+    (0x05, "CmsBlockRefcount::Initialize, root 6"),
+    (0x0B, "CmsVolumeContainer::Initialize, root 7 — BOOTSTRAP"),
+    (0x0C, "CmsVolumeContainer::Initialize, root 8 — BOOTSTRAP"),
+    (0x06, "CmsSchemaTable failover root, root 9"),
+    (0x0E, "CmsVolumeContainer::InitializeIndex, root 10"),
+    (0x0F, "CmsIntegrityState::GetIntegrityStateTable, root 11"),
+    (0x22, "CmsVolume::InitializeGlobalSAATables, root 12"),
+])]
+
+
+# TableId (page+0x48, TableIdLow) -> canonical name. The CHKP root array above is the conventional
+# index->TableId order, but the failover pair {0x0B,0x0C} at roots {7,8} (and root 12) is NOT bound to
+# a fixed index->TableId order (finding #337): win11refs2tmillionsofactions carries roots 7/8 swapped
+# (7->0x0C, 8->0x0B) and root 12 -> 0x0B. The chkp display must read the ON-DISK TableId, not assume it.
+_st_TID_TO_NAME = {tid: name for (name, tid, _) in _st_CHKP_ROOT_INFO}
+
+
+def _st_sig_str(b):
+    if not b: return "(empty)"
+    return "".join(chr(x) if 32 <= x < 127 else "." for x in b[:4])
+
+
+_st_VBR_FIELDS = [
+    ("jump",            0x00, 3,  "Jump instruction"),
+    ("fs_name",         0x03, 8,  "FS name (ReFS)"),
+    ("reserved_0b",     0x0B, 5,  "Reserved"),
+    ("fsrs_id",         0x10, 4,  "FSRS identifier"),
+    ("vbr_size",        0x14, 2,  "VBR size"),
+    ("checksum",        0x16, 2,  "Checksum"),
+    ("total_sectors",   0x18, 8,  "Total sector count"),
+    ("bytes_per_sect",  0x20, 4,  "Bytes per sector"),
+    ("sects_per_clust", 0x24, 4,  "Sectors per cluster"),
+    ("version",         0x28, 2,  "Version"),
+    ("checksum_algo",   0x2A, 1,  "Checksum algorithm"),
+    ("byte_2b",         0x2B, 1,  "Not decoded"),           # 1.14.2 (2.8, E184): no refs.sys build read touches it
+    ("volume_flags",    0x2C, 4,  "Volume flags"),
+    ("reserved_30",     0x30, 8,  "Reserved"),
+    ("serial",          0x38, 8,  "Volume serial"),
+    ("container_size",  0x40, 8,  "Bytes per container"),
+    ("format_guid",     0x48, 16, "Extended GUID"),
+]
+
+
+_st_CHECKSUM_ALGO_MAP = {0: "none", 2: "CRC64", 4: "SHA-256", 5: "XXH64"}  # K24 (1.14.0): forefst's names; Q7
+
+
+# N493 (1.14.0): the boot sector's volume flags (+0x2C) in the words of what refs.sys does with each bit (26100.9444:
+# RefsSetBreakOnCorrupt sets / clears 0x01, a writable mount sets 0x02, MsKmeUpdateBootSector sets 0x10 when it posts a
+# salvage event, InitializeVcbFromBootSector reads the checksum selector at +0x2A only under 0x40 and copies 0x20 into
+# the value RefsHardlinksSupported tests (VCB+0x2ACC = 0x38 | bit; 26100.8115 and .9444, review E1, RE1-11),
+# RefsMarkVolumeForUpgrade sets 0x80 and RefsUpgradeVersionInBootSector clears it); 0x04 has no reading. One table for
+# `boot` and `bootedit read`: the two commands named the bits with two sets of words of their own ("mounted",
+# "valid-ReFS", "recovery/dirty", "Win11-boot-behavior" / "base", "format-time", "Win11-cap1", "Win11-cap2").
+_st_VOLUME_FLAG_BITS = {
+    0x01: "set / cleared by RefsSetBreakOnCorrupt",
+    # 1.14.2 (items 2.9 / 2.2): the text is printed only when the bit is set, so 2.2's clause for both bits clear (the
+    # driver keeps its own setting) is not part of it
+    0x02: "set by a writable mount; with bit 0 clear it turns break-on-corruption off at mount",
+    0x04: "schema set: 17134 mounts the volume with the schema set 0x180 / 0x1A0 / 0x190, and 26100 refuses a volume below 3.6 without it",
+    0x10: "set by MsKmeUpdateBootSector (salvage)",
+    0x20: "hard links supported (refs.sys 26100 reads it at mount: RefsHardlinksSupported)",
+    0x40: "refs.sys reads the checksum selector, the byte at +0x2a",
+    0x80: "upgrade requested (RefsMarkVolumeForUpgrade; cleared when the version is upgraded)",
+}
+
+
+# N493 / review RE1-20: a zero container size (+0x40), one text for `boot` and `bootedit read` (N365's reading)
+_st_CONTAINER_ZERO_TEXT = "0x0 (refs.sys uses 64 MiB, and a writable mount writes it here)"
+
+
+def _st_checksum_selector_text(algo, flags):
+    """N493 / N154 (b): +0x2a as refs.sys reads it -- only when the flags carry 0x40 (InitializeVcbFromBootSector,
+    26100.8115 / .9444, Insider 29574; 17134 does not read +0x2a; no 3.7-3.10 driver was read); otherwise those drivers'
+    selector is 2 (CRC64) whatever the field holds."""
+    name = _st_CHECKSUM_ALGO_MAP.get(algo, "unknown")
+    if flags & 0x40:
+        return "0x%x (%s)" % (algo, name)
+    return ("0x%x (not read: flags bit 0x40 is clear, so refs.sys 26100 and Insider 29574 use selector 2, CRC64; "
+            "17134 does not read +0x2a)" % algo)
+
+
+def _st_extended_guid_text(guid_raw):
+    """N493: +0x48. Zero: none recorded -- a volume formatted before 3.10 carries none (and keeps none when upgraded).
+    refsutil fixboot zeroes it too, which `bootedit repair` diagnoses: a display of a healthy volume does not name it."""
+    if guid_raw != b"\x00" * 16:
+        return _st_guid_to_text(guid_raw)
+    return _st_guid_to_text(guid_raw) + " (none recorded: a volume formatted before ReFS 3.10 carries none)"     # K4
+
+
+# N543 (c) (1.14.0): the bits' names for the flag-word form (K14: `0x66 (WritableMount|0x4|...)`), from what refs.sys
+# does with each (`_VOLUME_FLAG_BITS`, which `boot -v`'s meaning line keeps); 0x04 has no reading, so no name
+_st_VOLUME_FLAG_NAMES = {0x01: "BreakOnCorrupt", 0x02: "WritableMount", 0x10: "SalvageEvent", 0x20: "HardLinksSupported",
+                      0x40: "ChecksumSelectorRead", 0x80: "UpgradeRequested"}
+
+
+def _st_volume_flags_text(value):
+    """N543 (c): the volume flags in the flag-word form."""
+    return flag_text(value, _st_VOLUME_FLAG_NAMES)
+
+
+def _st_volume_flags_description(value):
+    """N493: each bit set, with what refs.sys does with it (`_VOLUME_FLAG_BITS`); a bit outside the table is said."""
+    parts = [f"0x{1 << i:x} {_st_VOLUME_FLAG_BITS.get(1 << i, 'not catalogued')}" for i in range(32) if value & (1 << i)]
+    return "; ".join(parts) if parts else "none"
+
+
+def _st_bit_list(value):
+    bits = [f"0x{(1 << i):x}" for i in range(32) if value & (1 << i)]
+    return ", ".join(bits) if bits else "none"
+
+
+# CB-4 (1.14.0, the conformance batch): the policy's format number names a codec by the numbering of the driver that
+# writes the volume's format, and the two drivers read number them differently (read twice, KNOWLEDGE_INTAKE A66):
+# 17134 (ReFS 3.4) 2 LZNT1, 3 XPRESS, 4 XPRESS_HUFF, 5 LZX; 26100.x and Insider 29574 (ReFS 3.14) 1 LZ4, 2 ZSTD,
+# 3 LZ4QAT. 1.13.1 named 2 "Zstd" on every volume. No driver of ReFS 3.5-3.10 was read, so there the number is given
+# as it is. Measured 2026-11-05: on the corpus only v3.14 volumes carry a format other than 0 (1 on 7, 2 on 3).
+_st_COMP_FMT_BY_DRIVER = {(3, 4): {0: "none", 2: "LZNT1", 3: "XPRESS", 4: "XPRESS_HUFF", 5: "LZX"},
+                       (3, 14): {0: "none", 1: "LZ4", 2: "ZSTD", 3: "LZ4QAT"}}
+
+
+def _st_comp_fmt_name(fmt, vmaj, vmin):
+    """CB-4: the codec a compression policy's format number names on a ReFS `vmaj`.`vmin` volume (`_COMP_FMT_BY_DRIVER`)."""
+    if fmt == 0:
+        return "none"
+    table = _st_COMP_FMT_BY_DRIVER.get((3, 14) if (vmaj, vmin) >= (3, 14) else (vmaj, vmin))
+    if table is None:
+        return "format %d (no ReFS %d.%d driver was read: the codec it numbers %d is not known)" % (fmt, vmaj, vmin, fmt)
+    return table.get(fmt, "unknown (0x%x)" % fmt)
+
+
+def _st_ct_policy(page, root=None, lcn=None, digest_ok=None):
+    """N215: the compression policy record of a Container-Table root page -> (policy dict, None) or (None, why).
+
+    The record (format u16 +0xa4, level i16 +0xa6, chunk size u32 +0xa8, then +0xd4..+0xe0) is read whatever the
+    word at +0xa0 holds: that word is a FLAGS word (E90: 0x07 on v3.4, 0x0f on v3.7+; the driver sets bit 3 above
+    volume version 0x306), not a marker that a policy exists. `summary` and `containers` read the policy only when
+    it was 0x0f, so a v3.4 volume -- and any volume whose flags word differs -- printed "Compression: Not configured"
+    without reading the policy at all.
+    The record lies in the root page's descriptor (page+0x50 up to the index header at 0x50 + le32(page, 0x50)). Where
+    the descriptor ends before +0xe4 the record is not there, and nothing is read. N352: the reason then says what was
+    read -- the root the page was read for, its LCN and table id (page+0x48), and (`digest_ok`, from the caller)
+    whether the page matches the digest the checkpoint copy in use records for that root -- and states no cause. On the
+    four 2 TiB volumes of the corpus both root pages fail the copy in use's digest (CB-11: the page read is root 7's,
+    table id 0xc; 1.13.1 read root 8's, 0xb, whose descriptor ends at +0x58); why is not established (the root page of
+    their sibling volume v2 is an inner node too, and its policy reads), so no cause is given."""
+    if len(page) >= 0xE4 and 0x50 + le32(page, 0x50) >= 0xE4:
+        return {"format": le16(page, 0xA4), "level": struct.unpack_from("<h", page, 0xA6)[0],
+                "chunk": le32(page, 0xA8)}, None
+    what = "the Container-Table root page"
+    if root is not None and lcn is not None and len(page) >= 0x50:
+        what += " read for root %d (LCN 0x%x, table id 0x%x)" % (root, lcn, le64(page, 0x48))
+    why = (what + " is shorter than the policy record" if len(page) < 0xE4 else
+           what + " holds no policy record where this tool reads it (its descriptor ends at +0x%x)"
+           % (0x50 + le32(page, 0x50)))
+    if digest_ok is False:
+        why += "; the page does not match the digest the checkpoint copy in use records for root %d" % root
+    return None, why
+
+
+def _st_ct_root_read(roots, ct_vlcns, copy):
+    """N352: (root, lcn, digest_ok) for `_ct_policy` -- which root (7 or 8) the Container-Table root page was read for
+    (`_select_ct_root`: the copy refs.sys reads, CB-11), its first LCN, and whether it matches the digest `copy` (the checkpoint
+    copy in use, from checkpoint_select) records for that root: False when listed in its `root_fail`, None when the
+    root could not be checked or is not known."""
+    lcn = ct_vlcns[0] if ct_vlcns else None
+    ri = next((i for i in (7, 8) if i < len(roots) and roots[i] and list(roots[i]) == list(ct_vlcns)), None)
+    if ri is None or copy is None:
+        return ri, lcn, None
+    if ri in {i for i, _w in copy["root_fail"]}:
+        return ri, lcn, False
+    return ri, lcn, (None if ri in copy["root_unchecked"] else True)
+
+
+def _st_cmd_boot(image, remaining, partition_start):
+    args = _st_parse_args(remaining, flags=["-v", "-vv", "--verify", "--raw", "-H"])
+    verbose = 2 if args["vv"] else (1 if args["v"] else 0)
+    verify = args["verify"]
+    show_header = args["H"] or verbose >= 1
+
+    bo = _st_find_boot_offset(image, partition_start)
+    with open(image, "rb") as f:
+        # N344: forefst's boot_sector_copy decides which copy the volume is read from (the primary, or the backup the
+        # search finds when the primary fails a boot-sector test: said, exit 2). `boot` decodes sector 0 when it carries
+        # the ReFS signature -- the table and `--verify` show what fails in it -- and otherwise the backup read.
+        try:
+            _bsc = boot_sector_copy(f, bo, fresh=True)
+        except OSError as _e:
+            _st_die(f"cannot read 512 bytes at 0x{bo:x}: {_e}")
+        _prim = _bsc["primary"][:512]
+        if _bsc["bytes"] is None and _bsc["error"] and not _bsc["foreign"]:
+            _st_die(_bsc["error"])                                  # Q20: no copy found, the range searched named
+        _say_boot_sector_copy(_bsc)
+        _from_backup = _bsc["source"] == "backup" and _prim[0x03:0x07] != b"ReFS"
+        sector, vo = (_bsc["bytes"], _bsc["offset"]) if _from_backup else (_prim, bo)
+        # C2-6 (1.14.0): the decoded copy as read for its checksum -- +0x14 bytes when above 512 (`bytes` holds 512)
+        _ck_copy = _boot_copy_read(f, vo) if _from_backup else _bsc["primary"]
+        # A4 (decision 20.7): the other copy is examined too, each copy with its own row -- the backup boot sector (the
+        # copy read when it is a backup, else sector 0's own last sector: the place forefst's redundancy scan reads
+        # it), or, when the backup is the copy decoded, sector 0
+        _bk_off = bo if _from_backup else _bsc["backup_offset"]
+        _bk_lba = 0 if _from_backup else (
+            (_bk_off - bo) // _vbr_bytes_per_sector(_bsc["bytes"] if _bsc["bytes"] is not None else sector)
+            if _bk_off is not None else None)
+        backup = b""
+        if _bk_off is not None:
+            try:
+                backup = _boot_copy_read(f, _bk_off)   # N371; C2-6: +0x14 bytes when above 512
+            except (OSError, OverflowError) as _e:
+                _skip_note("boot", "the backup boot sector", _e)
+        _gv = _bsc["bytes"] if _bsc["bytes"] is not None else sector
+        if _gv[0x03:0x07] == b"ReFS" and len(_gv) >= 0x28:
+            _say_volume_truncation(f, bo, le32(_gv, 0x20) * le32(_gv, 0x24))    # B3 (Q18)
+
+    if sector[0x03:0x07] != b"ReFS" or sector[0x10:0x14] != b"FSRS":
+        if b"-FVE-FS-" in sector[:0x40]:
+            _st_die(f"partition at 0x{bo:x} is BitLocker-encrypted")
+        _st_die(f"no ReFS boot sector at offset 0x{bo:x}")
+
+    sha = hashlib.sha256(sector).hexdigest()
+    vbr_size = struct.unpack("<H", sector[0x14:0x16])[0]
+    # C2-6 (1.14.0): forefst's one checksum of a copy, over its own +0x14 bytes (the copy as read: +0x14 bytes when
+    # above 512); 1.13.1 summed the 512 bytes of `sector` (IndexError when +0x14 is above 512)
+    stored_chk, computed_chk = boot_sector_checksum(_ck_copy)
+    chk_ok = computed_chk is not None and stored_chk == computed_chk
+    total_sectors = le64(sector, 0x18)
+    bps = le32(sector, 0x20); spc = le32(sector, 0x24)
+    cluster_size = bps * spc; volume_size = total_sectors * bps
+    major = sector[0x28]; minor = sector[0x29]
+    chk_algo = sector[0x2A]                                                       # 1.14.2 (2.8, E184): one byte
+    flags = le32(sector, 0x2C)
+    serial = le64(sector, 0x38)
+    bpc = le64(sector, 0x40)
+    guid_raw = sector[0x48:0x58]
+    algo_text = _st_checksum_selector_text(chk_algo, flags)                       # N493
+    guid_text = _st_extended_guid_text(guid_raw)                                  # N493
+    # 1.14.2 (item 2.8, the maintainer's note on 2.1): +0x2B is not decoded -- no refs.sys build read reads or writes
+    # it -- so its value is shown as it is, and said when it is not 0
+    b2b_text = "" if sector[0x2B] == 0 else "not 0: no refs.sys build read reads or writes this byte"
+    cpc = bpc // cluster_size if bpc and cluster_size else None
+    container_count = volume_size // bpc if bpc else None
+
+    def _backup_row():
+        # A4 (decision 20.7): the backup boot sector's own checksum row -- a copy that fails its checksum is named.
+        # N344: when the backup is the copy decoded above, this is sector 0's row.
+        _name, _role = ("checksum_primary", "primary") if _from_backup else ("checksum_backup", "backup")
+        if _bk_off is None:
+            return [_name, "FAIL", "backup not located: the primary declares no volume size"]
+        if len(backup) < 512:
+            # N377: the image ends before it -- not read, rather than "no ReFS boot sector"
+            return [_name, "FAIL", f"{_role} (LBA {_bk_lba}, offset 0x{_bk_off:x}): not read (the image ends before "
+                                   f"it)"]
+        if backup[0x03:0x07] != b"ReFS":
+            return [_name, "FAIL", f"{_role} (LBA {_bk_lba}, offset 0x{_bk_off:x}): no ReFS boot sector"]
+        _bs, _bc = boot_sector_checksum(backup)                      # C2-6: over its own +0x14
+        return [_name, _st_ok(_bc is not None and _bs == _bc),
+                f"{_role} (LBA {_bk_lba}, offset 0x{_bk_off:x}): stored=0x{_bs:04x}, computed={_st_cksum_text(_bc)}"]
+
+    _failed = []                        # decision 25.2 / N354: any row that does not pass (FAIL or WARN) exits 2
+
+    def _version_check():
+        # N265 (decision 29's command set): the boot sector's version as forefst `summary` tests it (`version_findings`,
+        # one definition): plausibility from this boot sector, corroboration against $VOLUME_INFORMATION and the
+        # checkpoint copy in use's native-format bit, read through forefst's bootstrap -- so a condition of the volume
+        # view is said (stderr) and exits 2 here as in every command that reads it. When the volume cannot be read
+        # (a boot sector alone, a damaged superblock chain), the corroboration is not made, and the output says so.
+        why, vi, flags = None, {}, 0
+        try:
+            _bf, _bps, _bcs, _btr, _broots, _bom, _bvmaj, _bvmin, _bcl = bootstrap(image, bo)
+        except (ValueError, OSError) as _e:
+            why = str(_e)
+        else:
+            try:
+                _bsel = checkpoint_select(_bf, _bps, _bcs, _bcl, require_roots=True)
+                flags = _bsel["in_use"]["flags"] if _bsel["in_use"] is not None else 0
+                vi = read_volume_information(_bf, _bps, _bcs, _btr, _bom, "boot --verify")
+                if not vi and 0x500 not in _bom and object_table_read_state(_bom):
+                    # N358 (Q11): OID 0x500 not among the rows of an Object Table read in part -- not determined, not
+                    # "the volume holds no ... row"
+                    why = object_absent_text(_bom, 0x500, "the $VOLUME_INFORMATION row's table")[1]
+                elif not vi:
+                    why = "the volume holds no readable $VOLUME_INFORMATION row (OID 0x500, key 0x0520)"
+            finally:
+                _bf.close()
+        return version_findings(major, minor, flags, vi), why
+
+    def _emit_verify():
+        # --verify consistency table. Factored out so it runs on EVERY render path (it used to be
+        # unreachable without -v, because the verbose==0 paths return before it — contract bug fix 2026-06-20).
+        checks = [
+            # 1.14.2 (item 2.10): jump_is_zero, reserved_0x0B_zero and fsrs_is_FSRS test bytes RefsIsBootSectorOurs and the
+            # mount do not test: the rows say so
+            ["jump_is_zero", _st_ok(sector[0:3] == b"\x00\x00\x00"), f"stored={_st_hexbytes(sector[0:3])} (not a refs.sys test)"],
+            ["fs_name_is_ReFS", _st_ok(sector[3:7] == b"ReFS"), f"stored={_st_ascii_clean(sector[3:0xB])}"],
+            ["reserved_0x0B_zero", _st_ok(sector[0xB:0x10] == b"\x00" * 5), f"stored={_st_hexbytes(sector[0xB:0x10])} (not a refs.sys test)"],
+            ["fsrs_is_FSRS", _st_ok(sector[0x10:0x14] == b"FSRS"), f"stored={_st_ascii_clean(sector[0x10:0x14])} (not a refs.sys test)"],
+            ["vbr_size_is_512", _st_ok(vbr_size == 512), f"stored={vbr_size}"],
+            # N151: the driver's own boot-sector test accepts 512..4096-byte sectors (RefsIsBootSectorOurs:
+            # bps - 0x200 < 0xe01, in every decompiled build from 17134 to 29574). `bps_is_512` failed every
+            # healthy 4Kn volume, which with an exit code on FAIL would be a false finding on each of them.
+            ["bps_in_driver_range", _st_ok(512 <= bps <= 4096), f"stored={bps} (the driver accepts 512..4096)"],
+            ["checksum_match", _st_ok(chk_ok),
+             (f"backup (LBA {(vo - bo) // _vbr_bytes_per_sector(sector)}, offset 0x{vo:x})" if _from_backup else
+              f"primary (LBA 0, offset 0x{bo:x})") + f": stored=0x{stored_chk:04x}, computed={_st_cksum_text(computed_chk)}"],
+            _backup_row(),
+        ] + ([
+            # N354 (decision 29): VBR+0x40 = 0 is ONE finding, worded neutrally with forefst's shared text (a WARN row:
+            # exit 2), not two FAIL rows -- whether a zero is aligned is no second condition. N364 (T4): the text is
+            # printed below the table, so the table is not padded to its width.
+            ["container_nonzero", "WARN", "stored=0x0 (the finding is printed below the table)"],
+        ] if bpc == 0 else [
+            ["container_nonzero", _st_ok(bpc != 0), f"stored=0x{bpc:x}"],
+            ["container_aligned", _st_ok(bpc != 0 and cluster_size != 0 and bpc % cluster_size == 0),
+             f"container={bpc}, cluster={cluster_size}"],
+        ])
+        # N265: the version rows; a sentence is printed below the table (N364 T4: the table is not padded to it)
+        _vf, _why = _version_check()
+        checks.append(["version_plausible", "WARN" if _vf["implausible"] else "OK",
+                       f"ReFS {major}.{minor}" + (" (the finding is printed below the table)" if _vf["implausible"] else
+                                              " (3.x, minor at most 14)")])
+        if _vf["corroborated_by"] is not None:
+            checks.append(["version_corroborated", "WARN" if _vf["uncorroborated"] else "OK",
+                           f"$VOLUME_INFORMATION ReFS {_vf['corroborated_by']}"
+                           + (" (the finding is printed below the table)" if _vf["uncorroborated"] else
+                              "" if _vf["corroborated_by"] == f"{major}.{minor}" else
+                              " (the difference is explained by upgrade evidence)")])
+        _failed.extend(c[0] for c in checks if c[1] != "OK")
+        print("Verification")
+        print("-" * 78)
+        _st_print_table(["Check", "Result", "Details"], checks)
+        if bpc == 0:
+            print(f"container_nonzero: {container_size_zero_text(vo)}.")
+            print()
+        _below = [("version_plausible", _vf["implausible"]), ("version_corroborated", _vf["uncorroborated"])]
+        for _name, _t in _below:
+            if _t:
+                print(f"{_name}: {_t}.")
+        if _vf["corroborated_by"] is None:
+            print(f"version_corroborated: not checked -- the boot sector's version could not be compared with "
+                  f"$VOLUME_INFORMATION: {_why}.")
+        if any(_t for _n, _t in _below) or _vf["corroborated_by"] is None:
+            print()
+        for _t in _vf["contradiction"]:
+            if _t not in _VERSION_CONTRADICTED:
+                _VERSION_CONTRADICTED.append(_t)
+
+    def _rc():
+        # decision 25.2: `--verify` exits 2 on any row that does not pass (N354: the WARN row of a zero container
+        # size too); bare `boot` exits 2 when it prints a checksum FAIL
+        return 2 if (_failed or not chk_ok) else 0
+
+    if args["raw"]:
+        print(f"\nReFS Boot Sector at offset 0x{vo:x}" + (" (the backup boot sector the volume is read from)"
+                                                       if _from_backup else ""))
+        print(f"SHA-256: {sha}\n")
+        for row_off in range(0, len(sector), 16):
+            chunk = sector[row_off:row_off + 16]
+            h = " ".join(f"{b:02x}" for b in chunk)
+            a = _st_ascii_clean(chunk)
+            print(f"  {row_off:04x}  {h:<48s}  |{a}|")
+        print(); return 0
+
+    if verbose == 0 and not show_header:
+        print(f"\nReFS Boot Sector at offset 0x{vo:x}" + (" (the backup boot sector the volume is read from)"
+                                                       if _from_backup else ""))
+        print(f"SHA-256: {sha}\n")
+        rows = [
+            ["Jump instruction",    "0x0", _st_hexbytes(sector[0:3]), ""],
+            ["FS name (ReFS)",      "0x3", _st_hexbytes(sector[3:0xB]), _st_ascii_clean(sector[3:0xB])],
+            ["Reserved",            "0xb", _st_hexbytes(sector[0xB:0x10]), ""],
+            ["FSRS identifier",     "0x10", _st_hexbytes(sector[0x10:0x14]), _st_ascii_clean(sector[0x10:0x14])],
+            ["VBR size",            "0x14", _st_hexbytes(sector[0x14:0x16]), f"{vbr_size}"],
+            ["Checksum",            "0x16", _st_hexbytes(sector[0x16:0x18]), f"0x{stored_chk:04x} [{_st_ok(chk_ok)}]"],
+            ["Total sector count",  "0x18", _st_hexbytes(sector[0x18:0x20]), f"{total_sectors} ({_st_human_size(volume_size)})"],
+            ["Bytes per sector",    "0x20", _st_hexbytes(sector[0x20:0x24]), f"{bps}"],
+            ["Sectors per cluster", "0x24", _st_hexbytes(sector[0x24:0x28]), f"{spc} (cluster = {_st_human_size(cluster_size)})"],
+            ["Version",             "0x28", _st_hexbytes(sector[0x28:0x2A]), f"{major}.{minor}"],
+            ["Checksum algorithm",  "0x2a", _st_hexbytes(sector[0x2A:0x2B]), algo_text],
+            ["Not decoded",         "0x2b", _st_hexbytes(sector[0x2B:0x2C]), b2b_text],
+            ["Volume flags",        "0x2c", _st_hexbytes(sector[0x2C:0x30]), _st_volume_flags_text(flags)],
+            ["Reserved",            "0x30", _st_hexbytes(sector[0x30:0x38]), ""],
+            ["Volume serial",       "0x38", _st_hexbytes(sector[0x38:0x40]), f"0x{serial:016x}"],
+            ["Bytes per container", "0x40", _st_hexbytes(sector[0x40:0x48]), f"{_st_human_size(bpc)}" if bpc else
+             _st_CONTAINER_ZERO_TEXT],
+            ["Extended GUID",       "0x48", _st_hexbytes(guid_raw), guid_text],
+            ["Reserved (trailing)", "0x58", "424 bytes", "NON-ZERO" if any(b != 0 for b in sector[0x58:]) else "all zero"],
+        ]
+        _st_print_table(["Field", "Offset", "Raw bytes", "Interpreted"], rows)
+        if verify: _emit_verify()
+        return _rc()
+
+    if show_header:
+        print("\nReFS Boot Sector / FSRS")
+        print("=" * 78)
+        print(f"Image:        {_display_image(image)}")
+        print(f"Image size:   {bytes_text(os.path.getsize(image))}")             # R2
+        print(f"VBR SHA-256:  {sha}")
+        print(f"VBR offset:   0x{vo:x}")
+        print()
+
+    if verbose == 0:
+        rows = [
+            ["Jump instruction",    "0x0", _st_hexbytes(sector[0:3]), ""],
+            ["FS name (ReFS)",      "0x3", _st_hexbytes(sector[3:0xB]), _st_ascii_clean(sector[3:0xB])],
+            ["Reserved",            "0xb", _st_hexbytes(sector[0xB:0x10]), ""],
+            ["FSRS identifier",     "0x10", _st_hexbytes(sector[0x10:0x14]), _st_ascii_clean(sector[0x10:0x14])],
+            ["VBR size",            "0x14", _st_hexbytes(sector[0x14:0x16]), f"{vbr_size}"],
+            ["Checksum",            "0x16", _st_hexbytes(sector[0x16:0x18]), f"0x{stored_chk:04x} [{_st_ok(chk_ok)}]"],
+            ["Total sector count",  "0x18", _st_hexbytes(sector[0x18:0x20]), f"{total_sectors} ({_st_human_size(volume_size)})"],
+            ["Bytes per sector",    "0x20", _st_hexbytes(sector[0x20:0x24]), f"{bps}"],
+            ["Sectors per cluster", "0x24", _st_hexbytes(sector[0x24:0x28]), f"{spc} (cluster = {_st_human_size(cluster_size)})"],
+            ["Version",             "0x28", _st_hexbytes(sector[0x28:0x2A]), f"{major}.{minor}"],
+            ["Checksum algorithm",  "0x2a", _st_hexbytes(sector[0x2A:0x2B]), algo_text],
+            ["Not decoded",         "0x2b", _st_hexbytes(sector[0x2B:0x2C]), b2b_text],
+            ["Volume flags",        "0x2c", _st_hexbytes(sector[0x2C:0x30]), _st_volume_flags_text(flags)],
+            ["Reserved",            "0x30", _st_hexbytes(sector[0x30:0x38]), ""],
+            ["Volume serial",       "0x38", _st_hexbytes(sector[0x38:0x40]), f"0x{serial:016x}"],
+            ["Bytes per container", "0x40", _st_hexbytes(sector[0x40:0x48]), f"{_st_human_size(bpc)}" if bpc else
+             _st_CONTAINER_ZERO_TEXT],
+            ["Extended GUID",       "0x48", _st_hexbytes(guid_raw), guid_text],
+        ]
+        _st_print_table(["Field", "Offset", "Raw bytes", "Interpreted"], rows)
+        if verify: _emit_verify()
+        return _rc()
+
+    if verbose >= 1:
+        interpreted = [
+            ["fs_name", _st_ascii_clean(sector[3:0xB])],
+            ["fsrs_identifier", _st_ascii_clean(sector[0x10:0x14])],
+            ["vbr_size", f"{vbr_size}"],
+            ["format_version", f"{major}.{minor}"],
+            ["checksum_algorithm", algo_text],
+            ["extended_guid", guid_text],
+            ["cluster_size", f"{bps} * {spc} = {cluster_size} ({_st_human_size(cluster_size)})"],
+            ["volume_size", f"{total_sectors} * {bps} = {volume_size} ({_st_human_size(volume_size)})"],
+            ["container_size", f"{_st_human_size(bpc)} ({count_noun(cpc, 'cluster')})" if bpc and cpc else _st_CONTAINER_ZERO_TEXT],
+            ["container_count", f"{container_count}" if container_count else "n/a"],
+            ["volume_flags", _st_volume_flags_text(flags)],                                   # N543 (c)
+            ["volume_flags_meaning", _st_volume_flags_description(flags)],         # what refs.sys does with each bit
+            ["volume_serial", f"0x{serial:016x}"],
+            ["checksum_stored", f"0x{stored_chk:04x}"],
+            ["checksum_computed", f"{_st_cksum_text(computed_chk)} [{_st_ok(chk_ok)}]"],
+        ]
+        print("Interpreted values")
+        print("-" * 78)
+        _st_print_table(["Field", "Value"], interpreted)
+
+        structure_rows = []
+        for name, offset, size, desc in _st_VBR_FIELDS:
+            end = offset + size - 1
+            structure_rows.append([f"0x{offset:x}-0x{end:x}", desc, _st_hexbytes(sector[offset:offset+size])])
+        print("Boot sector structure")
+        print("-" * 78)
+        _st_print_table(["Byte range", "Description", "Raw value"], structure_rows)
+
+    if verify:
+        _emit_verify()
+
+    if verbose >= 2:
+        print("Verbose calculations")
+        print("-" * 78)
+        print(f"  VBR offset     = 0x{vo:x}")
+        print(f"  VBR SHA-256    = {sha}")
+        print(f"\n  cluster_size   = {bps} * {spc} = {cluster_size} ({_st_human_size(cluster_size)})")
+        print(f"  volume_size    = {total_sectors} * {bps} = {volume_size} ({_st_human_size(volume_size)})")
+        if bpc:
+            print(f"\n  container_size = {size_text(bpc)}")            # R3
+            print(f"  clusters/cont  = {cpc}")
+            print(f"  container_cnt  = {container_count}")
+        print(f"\n  volume_flags   = {_st_volume_flags_text(flags)}")
+        print(f"  bits set       = {_st_bit_list(flags)}")
+        print(f"  meaning        = {_st_volume_flags_description(flags)}")
+        print(f"\n  checksum algo  = ROR1+ADD over 0x3..{vbr_size}, skip 0x16-0x17")   # R4 (review S4)
+        print(f"  stored         = 0x{stored_chk:04x}")
+        print(f"  computed       = {_st_cksum_text(computed_chk)}")
+        print(f"\n  format GUID    = {guid_text}")
+        _gp = gpt_partition_detail(image)
+        if _gp:
+            print(f"\n  GPT partition  = #{_gp['index']} '{_gp['name']}'")
+            print(f"  partition LBA  = {_gp['first_lba']}-{_gp['last_lba']}")
+            print(f"  partition size = {bytes_text(_gp['size_bytes'])}")           # R2
+        print()
+
+    return _rc()
+
+
+def _st_cmd_supb(image, remaining, partition_start):
+    args = _st_parse_args(remaining, flags=["-v", "-vv", "--verify", "--raw", "-H"])
+    verbose = 2 if args["vv"] else (1 if args["v"] else 0)
+    verify = args["verify"]
+    show_header = args["H"] or verbose >= 1
+
+    bo = _st_find_boot_offset(image, partition_start)
+    img_size = os.path.getsize(image)
+
+    with open(image, "rb") as f:
+        # N344: the boot sector the volume is read from (forefst's boot_sector_copy: the primary, or the backup the
+        # search finds when the primary fails a boot-sector test -- said, exit 2); none: exit 1 naming the range searched
+        try:
+            _bsc = boot_sector_copy(f, bo, fresh=True)
+        except OSError as _e:
+            _st_die(str(_e))
+        if _bsc["bytes"] is None:
+            _st_die(_bsc["error"] if _bsc["error"] else str(_bsc.get("primary_exc") or "not ReFS"))
+        _say_boot_sector_copy(_bsc)
+        sector = _bsc["bytes"]
+        try:
+            cs = vbr_cluster_size(sector, _bsc["offset"])   # N383: parse_vbr's bound, a clean exit 1
+        except ValueError as _e:
+            _st_die(str(_e))
+        _say_volume_truncation(f, bo, cs)                     # B3 (Q18): stderr, once per run
+
+        # C25 / A1: the superblock copy shown is the one the volume is read from -- forefst's parse_supb, which
+        # falls back to refs.sys's choice of backup when the primary fails supb_validate (B15: ValidateSuperBlock's
+        # tests) and registers it (exit 2). This stopped with "SUPB signature mismatch" (exit 1) on a zeroed
+        # primary although both backups were intact. N346: `say=False` -- the condition is said once, by this
+        # command's own NOTE below; parse_supb said it on stderr as well.
+        try:
+            _chkp_list = parse_supb(f, bo, cs, say=False)
+        except ValueError as _e:
+            _st_die(str(_e))
+        _supb_lcn = _SUPB_FELL_BACK.get("used_lcn", SUPB_LCN)
+        supb_abs = bo + _supb_lcn * cs
+        supb_page = _st_read_at(f, supb_abs, cs)
+        supb_sha = hashlib.sha256(supb_page).hexdigest()
+        _fell_back = None
+        # N426: this view's findings -- parse_supb above started the view; the run's list also holds the findings of
+        # every volume read earlier in the process, which are not this volume's NOTE
+        _none_verifies = _view_findings(_SUPB_NONE_VERIFIES)
+        _unverified = _view_findings(_SUPB_UNVERIFIED)
+        if _none_verifies:
+            # Decisions 26 and 27.1: no copy is valid; parse_supb read a copy that is not (the primary, or the first
+            # signed backup) and recorded the finding (exit 2). Checked first: 27.1 is also a fallback.
+            _fell_back = "NOTE: %s. Shown below is that copy." % _none_verifies[-1]
+        elif _SUPB_FELL_BACK:
+            _fb = _SUPB_FELL_BACK
+            _fell_back = (f"NOTE: the primary superblock at LCN 0x{SUPB_LCN:x} (offset 0x{bo + SUPB_LCN * cs:x}) is "
+                          f"not usable ({_fb.get('reason', 'damaged')}); shown below is the "
+                          f"backup copy at LCN 0x{_supb_lcn:x} (offset 0x{supb_abs:x}), the copy the volume is "
+                          f"read from, "
+                          # N364 (B1): what was checked on that copy, as parse_supb said it before N346 moved the
+                          # statement here; decision 27.3: a backup whose checksum cannot be verified is said to be one;
+                          # B15: a backup without the signature (C2 S-F), and the +0x68 clause of two valid backups
+                          + _supb_backup_how(_fb.get("cksum_ok", True), _fb.get("ckname", "-"), _fb.get("sig_ok", True))
+                          + ("; " + _fb["rank"] if _fb.get("rank") else "") + ".")
+        elif _unverified and not verify:
+            # Decision 27.3: the primary is read and its checksum cannot be verified (exit 2 through the finding).
+            _fell_back = "NOTE: %s." % _unverified[-1]
+        # N346 (1.14.0): with --verify the copy's own WARN row says it (below), with what follows from it -- the NOTE said
+        # the same condition a second time
+        _unverified_row = bool(_unverified) and verify and not _fell_back
+        # A4: every superblock and checkpoint copy with its own self-checksum (forefst's inventory, the same one
+        # `summary` and `integrity` read); `--verify` prints one row per copy and exits 2 on any that does not pass.
+        _bk = _scan_backup_copies(f, bo, cs, _chkp_list)
+        # B15 (Q4; C2 S-E: no exit): the primary is read, and a backup that passes its self-checksum carries another
+        # +0x68 -- what refs.sys does with that, as a NOTE (summary, fastsummary and integrity say it in N449's sentence,
+        # which `--verify` prints below its table, so the NOTE is left out there: said once)
+        _g68_notes = []
+        _prim = next((x for x in _bk.get("supb") or [] if x.get("role") == "PRIMARY"), None)
+        if _prim is not None and _prim.get("used") and not _fell_back and not verify \
+                and _prim.get("Generation") is not None:
+            for _x in _bk.get("supb") or []:
+                if _x.get("role") != "PRIMARY" and _x.get("cksum_ok") is True and _x.get("Generation") is not None \
+                        and _x["Generation"] != _prim["Generation"]:
+                    _g68_notes.append("NOTE: +0x68 is %d in the backup superblock (SUPB) at LCN 0x%x (offset 0x%x), "
+                                      "which passes its self-checksum, and %d in the primary: %s."
+                                      % (_x["Generation"], _x["lcn"], _x.get("byte_offset", 0), _prim["Generation"],
+                                         SUPB_CHOICE_RULE_TEXT))
+        # B15 (closure B-4.1; ST-S1 (b)): the primary superblock when the volume is read from a backup because the primary
+        # passes its self-checksum but fails another superblock test -- `--verify` keeps that primary's FAIL row
+        _prim_v = None
+        if _supb_lcn != SUPB_LCN and _prim is not None and _prim.get("sig_ok") and _prim.get("cksum_ok") is not False:
+            _prim_page = _st_read_at(f, bo + SUPB_LCN * cs, cs)
+            _prim_v = {"self_block": le64(_prim_page, 0x20), "count": le32(_prim_page, 0x74),
+                       "where": f"the primary at LCN 0x{SUPB_LCN:x} (offset 0x{bo + SUPB_LCN * cs:x}), not the copy read"}
+
+        raw_guid = supb_page[0x50:0x60]
+        guid_text = _st_guid_to_text(raw_guid) + (" (not set)" if raw_guid == b"\x00" * 16 else "")      # K4
+        # N414 (class): the volume signature is forefst's `volume_signature` (CalculateVolumeSignature: the XOR of the
+        # GUID's four u32, 1 when that is 0) -- this row computed the XOR alone, 0 where the driver holds 1
+        guid_xor = volume_signature(raw_guid)
+
+        sb_version = le64(supb_page, 0x68)
+        chkp_off = le32(supb_page, 0x70)
+        chkp_cnt = le32(supb_page, 0x74)
+        self_off = le32(supb_page, 0x78)
+        self_len = le32(supb_page, 0x7C)
+        self_block = le64(supb_page, 0x20)
+        expected_self = (supb_abs - bo) // cs
+
+        checkpoints = []
+        _cnt = chkp_cnt
+        if _cnt > 8:   # N3, review E9: clamp a fuzzed/corrupt count (doc: 2) — an unbounded loop would hang the tool
+            print(f"[{PROG}] WARNING: SUPB checkpoint-ref count {chkp_cnt} implausible (doc=2); scanning 8", file=sys.stderr)
+            _cnt = 8
+        for i in range(_cnt):
+            block = le64(supb_page, chkp_off + i * 8)
+            resolved = bo + block * cs
+            chkp_hdr = {}
+            if resolved + 0x80 <= img_size:
+                h = _st_read_at(f, resolved, 0x80)
+                chkp_hdr = {
+                    # N287 (1.14.0): `vc` is +0x60, the clock checkpoint_select compares (it showed +0x10 beside a
+                    # marker chosen by +0x60); the page header's +0x10 is its own field
+                    "signature": h[0:4], "virtual_clock": le64(h, 0x60), "page_clock": le64(h, 0x10),
+                    "self_block": le64(h, 0x20), "alloc_clock": le64(h, 0x68),
+                    "major": struct.unpack("<H", h[0x54:0x56])[0],
+                    "minor": struct.unpack("<H", h[0x56:0x58])[0],
+                }
+            checkpoints.append({"index": i+1, "block": block, "resolved": resolved, "chkp": chkp_hdr})
+
+        # A11: the active copy is forefst's checkpoint_select -- the copy the driver uses: superblock slot order,
+        # a later copy only if its +0x60 is strictly greater, and never a copy that fails its self-checksum.
+        # This used max() over the +0x10 clock of copies it never checked, so a newest copy that FAILED its
+        # checksum was marked active while every volume reader used the other one.
+        _sel = checkpoint_select(f, bo, cs, [c["block"] for c in checkpoints], require_roots=True)
+        # N332 / 27.3 / N341: every condition bootstrap says and exits 2 for (a root 0xC/7/8 of the copy in use that
+        # does not verify, a copy in use whose checksum cannot be verified, a +0x10/+0x60 divergence, ...), in
+        # forefst's words, recorded (exit 2). The FAILED copies themselves this command marks on its copy lines (N207)
+        # -- except in the --raw layout, a hex dump with no such line, where forefst's sentence says them.
+        _view = _view_conditions(_sel, cs, said_failed=not args["raw"])
+        for c, _c in zip(checkpoints, _sel["copies"]):
+            # N374 (T1a): a copy that was read but carries no CHKP signature has no field to decode -- not its clocks,
+            # not a version, not a signature rendered as dots: its line says what it is (forefst's shared text)
+            # N394 (Q25): also a copy whose read failed -- its line says so with the cause, no `vc=? ac=?` placeholder
+            c["unreadable"] = _c.get("unreadable")
+            if c["unreadable"]:
+                c["chkp"] = {}
+            c["cksum_failed"] = _c["cksum_ok"] is False
+            # N343 (V-a, as a copy not in use that fails its self-checksum): a copy NOT in use whose root 0xC, 7 or 8
+            # does not verify is marked on its line and exits 2; the copy in use's is a `view` condition, said above.
+            c["roots_failed"] = (_root_fail_text(_c["root_fail"])
+                                 if _c["root_fail"] and _c is not _sel["in_use"] else None)
+            # N373 (V-a, C2 N-1 (b)): a copy not in use that refs.sys rejects (forefst `_chkp_rejected_va`, the
+            # condition's one test) is marked on its line and exits 2; the rejected newest copy of a stale view and no
+            # copy valid are `view` conditions, said above in forefst's words
+            c["rejected"] = chkp_reject_clause(_c["record_tests"]) if _chkp_rejected_va(_sel, _c) else None
+        latest = checkpoints[_sel["in_use"]["slot"]] if _sel["in_use"] is not None else None
+        # N369 (LB19): the newest copy when the volume is not read from it -- a stale view (it FAILED its self-checksum)
+        # or N361's shape (its root list cannot be read) -- named by latest_checkpoint (-v) AND latest_identified
+        # (--verify), as every other site names it; `_chkp_not_used_why` says why, one text with containers and deleted
+        _auth = _sel["authoritative"]
+        _newer = checkpoints[_auth["slot"]] if (_auth is not None and _sel["in_use"] is not None
+                                                 and _auth is not _sel["in_use"]) else None
+        _newer_why = _chkp_not_used_why(_sel, _auth) if _newer is not None else None
+
+        self_desc_raw = _st_read_at(f, supb_abs + self_off, self_len) if self_off + self_len <= cs else b""
+        self_first_qw = le64(self_desc_raw, 0) if len(self_desc_raw) >= 8 else None
+
+    def _ck_row(name, ok, ckname, where):
+        # one self-checksum row per copy: OK, FAIL, or WARN when the checksum cannot be verified (N238)
+        res = "OK" if ok is True else "FAIL" if ok is False else "WARN"
+        what = (ckname or "-") if ok is not None else "cannot be verified (%s)" % (ckname or "-")
+        return [name, res, f"{where}: {what}"]
+
+    def _copy_rows():
+        rows = []
+        for sp in _bk.get("supb") or []:
+            _role = "primary" if sp.get("role") == "PRIMARY" else "backup"
+            _where = f"LCN 0x{sp['lcn']:x} (offset 0x{sp.get('byte_offset', 0):x})"
+            if sp.get("damaged") and sp.get("found_signature") is None:
+                # N377 (1.14.0): nothing was read there (the image ends before it): "not read", not "no signature"
+                rows.append([f"supb_{_role}_checksum", "FAIL", f"{_where}: not read (no bytes at that address in "
+                                                               f"the image)"])
+            elif sp.get("damaged"):
+                rows.append([f"supb_{_role}_checksum", "FAIL", f"{_where}: no SUPB signature"])
+            else:
+                rows.append(_ck_row(f"supb_{_role}_checksum", sp.get("cksum_ok"), sp.get("ckname"), _where))
+                if _unverified_row and sp.get("used") and sp.get("cksum_ok") is None:
+                    rows[-1][2] += ("; the volume is read from this copy, so the volume GUID and the checkpoint list it "
+                                    "supplies are not verified")
+                if sp.get("FailedTests"):
+                    # B15 (Q2): the copy passes its self-checksum but fails another superblock test -- not valid
+                    rows.append([f"supb_{_role}_valid", "FAIL", f"{_where}: " + "; ".join(sp["FailedTests"])])
+        for i, rec in enumerate(_bk.get("checkpoints") or [], 1):
+            _where = f"LCN 0x{rec['lcn']:x} (offset 0x{rec.get('byte_offset', 0):x})"
+            if not rec.get("sig_ok") and rec.get("Unreadable"):
+                # N374: a hole cannot be verified (its bytes are not in the image: C8 = B); zeros or other bytes fail
+                _hole = _chkp_unreadable_hole(rec["Unreadable"]) is not None
+                rows.append([f"chkp_{i}_checksum", "WARN" if _hole else "FAIL",
+                             f"{_where}: unreadable: {rec['Unreadable']}"])
+            elif not rec.get("sig_ok"):
+                rows.append([f"chkp_{i}_checksum", "FAIL", f"{_where}: no CHKP signature"])
+            else:
+                rows.append(_ck_row(f"chkp_{i}_checksum", rec.get("cksum_ok"), rec.get("ckname"), _where))
+        # N343 / N361: roots 0xC, 7 and 8 of EVERY checkpoint copy against that copy's digests, one row each -- a copy
+        # whose root list cannot be read, or that carries no CHKP signature, gets a row that says so (its checksum row
+        # can read OK, so skipping it hid the copy). The result and the words are forefst's `_root_check`, shared with
+        # `chkp --verify` (N364, R6: one wording for one check).
+        for i, _c in enumerate(_sel["copies"], 1):
+            _res, _txt = _root_check(_c)
+            rows.append([f"chkp_{i}_roots", _res, f"LCN 0x{_c['lcn']:x} (offset 0x{bo + _c['lcn'] * cs:x}): {_txt}"])
+        return rows
+
+    _failed = []                                # decision 25.2: any row that does not pass exits 2
+
+    def _sig_row():
+        # the signature of every listed checkpoint copy. G3b (review round 1): a copy that could not be read has no
+        # signature to show -- it is said to be unreadable, never shown as '??' -- and the row takes the verdict of that
+        # copy's own row: WARN for a hole (its bytes are not in the image, so it cannot be verified: C8 = B), FAIL
+        # otherwise (N374: one condition, one verdict)
+        res, toks = "OK", []
+        for c in checkpoints:
+            sig = c["chkp"].get("signature")
+            if sig == b"CHKP":
+                toks.append(f"#{c['index']}=CHKP")
+            elif sig is not None:
+                toks.append(f"#{c['index']}={_st_ascii_clean(sig)}")
+                res = "FAIL"
+            else:
+                toks.append(f"#{c['index']} could not be read")
+                if _chkp_unreadable_hole(c.get("unreadable") or "") is None:
+                    res = "FAIL"
+                elif res == "OK":
+                    res = "WARN"
+        return ["all_checkpoint_signatures", res, ", ".join(toks)]
+
+    _below = []             # N437: sentences printed below the --verify table (`_payload_row`)
+
+    def _payload_row():
+        # N417 / LB50 (A13's comparison, forefst's inventory): every superblock copy that carries a signature against
+        # the copy the volume is read from, each with its own LCN and self-checksum masked. A copy whose payload differs
+        # fails the row (exit 2, decision 25.2), named with forefst's sentence; two copies that VERIFY and disagree are
+        # the redundancy condition LB50 names, and a differing copy that fails its checksum fails its own row as well.
+        _sp = _bk.get("supb") or []
+        _ref = supb_payload_reference(_sp)
+        _diff = [x for x in _sp if x.get("PayloadMatches") is False]
+        _cmp = [x for x in _sp if x.get("PayloadMatches") is not None]
+        if _ref is None or len(_cmp) < 2:
+            return None             # fewer than two signed copies: nothing to compare (the copy rows say why)
+        if _diff:
+            # N437 (U-5; N364 T4's class): the shared sentence is printed below the table, so the table is not padded
+            # to its width (it held the whole sentence: every row of the table 323 columns on the aftercorruption
+            # volumes)
+            _below.extend("supb_payloads_match: %s." % supb_payload_differs_text(
+                x, _ref, verified=supb_pair_verified(x, _ref), extend=bool(_bk.get("SuperblockExtendPattern")))
+                for x in _diff)
+            return ["supb_payloads_match", "FAIL", "%d of %d copies differ from the copy read (the finding is printed "
+                    "below the table)" % (len(_diff), len(_cmp))]
+        return ["supb_payloads_match", "OK", "%d copies, equal payloads (each copy's own LCN and self-checksum left out)"
+                % len(_cmp)]
+
+    def _emit_verify():
+        # --verify consistency table — runs on every render path (used to be unreachable without -v/-H;
+        # contract bug fix 2026-06-20).
+        _sbm = ["self_block_matches", _st_ok(self_block == expected_self),
+                f"stored=0x{self_block:x}, expected=0x{expected_self:x}"]
+        _cc2 = ["checkpoint_count_is_2", _st_ok(chkp_cnt == 2), f"count={chkp_cnt}"]
+        if _prim_v is not None:
+            # B15: the copy shown is a backup; a rejected primary that fails the row's test fails the row, named
+            if _prim_v["self_block"] != SUPB_LCN:
+                _sbm[1] = "FAIL"
+                _sbm[2] += f"; {_prim_v['where']}: stored=0x{_prim_v['self_block']:x}, expected=0x{SUPB_LCN:x}"
+            if _prim_v["count"] != 2:
+                _cc2[1] = "FAIL"
+                _cc2[2] += f"; {_prim_v['where']}: count={_prim_v['count']}"
+        checks = [
+            ["signature_is_SUPB", _st_ok(supb_validate(supb_page, cs)["sig_ok"]), f"stored={supb_page[:4]!r}"],
+            _sbm,
+            _cc2,
+            # signatures only: each copy's self-checksum is its own row below (was "all_checkpoints_valid", which
+            # read OK over a checkpoint that failed its checksum)
+            _sig_row(),
+            ["in_use_identified", _st_ok(latest is not None),                        # N355
+             (f"#{latest['index']} vc={latest['chkp']['virtual_clock']}"
+              + (f" (in use); the newer #{_newer['index']} vc={_newer['chkp'].get('virtual_clock', '?')} "
+                 f"is not used: {_newer_why}" if _newer else "")) if latest else "n/a"],
+            ["self_desc_matches", _st_ok(self_first_qw == self_block),
+             f"desc=0x{self_first_qw:x}, block=0x{self_block:x}" if self_first_qw is not None else "n/a"],
+            # C14: SHA-256 volumes use a 0x48 self-descriptor (0x68 v3.4 / 0x30 v3.14 CRC64 / 0x48 SHA-256,
+            # structure_reference §A + chkp.md). Omitting 0x48 made supb --verify FAIL on clean SHA-256 volumes.
+            ["self_desc_known_size", _st_ok(self_len in (0x30, 0x48, 0x68)), f"0x{self_len:x}"],
+        ] + [r for r in (_payload_row(),) if r] + _copy_rows()
+        _failed.extend(c[0] for c in checks if c[1] != "OK")
+        print("Verification")
+        print("-" * 78)
+        _st_print_table(["Check", "Result", "Details"], checks)
+        for _t in _below:
+            print(_t)
+
+    def _rc():
+        # N207 (decision 21): a copy said to have FAILED exits 2; decision 25.2: so does any --verify row that did
+        # not pass; N332 / 27.3 / N341: so does a `view` condition of the checkpoint pair (`_view`). A superblock
+        # fallback exits 2 through its register, and decisions 26, 27.1 and 27.3 through forefst's `_FINDINGS` (both
+        # in forefst rc_escalate).
+        return 2 if (_failed or _view or any(c.get("cksum_failed") or c.get("roots_failed") or c.get("rejected")
+                                             for c in checkpoints)) else 0
+
+    if _fell_back:
+        print(_fell_back)
+    for _t in _g68_notes:
+        print(_t)
+    for _t in _view:
+        print("WARNING: %s." % _t)
+    if args["raw"]:
+        print(f"\nReFS Superblock (SUPB) at offset 0x{supb_abs:x}")
+        print(f"SHA-256: {supb_sha}\n")
+        for row_off in range(0, min(len(supb_page), 0x200), 16):
+            chunk = supb_page[row_off:row_off + 16]
+            h = " ".join(f"{b:02x}" for b in chunk)
+            a = _st_ascii_clean(chunk)
+            print(f"  {row_off:04x}  {h:<48s}  |{a}|")
+        print(); return 0
+
+    if verbose == 0 and not show_header:
+        print(f"\nReFS Superblock (SUPB) at offset 0x{supb_abs:x}")
+        print(f"SHA-256: {supb_sha}\n")
+
+    if show_header and verbose == 0:
+        print("\nReFS Superblock (SUPB)")
+        print("=" * 78)
+        print(f"Image:            {_display_image(image)}")
+        print(f"SUPB SHA-256:     {supb_sha}")
+        print(f"SUPB offset:      0x{supb_abs:x}")
+        print(f"Cluster size:     {size_text(cs)}")
+        print()
+
+    compact_rows = [
+        ["Signature",             "0x0", _st_hexbytes(supb_page[0:4]),              _st_ascii_clean(supb_page[0:4])],
+        ["Page header",           "0x0", _st_hexbytes(supb_page[0:16]) + " ...",   ""],
+        ["Volume GUID",           "0x50", _st_hexbytes(raw_guid),                   guid_text],
+        ["GUID XOR (vol sig)",    "   -", "",                                    f"0x{guid_xor:08x}"],
+        ["Generation",            "0x68", _st_hexbytes(supb_page[0x68:0x70]),       f"{sb_version}"],
+        ["Checkpoint refs offset","0x70", _st_hexbytes(supb_page[0x70:0x74]),       f"SUPB+0x{chkp_off:x}"],
+        ["Checkpoint refs count", "0x74", _st_hexbytes(supb_page[0x74:0x78]),       f"{chkp_cnt}"],
+        ["Self-desc offset",      "0x78", _st_hexbytes(supb_page[0x78:0x7C]),       f"SUPB+0x{self_off:x}"],
+        ["Self-desc length",      "0x7c", _st_hexbytes(supb_page[0x7C:0x80]),       f"0x{self_len:x} ({self_len})"],
+    ]
+
+    def _failed_note(c):
+        return ("  (self-checksum FAILED)" if c.get("cksum_failed") else "") + \
+            ("  (%s)" % c["roots_failed"] if c.get("roots_failed") else "") + \
+            ("  (%s)" % c["rejected"] if c.get("rejected") else "")                              # N343, N373
+
+    if verbose == 0:
+        _st_print_table(["Field", "Offset", "Raw bytes", "Interpreted"], compact_rows)
+        for c in checkpoints:
+            ch = c["chkp"]
+            marker = " *" if latest and c["index"] == latest["index"] else ""
+            if c.get("unreadable"):
+                print(f"  CHKP #{c['index']}: cluster 0x{c['block']:x} -> 0x{c['resolved']:x}  unreadable: "
+                      f"{c['unreadable']}")
+                continue
+            vc = ch.get("virtual_clock", "?"); ac = ch.get("alloc_clock", "?")
+            print(f"  CHKP #{c['index']}: cluster 0x{c['block']:x} -> 0x{c['resolved']:x}  vc={vc} ac={ac}{marker}"
+                  f"{_failed_note(c)}")
+        if latest: print("  (* = the checkpoint copy in use)")                  # N355
+        if verify: _emit_verify()
+        print(); return _rc()
+
+    if show_header:
+        print("\nReFS Superblock (SUPB)")
+        print("=" * 78)
+        print(f"Image:            {_display_image(image)}")
+        print(f"SUPB SHA-256:     {supb_sha}")
+        print(f"SUPB offset:      0x{supb_abs:x}")
+        print(f"Cluster size:     {size_text(cs)}")
+        print()
+
+    if verbose >= 1:
+        latest_val = "n/a"
+        if latest:
+            ch = latest["chkp"]
+            latest_val = f"checkpoint #{latest['index']} @ 0x{latest['resolved']:x} (vc={ch['virtual_clock']}, ac={ch['alloc_clock']})"
+            if _newer:
+                latest_val += (f"; the newer checkpoint #{_newer['index']} @ 0x{_newer['resolved']:x} "
+                               + (_newer_why if _newer_why.startswith("FAILED") else
+                                  f"(vc={_newer['chkp'].get('virtual_clock', '?')}) is not used: {_newer_why}"))
+        interp = [
+            ["signature", _st_ascii_clean(supb_page[0:4])],
+            ["self_block", f"0x{self_block:x}"],
+            ["expected_self_block", f"0x{expected_self:x}"],
+            ["self_block_matches", "yes" if self_block == expected_self else "no"],      # K19 / R11
+            ["volume_guid", guid_text],
+            ["guid_xor", f"0x{guid_xor:08x}"],
+            ["generation", f"{sb_version}"],
+            ["checkpoint_count", f"{chkp_cnt}"],
+            ["checkpoint_in_use", latest_val],                                    # N355
+            ["self_desc_length_profile",
+             # 1.14.2 (patch D): the length is the volume's page-reference size, kept from its format (the census of
+             # 2026-11-28: 0x68 on the volumes formatted at 3.4 / 3.7 / 3.9, upgraded ones included; master D.1)
+             {0x68: "0x68 (104 bytes: format 3.4/3.7/3.9)", 0x30: "0x30 (48 bytes: CRC64 class)",
+              0x48: "0x48 (72 bytes: SHA-256)"}.get(self_len, f"0x{self_len:x}")],
+        ]
+        print("Interpreted values")
+        print("-" * 78)
+        _st_print_table(["Field", "Value"], interp)
+
+        _st_print_table(["Field", "Offset", "Raw bytes", "Interpreted"], compact_rows)
+
+        print("Checkpoint references")
+        print("-" * 78)
+        for c in checkpoints:
+            ch = c["chkp"]
+            marker = " <- in use" if latest and c["index"] == latest["index"] else ""   # N355
+            print(f"  #{c['index']}: cluster 0x{c['block']:x} -> 0x{c['resolved']:x}")
+            if c.get("unreadable"):
+                print(f"       unreadable: {c['unreadable']}")
+                continue
+            sig = _st_ascii_clean(ch.get("signature", b"????"))
+            vc = ch.get("virtual_clock", "?"); ac = ch.get("alloc_clock", "?")
+            ver = f"{ch.get('major','?')}.{ch.get('minor','?')}"
+            print(f"       sig={sig} vc={vc} ac={ac} ver={ver}{marker}{_failed_note(c)}")
+        print()
+
+    if verify:
+        _emit_verify()
+
+    if verbose >= 2:
+        print("Verbose calculations")
+        print("-" * 78)
+        print(f"  SUPB offset     = 0x{supb_abs:x}")
+        print(f"  partition start = 0x{bo:x}")
+        print(f"  relative offset = 0x{supb_abs - bo:x}")
+        print(f"  expected self   = 0x{expected_self:x}")
+        print(f"  stored self     = 0x{self_block:x}")
+        print(f"\n  GUID raw        = {_st_hexbytes(raw_guid)}")
+        print(f"  GUID text       = {guid_text}")
+        print(f"  GUID XOR        = 0x{guid_xor:08x}")
+        print()
+        for c in checkpoints:
+            ch = c["chkp"]
+            print(f"  Checkpoint #{c['index']}: block=0x{c['block']:x} -> 0x{c['resolved']:x}")
+            if c.get("unreadable"):
+                print(f"    unreadable: {c['unreadable']}")
+            elif ch:
+                print(f"    sig={ch.get('signature',b'?')!r} vc={ch.get('virtual_clock','?')} ac={ch.get('alloc_clock','?')}")
+                print(f"    self_block=0x{ch.get('self_block',0):x} ver={ch.get('major','?')}.{ch.get('minor','?')}")
+            print()
+        print(f"  Self-descriptor: offset=0x{self_off:x} len=0x{self_len:x}")
+        if self_desc_raw:
+            print(f"  Raw: {_st_hexbytes(self_desc_raw)}")
+        print()
+
+    return _rc()
+
+
+def _st_cmd_chkp(image, remaining, partition_start):
+    args = _st_parse_args(remaining, flags=["-v", "-vv", "--verify", "--raw"])
+    # A1/K035: a --verify run that found a corrupt checkpoint must say so in its EXIT CODE too, so a
+    # script branching on the status can see it. Populated by the self-checksum check below.
+    _chkp_failed = []
+    verbose = 2 if args["vv"] else (1 if args["v"] else 0)
+    verify = args["verify"]
+
+    ps = _st_find_boot_offset(image, partition_start)
+    _st_validate_image(image, partition_start)                  # C2-5
+    img_size = os.path.getsize(image)
+
+    with open(image, "rb") as f:
+        try:
+            cs, vmaj, vmin, chk_algo, bpc = parse_vbr(f, ps)
+        except (ValueError, OSError) as _e:      # N378 (4w): e.g. a partition start no file can be read at
+            _st_die(str(_e))
+        _bpc_from_vbr = vbr_container_size(boot_sector_bytes(f, ps))[1]    # N153 (N344: the copy read)
+        cpc_vbr = bpc // cs
+        chkp_lcns = parse_supb(f, ps, cs)
+
+        # A11: the copy is forefst's checkpoint_select (+0x60, superblock slot order on a tie), not a `>` over
+        # the +0x10 clock kept here. It is the NEWEST copy, as before -- `chkp` inspects the newest checkpoint,
+        # and `--verify` must still fail on it when it is damaged -- but a newest copy that fails its
+        # self-checksum is now SAID to have failed, with the copy a volume reader uses instead.
+        # N353 (A11, one selection rule): selected as bootstrap and every other caller select (`require_roots=True`),
+        # so the copy in use and the conditions said below are bootstrap's. A copy whose root list cannot be read is
+        # then no candidate, and `chkp` shows the newest copy a volume reader can use: selected without it, such a
+        # copy was shown as newest AND in use while bootstrap read the other copy, whose conditions (a root 0xC/7/8
+        # that does not verify) went unsaid. The copy itself is listed by the summaries (its root list could not be read).
+        _sel = checkpoint_select(f, ps, cs, chkp_lcns, require_roots=True)
+        # N384 / N394 (Q25): a copy whose read fails is forefst's `unreadable` view condition, named with its cause in
+        # the block of unreadable copies below (exit 2) -- no longer an anonymous skip "cmd_chkp skipped a checkpoint"
+        _cp = _sel["newest"]
+        if _cp is None:
+            _st_die("no valid CHKP found")
+        best_raw = _cp["raw"]; best_vc = _cp["vc_page"]; best_off = ps + _cp["lcn"] * cs
+        _in_use = _sel["in_use"]
+        _failed_note = None
+        # N372 (C1): when a copy whose root list cannot be read is among the copies that cannot be used, forefst's shared
+        # text (said below: `said_failed` does not drop it) names each copy and why; "no checkpoint copy passes its
+        # self-checksum" would be false when that copy passes it. N373: so it would when a copy refs.sys rejects passes
+        # it (`none-valid`, said below in the same way)
+        _none_usable = any(_k in (("chkp", "none-usable"), ("chkp", "none-valid"))
+                           for _k, _l, _t in _checkpoint_conditions(_sel, cs))
+        if _cp["cksum_ok"] is False:
+            _failed_note = (f"NOTE: this checkpoint copy (LCN 0x{_cp['lcn']:x}, offset 0x{best_off:x}) FAILED its "
+                            f"self-checksum ({_cp['ckname']})"
+                            + (f"; a volume reader uses the copy at LCN 0x{_in_use['lcn']:x} "
+                               f"(offset 0x{ps + _in_use['lcn'] * cs:x}, vclock {_in_use['vc']}) instead."
+                               if _in_use is not None and _in_use is not _cp else
+                               "." if _none_usable else "; no checkpoint copy passes its self-checksum."))
+            # N207 (decision 21): a command that says a copy FAILED exits 2, as forefst `summary` does
+            _chkp_failed.append(best_off)
+        # N332 / 27.3 / N341: every condition bootstrap says and exits 2 for (a root 0xC/7/8 of the copy in use that
+        # does not verify, a checksum that cannot be verified, a +0x10/+0x60 divergence, ...) in forefst's words
+        # (`_view_conditions`), said in every layout below and recorded (exit 2). `chkp` showed the 13 roots of that
+        # copy and said nothing. A failed newest copy (stale view, or no copy passing) is `_failed_note`'s (N207): not
+        # said twice.
+        _view = _view_conditions(_sel, cs, said_failed=_failed_note is not None)
+        if _view:
+            _chkp_failed.append(best_off)
+        # N374 (T1, T1a): `chkp` decodes one copy -- the newest a volume reader can use -- and never named a copy it
+        # could not read. That copy is a `view` condition (exit 2), said here in its own block, apart from the notes
+        # about the copy decoded below, so that no field printed for the copy decoded is read as belonging to it.
+        _unreadable_texts = [_t for _k, _l, _t in _checkpoint_conditions(_sel, cs)
+                             if _k[2:] == ("unreadable",) and _l == "view"]
+        _view = [_t for _t in _view if _t not in _unreadable_texts]
+        _notes = ([_failed_note] if _failed_note else []) + ["WARNING: %s." % _t for _t in _view]
+        _unreadable_notes = ["WARNING: %s." % _t for _t in _unreadable_texts]
+
+        raw = best_raw
+        # F11 (LB2, LB25): the SHA-256 of the one cluster checkpoint_select read -- the record (E118), not the 16 KiB
+        # page -- and the label after the hash names what it covers, one text with forefst `summary`
+        chkp_sha = hashlib.sha256(raw).hexdigest()
+        chkp_sha_text = "%s (%s)" % (chkp_sha, chkp_hash_span_text(len(raw), cs))
+
+        ver_echo_major = le16(raw, 0x50); ver_echo_minor = le16(raw, 0x52)
+        ver_major = le16(raw, 0x54); ver_minor = le16(raw, 0x56)
+        tbl_desc_end = le32(raw, 0x58); self_desc_len = le32(raw, 0x5c)
+        vclock_body = le64(raw, 0x60); alloc_clock = le64(raw, 0x68)
+        oldest_log_off = le32(raw, 0x70); oldest_log_seg = le32(raw, 0x74)
+        chkp_flags = le32(raw, 0x78)
+        reserved_7c = le32(raw, 0x7C); reserved_80 = le32(raw, 0x80); reserved_84 = le32(raw, 0x84)
+        # N554 (1.14.0, E159): +0x88 / +0x8C locate an optional area of the record (offset, length; 32 bytes where
+        # present, the pair zero where not); 1.13.1 called them "Data area end" and "Max root capacity"
+        area_off = le32(raw, 0x88); area_len = le32(raw, 0x8C)
+        root_count = le32(raw, 0x90)
+        _rc = min(root_count, 32)   # N3, review E9: bound the root loops against a fuzzed count (13 read; 32 is this tool's bound)
+        if root_count > 32:
+            print(f"[{PROG}] WARNING: CHKP root count {root_count} implausible (doc=13, cap=32); scanning 32", file=sys.stderr)
+        indirect = bool(chkp_flags & 0x200)
+
+        olb = le32(raw, 0x94) if indirect else 0x94
+        roots = []
+        for idx in range(_rc):
+            oe = olb + idx * 4
+            if oe + 4 > len(raw): roots.append([]); continue
+            ro = le32(raw, oe)
+            if ro == 0 or ro + self_desc_len > len(raw): roots.append([]); continue
+            rec = raw[ro:ro + self_desc_len]
+            slots = [le64(rec, i * 8) for i in range(4)]
+            roots.append([s for s in slots if s not in (0, 0xFFFFFFFFFFFFFFFF)])
+
+        # CB-11 (1.14.0): the copy refs.sys reads (`container_table_copy`: root 7, root 8 when root 7 fails), checked
+        # against the checkpoint copy IN USE -- bootstrap's, whose roots 7 / 8 are the ones read -- not the newest this
+        # command displays (the review S1: they differ when the newest copy is not used); what bootstrap says of it, said
+        # here too (this command does not bootstrap)
+        if _in_use is not None and _in_use is not _cp:
+            _ct_raw, _ct_roots = _in_use["raw"], _in_use["roots"]      # checkpoint_select's own record of the copy
+        else:
+            _ct_raw, _ct_roots = raw, roots
+        _ctc = container_table_copy(f, ps, cs, _ct_raw, _ct_roots)
+        if _ctc["text"]:
+            _finding("container table copy", _ctc["text"])
+            print(f"[{PROG}] WARNING: {_ctc['text']}.", file=sys.stderr)
+        for _t in _ctc["flags"]:                                       # CB-3 / the review S3: V-a, a note here
+            print(f"[{PROG}] note: {_t}.", file=sys.stderr)
+        ct_vlcns = _ctc["vlcns"]
+        # N216 (1.14.0): forefst's one Container Table reader and its checks; the translation uses the VBR's clusters
+        # per container, as bootstrap does. `cpc_ct` stays the capacity a row records (+0x18; the last row read), which
+        # the checks below compare with the VBR's
+        _ct = container_table_read(f, ps, cs, ct_vlcns, cpc_vbr)
+        ct_map = _ct["map"]; cpc_ct = cpc_vbr
+        for _r in _ct["rows"].values():
+            cpc_ct = _r["capacity"]
+        tr = Translator(ct_map, cpc_vbr, _ct["skipped"], _ct["first_id"])
+
+        root_data = []
+        for idx in range(_rc):
+            label, tid, evidence = _st_CHKP_ROOT_INFO[idx] if idx < len(_st_CHKP_ROOT_INFO) else (f"Unknown({idx})", 0xFF, "")
+            vlcns = roots[idx] if idx < len(roots) else []
+            phys = []; sig = b""; note = ""
+            if not vlcns:
+                note = "NULL"
+            elif idx in _CT_ROOT_INDICES:
+                phys = list(vlcns); note = "real (bootstrap)"
+            else:
+                phys = [tr.tr(v) for v in vlcns]
+                cid = vlcns[0] >> tr.shift
+                note = ("translated" if cid in ct_map else "not translated (see the warning)" if cid in tr.skipped
+                        else "real (fallback)")
+            if phys:
+                abs_off = ps + phys[0] * cs
+                if 0 <= abs_off + 0x50 <= img_size:
+                    hdr = _seek_read(f, abs_off, 0x50); sig = hdr[:4]          # N371
+                    # Use the ON-DISK TableId (page+0x48, TableIdLow) for the Name/TID columns, not the
+                    # hardcoded index->TableId (which lies on swapped-failover/anomalous volumes, #337).
+                    if sig == b"MSB+":
+                        ondisk_tid = le64(hdr, 0x48)
+                        if ondisk_tid != tid:
+                            note = (note + "; " if note else "") + \
+                                   f"on-disk TID 0x{ondisk_tid:x} ({_st_TID_TO_NAME.get(ondisk_tid, '?')}) != slot-expected 0x{tid:x}"
+                            label = _st_TID_TO_NAME.get(ondisk_tid, label)
+                            tid = ondisk_tid
+                elif 0 <= abs_off + 4 <= img_size:
+                    sig = _seek_read(f, abs_off, 4)                            # N371
+            root_data.append((idx, label, tid, evidence, vlcns, phys, sig, note))
+
+        # N244: the GUID comes from the superblock copy parse_supb USED -- a verified copy (A1); this read the
+        # primary raw, so it printed all zeros after a fallback and a damaged primary's GUID after a flip.
+        supb_page = _st_read_at(f, ps + _SUPB_FELL_BACK.get("used_lcn", SUPB_LCN) * cs, cs) \
+            if verbose >= 1 else b""
+
+    def _emit_verify():
+        # --verify consistency table — runs on every render path (was unreachable without -v; contract fix 2026-06-20).
+        print()
+        print("=" * 78)
+        print("Verification")
+        print("=" * 78)
+        ok = 0; total = 0
+        not_made = 0          # N333: checks that could not be made -- not passed, not FAILED either
+        # A1/K035: `--verify` ran 17 structural checks and reported "17/17 checks passed" on a checkpoint
+        # whose page had been corrupted -- it never verified the CHKP page's OWN self-checksum, which is
+        # the one check that would have caught it. A checkpoint that fails its checksum is not a healthy
+        # checkpoint no matter how well its root list parses.
+        # K042: both clocks were PRINTED one line apart and neither was ever compared -- a copy whose
+        # allocator clock was 617 ahead of its virtual clock still reported "17/17 checks passed". The
+        # allocator state cannot be newer than the checkpoint that describes it. Measured over 117 images
+        # / 234 copies before the rule was written: `virtual - allocator` is always 3..31, never <= 0.
+        total += 1
+        _vc_sel = le64(raw, 0x60)
+        _ac = le64(raw, 0x68)
+        if _ac <= _vc_sel:
+            print(f"  [OK] Allocator clock {_ac} <= virtual clock {_vc_sel}"); ok += 1
+        else:
+            print(f"  [FAIL] Allocator clock {_ac} is AHEAD of the virtual clock {_vc_sel} — the "
+                  f"allocator state cannot be newer than the checkpoint describing it; one of the two "
+                  f"was edited")
+            _chkp_failed.append(best_off)
+        total += 1
+        _ck_ok, _ck_name = _verify_self_checksum(raw, cs)
+        if _ck_ok is True:
+            print(f"  [OK] CHKP self-checksum ({_ck_name})"); ok += 1
+        elif _ck_ok is False:
+            # F11 / E118: the self-checksum covers the checkpoint record, one cluster -- not a 16 KiB page
+            print(f"  [FAIL] CHKP self-checksum ({_ck_name}) does NOT match the record's contents (one cluster) — "
+                  f"this checkpoint is corrupt or was tampered with")
+            _chkp_failed.append(best_off)
+        else:
+            # N238: a check that could not be made is not a pass ("[SKIP] ... no algorithm" counted as passed)
+            print(f"  [WARN] CHKP self-checksum cannot be verified ({_ck_name})")
+            not_made += 1
+        # N580 (1.14.0, the auditor's RC1 check O3): each OTHER copy's own self-checksum, one row per copy. RC1 checked
+        # the copy it decodes only, so with the other copy damaged `--verify` said nothing and exited 0, while forefst
+        # `summary` says it and exits 2 (a copy not in use that fails its self-checksum, decision 20.3). A copy without
+        # a CHKP signature, or one that could not be read, is said in the block of unreadable copies (exit 2).
+        for _oc in _sel["copies"]:
+            if _oc is _cp or not _oc["sig_ok"]:
+                continue
+            total += 1
+            _ow = "Other checkpoint copy (LCN 0x%x, vclock %s): self-checksum (%s)" % (
+                _oc["lcn"], _oc["vc"], _oc["ckname"] or "-")
+            if _oc["cksum_ok"] is True:
+                print(f"  [OK] {_ow}"); ok += 1
+            elif _oc["cksum_ok"] is False:
+                print(f"  [FAIL] {_ow} does NOT match the record's contents (one cluster)")
+                _chkp_failed.append(ps + _oc["lcn"] * cs)
+            else:
+                print(f"  [WARN] {_ow} cannot be verified")
+                not_made += 1
+        total += 1
+        # N332 (decision 27.5): roots 0xC, 7 and 8 of this copy against the digests it records -- the check the 26100
+        # driver's first (strict) pass makes (forefst `checkpoint_select` -> `_chkp_root_failures`). `--verify` printed
+        # "19/19 checks passed" over a copy whose Container Table did not match its digest.
+        # N364 (R6): the result and the words are forefst's `_root_check`, as in `supb --verify`'s roots rows (this line
+        # said "(the 26100 driver's first pass rejects such a copy)" after a failure; for the copy in use that is the
+        # N205/N332 WARNING printed above, in the conditions' own words).
+        _rres, _rtxt = _root_check(_cp)
+        print(f"  [{_rres}] {_rtxt[:1].upper()}{_rtxt[1:]}")
+        if _rres == "OK":
+            ok += 1
+        elif _rres == "FAIL":
+            _chkp_failed.append(best_off)
+        else:
+            not_made += 1
+        total += 1
+        if root_count == 13:
+            print("  [OK] Root count = 13"); ok += 1
+        else:
+            print(f"  [WARN] Root count = {root_count}, expected 13")
+        total += 1
+        ct_sig = root_data[7][6] if len(root_data) > 7 else b""
+        if ct_sig == b"MSB+":
+            print("  [OK] Container Table signature = MSB+"); ok += 1
+        else:
+            print(f"  [FAIL] Container Table signature = {ct_sig!r}")
+        total += 1
+        if ct_map:
+            print(f"  [OK] Container map has {count_noun(len(ct_map), 'entry', 'entries')}"); ok += 1
+        else:
+            print("  [FAIL] Container map is empty")
+        for _idx, _label, _tid, _ev, _vlcns, _phys, _sig, _note in root_data:
+            if _vlcns and _sig:
+                total += 1
+                if _sig == b"MSB+": ok += 1
+                else: print(f"  [WARN] Root {_idx} ({_label}): sig={_sig!r}, expected MSB+")
+        total += 1
+        if not _bpc_from_vbr:
+            # N153: VBR+0x40 holds 0 (the `refsutil fixboot` signature); comparing with the 64 MiB default it is
+            # replaced by would report a match the volume does not record.
+            print(f"  [WARN] CPC from Container Table ({cpc_ct}) cannot be compared: VBR+0x40 is zero, so the "
+                  f"VBR's 0x{cpc_vbr:x} is the driver's 64 MiB default, not a value read from the volume")
+            not_made += 1
+        elif cpc_ct == cpc_vbr:
+            print(f"  [OK] CPC from Container Table ({cpc_ct}) matches VBR ({cpc_vbr})"); ok += 1   # K28: a count
+        else:
+            print(f"  [WARN] CPC mismatch: Container Table={cpc_ct}, VBR={cpc_vbr}")          # K28: a count
+        if ok == total:
+            # N370 (1.14.0): the exit can come from a checkpoint condition stated above the table (the copy in use
+            # stale, root-less, a clock divergence, a copy that cannot be verified): the Result line names it
+            # ... or from a condition the run recorded elsewhere (pages it could not read: win11refsmini_aftercorruption
+            # printed "20/20 checks passed" and exited 2), said on stderr
+            print(f"\n  Result: {ok}/{count_noun(total, 'check')} passed"
+                  + ("; exit 2 for the checkpoint condition stated above" if _chkp_failed else
+                     "; exit 2 for the condition said on stderr" if rc_escalate(0) == 2 else ""))
+        else:
+            # "N/M checks passed" reads as a pass summary even when M-N of them failed; say what failed. N333: a check
+            # that could not be made (an unknown checksum type, a VBR+0x40 of zero, a root that cannot be checked) is
+            # counted apart -- it did not pass, and it did not fail.
+            print(f"\n  Result: {total - ok - not_made} check(s) FAILED"
+                  + (f", {not_made} could not be made" if not_made else "") + f" ({ok}/{total} passed)")
+            # N240 (decision 21): `--verify` exits 2 on ANY failed check, not only the self-checksum and
+            # allocator-clock ones (a zeroed Object-Table root printed "1 check(s) FAILED" and exited 0)
+            _chkp_failed.append(best_off)
+
+    if _unreadable_notes:
+        print()
+        for _n in _unreadable_notes:
+            print(_n)
+    if args["raw"]:
+        print()
+        print(f"ReFS Checkpoint (CHKP) at offset 0x{best_off:x}")
+        print(f"SHA-256: {chkp_sha_text}")
+        for _n in _notes: print(_n)
+        print()
+        for row_off in range(0, min(len(raw), 0x400), 16):
+            chunk = raw[row_off:row_off + 16]
+            h = " ".join(f"{x:02x}" for x in chunk)
+            a = "".join(chr(x) if 32 <= x < 127 else "." for x in chunk)
+            print(f"  {row_off:04x}  {h:<48s}  |{a}|")
+        print()
+        return 2 if _chkp_failed else 0
+
+    if verbose == 0:
+        self_block = le64(raw, 0x20)
+        ph_version = raw[0x04]; ph_vol_sig = le32(raw, 0x0C)                       # 1.14.2 (item 3.1, E186): a byte
+        ver_echo_str = f"{ver_echo_major}.{ver_echo_minor}" if (ver_echo_major or ver_echo_minor) else "(not set — upgraded or legacy)"
+        offset_list_str = f"0x{le32(raw, 0x94):x} (indirect offset list)" if indirect else "(direct root offsets follow)"
+        reserved_zero = reserved_7c == 0 and reserved_80 == 0 and reserved_84 == 0
+
+        print()
+        print(f"ReFS Checkpoint (CHKP) at offset 0x{best_off:x}")
+        print(f"SHA-256: {chkp_sha_text}")
+        for _n in _notes: print(_n)
+        print()
+
+        rows = [
+            ["Signature",            "0x0", _st_hexbytes(raw[0x00:0x04]),     _st_sig_str(raw[0:4])],
+            ["Page hdr version",     "0x4", _st_hexbytes(raw[0x04:0x05]),     f"0x{ph_version:x}"],
+            ["Reserved",             "0x5", _st_hexbytes(raw[0x05:0x08]),     ""],                # 1.14.2 (3.1)
+            ["Volume signature",     "0xc", _st_hexbytes(raw[0x0C:0x10]),     f"0x{ph_vol_sig:08x}"],
+            ["Page header clock",    "0x10", _st_hexbytes(raw[0x10:0x18]),     str(best_vc)],     # N287
+            ["Self-block LCN",       "0x20", _st_hexbytes(raw[0x20:0x28]),     _hx(self_block)],
+            ["Version echo",         "0x50", _st_hexbytes(raw[0x50:0x54]),     ver_echo_str],
+            ["Version",              "0x54", _st_hexbytes(raw[0x54:0x58]),     f"{ver_major}.{ver_minor}"],
+            ["Table desc end",       "0x58", _st_hexbytes(raw[0x58:0x5C]),     f"0x{tbl_desc_end:x}"],
+            ["Ref size (self-desc)", "0x5c", _st_hexbytes(raw[0x5C:0x60]),     f"0x{self_desc_len:x} ({count_noun(self_desc_len, 'byte')})"],
+            ["Virtual clock",        "0x60", _st_hexbytes(raw[0x60:0x68]),     str(vclock_body)],     # N287
+            ["Allocator clock",      "0x68", _st_hexbytes(raw[0x68:0x70]),     str(alloc_clock)],
+            ["Oldest log ref",       "0x70", _st_hexbytes(raw[0x70:0x78]),     f"offset=0x{oldest_log_off:x}, segment={oldest_log_seg}"],
+            ["Flags",                "0x78", _st_hexbytes(raw[0x78:0x7C]),     f"0x{chkp_flags:x}"],
+            ["Reserved",             "0x7c", _st_hexbytes(raw[0x7C:0x88]),     "zero" if reserved_zero else "NON-ZERO"],
+            ["Area offset",          "0x88", _st_hexbytes(raw[0x88:0x8C]),
+             f"0x{area_off:x} (in the record)" if area_len else f"0x{area_off:x} (no area: length 0)"],
+            ["Area length",          "0x8c", _st_hexbytes(raw[0x8C:0x90]),     f"{count_noun(area_len, 'byte')}"],
+            ["Root count",           "0x90", _st_hexbytes(raw[0x90:0x94]),     str(root_count)],
+            ["Offset list pointer",  "0x94", _st_hexbytes(raw[0x94:0x98]),     offset_list_str],
+        ]
+        # N554 (1.14.0, E158 / E159): the other optional areas, each an (offset, length) pair, present when its flag is
+        # set (without 0x200 the root references start at +0x94 and these offsets hold them)
+        if indirect:
+            rows.append(["Offset list length", "0x98", _st_hexbytes(raw[0x98:0x9C]), f"{count_noun(le32(raw, 0x98), 'byte')}"])
+        for _bit, _name, _o in ((0x400, "Rollback-protection", 0x9C), (0x2000, "Attestation HMAC", 0xA4)):
+            if chkp_flags & _bit:
+                rows.append([f"{_name} offset", f"0x{_o:x}", _st_hexbytes(raw[_o:_o + 4]), f"0x{le32(raw, _o):x}"])
+                rows.append([f"{_name} length", f"0x{_o + 4:x}", _st_hexbytes(raw[_o + 4:_o + 8]),
+                             f"{count_noun(le32(raw, _o + 4), 'byte')}"])
+        _st_print_table(["Field", "Offset", "Raw bytes", "Interpreted"], rows)
+
+        # N289 / N221 (1.14.0): forefst's decoder -- the driver's names, and any uncatalogued bit said (it was dropped)
+        active = chkp_flags_decoded(chkp_flags)
+        if active:
+            print(f"  Checkpoint flags (0x{chkp_flags:x}):")
+            for line in active:
+                print(f"    {line}")
+        else:
+            print(f"  Checkpoint flags: none (0x{chkp_flags:x})")
+        print()
+        print(f"  Container entries: {len(ct_map)}, CPC: {cpc_ct}")
+        print()
+
+        fmt = "  {:<3} {:<26} {:>6} {:>12} {:>12} {:>6} {}"
+        print(fmt.format("Idx", "Table Name", "TID", "Root LCN", "Physical LCN", "Sig", "Note"))
+        print("  " + "-" * 76)
+        for idx, label, tid, ev, vlcns, phys, sig, note in root_data:
+            print(fmt.format(idx, label, f"0x{tid:x}",
+                             _hx(vlcns[0]) if vlcns else "NULL",
+                             _hx(phys[0]) if phys else "n/a",
+                             _st_sig_str(sig) if sig else "n/a", note))
+        print()
+        if verify: _emit_verify()
+        return 2 if _chkp_failed else 0
+
+    # -v / -vv verbose
+    print()
+    print("=" * 78)
+    print("ReFS Checkpoint Analysis with Container-Table Translation")
+    print("=" * 78)
+    kv = lambda k, v: print(f"  {k:<30} {v}")
+    kv("Image", image)
+    kv("Image size", bytes_text(img_size))                                  # R2
+    kv("CHKP SHA-256", chkp_sha_text)
+    kv("Partition start", _hx(ps))
+    kv("Cluster size", size_text(cs))
+    kv("ReFS version", f"{vmaj}.{vmin}")
+    kv("Bytes per container", size_text(bpc) + ("" if _bpc_from_vbr else CONTAINER_SIZE_DEFAULT_TAG))   # R3
+    kv("Clusters per container", str(cpc_vbr))                                        # K28: a count
+    if verbose >= 2:
+        _gp = gpt_partition_detail(image)
+        if _gp:
+            kv("GPT partition", f"#{_gp['index']} '{_gp['name']}' LBA {_gp['first_lba']}-{_gp['last_lba']} ({_st_human_size(_gp['size_bytes'])})")
+
+    print()
+    print("SUPB")
+    print("-" * 78)
+    kv("Volume GUID", _st_guid_to_text(supb_page[0x50:0x60]) if len(supb_page) >= 0x60 else "n/a")      # K4
+    kv("Superblock generation", str(le64(supb_page, 0x68)) if len(supb_page) >= 0x70 else "n/a")
+    kv("Checkpoint references", str(len(chkp_lcns)))
+
+    ver_echo_str = f"{ver_echo_major}.{ver_echo_minor}" if (ver_echo_major or ver_echo_minor) else "(not set)"
+    print()
+    print("CHKP (the copy in use)")                    # N287 / N355: decision 25.4's words; it is the copy in use
+    print("-" * 78)
+    kv("CHKP offset", _hx(best_off))
+    for _n in _notes: print(f"  {_n}")
+    kv("Version echo", ver_echo_str)
+    kv("Version", f"{ver_major}.{ver_minor}")
+    kv("Virtual clock", str(vclock_body))               # N287: +0x60, the clock the copy in use is chosen by
+    kv("Page header clock", str(best_vc))
+    kv("Allocator clock", str(alloc_clock))
+    kv("Flags", f"0x{chkp_flags:x}")
+    kv("Indirect root list", "yes" if indirect else "no")                            # K19 / R11: a word
+    kv("Global root count", str(root_count))
+    kv("Root reference size", "%d bytes" % self_desc_len)                            # R2: a size in bytes
+
+    active = chkp_flags_decoded(chkp_flags)                 # N289 / N221: forefst's decoder
+    if active:
+        print()
+        print("  Flag bits:")
+        for line in active:
+            print(f"    {line}")
+
+    print()
+    print("Container Table")
+    print("-" * 78)
+    if len(root_data) > 7:
+        rd7 = root_data[7]
+        kv("Source root", f"index {rd7[0]} ({rd7[1]})")
+        kv("Root LCN tuple", ", ".join(_hx(x) for x in rd7[4]))
+    kv("Entries", str(len(ct_map)))
+    kv("CPC (from rows)", f"{_hx(cpc_ct)} ({cpc_ct})")
+    kv("CPC shift", str(cpc_ct.bit_length() if cpc_ct > 0 else 0))
+
+    if verbose >= 2 and ct_map:
+        print()
+        print("  Container map:")
+        for k in sorted(ct_map.keys()):
+            print(f"    container {k:#5x} -> physical start {ct_map[k]:#10x}")
+
+    print()
+    print("=" * 78)
+    print("13 Global Root Tables")
+    print("=" * 78)
+
+    fmt = "  {:<3} {:<26} {:>8} {:>12} {:>12} {:>6} {}"
+    print(fmt.format("Idx", "Table Name", "TableID", "Root LCN", "Physical LCN", "Sig", "Translation"))
+    print("  " + "-" * 76)
+    for idx, label, tid, ev, vlcns, phys, sig, note in root_data:
+        print(fmt.format(idx, label, f"0x{tid:x}",
+                         _hx(vlcns[0]) if vlcns else "NULL",
+                         _hx(phys[0]) if phys else "n/a",
+                         _st_sig_str(sig) if sig else "n/a", note))
+
+    if verbose >= 2:
+        print()
+        print("Detailed root records")
+        print("-" * 78)
+        for idx, label, tid, ev, vlcns, phys, sig, note in root_data:
+            print(f"\n  [{idx}] {label}")
+            if vlcns:
+                print(f"    Virtual LCN tuple:  {', '.join(_hx(x) for x in vlcns)}")
+                if phys:
+                    print(f"    Physical LCN tuple: {', '.join(_hx(x) for x in phys)}")
+                    print(f"    Absolute offset:    {_hx(ps + phys[0] * cs)}")
+                print(f"    Signature:          {_st_sig_str(sig) if sig else 'n/a'}")
+                print(f"    Translation:        {note}")
+                print(f"    Evidence:           {ev}")
+            else:
+                print("    (null/empty)")
+
+    if verify:
+        _emit_verify()
+
+    return 2 if _chkp_failed else 0
+
+
+def _st_cmd_containers(image, remaining, partition_start):
+    args = _st_parse_args(remaining, flags=["-v"])
+    verbose = args["v"]
+
+    ps = _st_find_boot_offset(image, partition_start)
+    _st_validate_image(image, partition_start)                  # C2-5
+
+    with open(image, "rb") as f:
+        try:
+            cs, vmaj, vmin, chk_algo, bpc = parse_vbr(f, ps)
+        except (ValueError, OSError) as _e:      # N378 (4w): e.g. a partition start no file can be read at
+            _st_die(str(_e))
+        _bpc_from_vbr = vbr_container_size(boot_sector_bytes(f, ps))[1]    # N153 (N344: the copy read)
+        cpc = bpc // cs
+        chkp_lcns = parse_supb(f, ps, cs)
+
+        # A11: the roots come from the checkpoint copy IN USE -- forefst's checkpoint_select, the copy the
+        # driver uses (superblock slot order, a later copy only if its +0x60 is strictly greater, never one
+        # that fails its self-checksum). This used a `>=` over the +0x10 clock of copies it never checked, and
+        # did not say which copy it had read.
+        best_vc = 0; best_roots = None
+        _sel = checkpoint_select(f, ps, cs, chkp_lcns, require_roots=True)
+        for _c in _sel["copies"]:
+            _err = _chkp_copy_error(_c)             # N374: a copy without a signature is the view condition, said once
+            if _err is not None:
+                _skip_note("containers: checkpoint", f"lcn 0x{_c['lcn']:x}", _err)
+        _cp = _sel["in_use"]
+        if _cp is not None:
+            best_vc = _cp["vc"]; best_roots = _cp["roots"]
+        if not best_roots:
+            _st_die("no valid checkpoint found")
+        _chkp_line = f"LCN {_hx(_cp['lcn'])}"
+        _chkp_note = None
+        if _sel["stale"] and _sel["newest"]["cksum_ok"] is not False:
+            # N373: the newest copy passes its self-checksum but refs.sys rejects it -- never "FAILED its self-checksum"
+            _chkp_note = (f"the newest checkpoint copy (LCN {_hx(_sel['newest']['lcn'])}, VC {_sel['newest']['vc']}) "
+                          f"is not used: {_chkp_not_used_why(_sel, _sel['newest'])}; the tables below are read from "
+                          f"LCN {_hx(_cp['lcn'])}")
+        elif _sel["stale"]:
+            _chkp_note = (f"the newest checkpoint copy (LCN {_hx(_sel['newest']['lcn'])}, VC {_sel['newest']['vc']}) "
+                          f"FAILED its self-checksum; the tables below are read from LCN {_hx(_cp['lcn'])}")
+        elif _sel["authoritative"] is not None and _sel["authoritative"] is not _cp:
+            # N369: N361's shape -- the newest copy is not used because its root list could not be read; the note names
+            # it as the stale view's does (the full condition is the WARNING below, forefst's words)
+            _a = _sel["authoritative"]
+            _chkp_note = (f"the newest checkpoint copy (LCN {_hx(_a['lcn'])}, VC {_a['vc']}) is not used: "
+                          f"{_chkp_not_used_why(_sel, _a)}; the tables below are read from LCN {_hx(_cp['lcn'])}")
+        elif _cp["cksum_ok"] is False:
+            # N372 (C1): with a copy whose root list cannot be read among the copies that cannot be used, forefst's
+            # shared text (said below) names each copy and why; "no checkpoint copy passes" may be false then
+            _chkp_note = (f"the tables below are read from LCN {_hx(_cp['lcn'])}, which FAILED its self-checksum"
+                          if any(_k in (("chkp", "none-usable"), ("chkp", "none-valid")) for _k, _l, _t in
+                                 _checkpoint_conditions(_sel, cs)) else
+                          f"no checkpoint copy passes its self-checksum; the tables below are read from "
+                          f"LCN {_hx(_cp['lcn'])}, which FAILED it")
+        # N332 / 27.3 / N341: every condition bootstrap says and exits 2 for, in forefst's words; a failed copy in use
+        # or a failed newest copy is `_chkp_note`'s (N207), not said twice
+        _view = _view_conditions(_sel, cs, said_failed=_chkp_note is not None)
+
+        # CB-11 (1.14.0): the copy refs.sys reads, checked against the checkpoint copy in use, and what bootstrap says of
+        # it (this command does not bootstrap)
+        _ctc = container_table_copy(f, ps, cs, _cp["raw"] if _cp else None, best_roots)
+        if _ctc["text"]:
+            _finding("container table copy", _ctc["text"])
+            print(f"[{PROG}] WARNING: {_ctc['text']}.", file=sys.stderr)
+        for _t in _ctc["flags"]:                                       # CB-3 / the review S3: V-a, a note here
+            print(f"[{PROG}] note: {_t}.", file=sys.stderr)
+        ct_vlcns = _ctc["vlcns"]
+        ct_page = b""
+        for l in ct_vlcns:
+            ct_page += _seek_read(f, ps + l * cs, cs)                   # N371
+
+        # N216 / A9 (1.14.0): forefst's one Container Table reader and its checks (`container_table_read`): the rows,
+        # the containers the tools do not translate (listed below), and two containers on overlapping clusters (a
+        # condition of the view, said in the header as bootstrap says it, exit 2)
+        _ct = container_table_read(f, ps, cs, ct_vlcns, cpc)
+        ct_rows = _ct["rows"]
+        for _t in _ct["conditions"]:
+            _finding("container table", _t)
+        tr = Translator(_ct["map"], cpc, _ct["skipped"], _ct["first_id"])
+        volume_bytes = volume_length(boot_sector_bytes(f, ps)) or 0     # K063, B3: the one length (N344: copy read)
+
+        # N338 (1.14.0): a count over a walk that raised or met a page it could not read prints "unreadable", in A3's
+        # convention (`table_row_count`; the skip or the damage is recorded, exit 2), never a traceback or a short count
+        def _count(vlcns, use_tr, what):
+            n, bad = table_row_count(lambda: walk_bplus(f, ps, cs, use_tr, vlcns), "containers", what)
+            return None if bad else n
+        alloc_root_map = {1: "Medium Allocator", 2: "Container Allocator", 12: "Small Allocator"}
+        allocator_info = {}
+        for root_idx, alloc_name in alloc_root_map.items():
+            if root_idx >= len(best_roots) or not best_roots[root_idx]:
+                allocator_info[alloc_name] = 0; continue
+            vlcns = best_roots[root_idx]
+            use_tr = None if root_idx in _CT_ROOT_INDICES else tr
+            allocator_info[alloc_name] = _count(vlcns, use_tr, "the %s" % alloc_name)
+
+        ci_rows = 0
+        if len(best_roots) > 10 and best_roots[10]:
+            ci_rows = _count(best_roots[10], tr, "the Container Index Table")
+
+        # N215: the policy is read whatever the flags word at +0xA0 holds (`_ct_policy`; E90)
+        compression, _comp_why = _st_ct_policy(ct_page, *_st_ct_root_read(best_roots, ct_vlcns, _cp))   # N352
+
+    total_containers = volume_bytes // bpc if bpc > 0 else 0
+
+    print("=" * 78)
+    print("ReFS Container & Allocator Analysis")
+    print("=" * 78)
+    print(f"  {'Image:':<20}{_display_image(image)}")
+    print(f"  {'ReFS version:':<20}{vmaj}.{vmin}")
+    print(f"  {'Cluster size:':<20}{size_text(cs)}")
+    print(f"  {'Container size:':<20}{size_text(bpc)}"                                        # R3
+          + ("" if _bpc_from_vbr else CONTAINER_SIZE_DEFAULT_TAG))
+    print(f"  {'Clusters/container:':<20}{cpc}")
+    print(f"  {'Checkpoint VC:':<20}{best_vc}  (checkpoint {_chkp_line})")
+    if _chkp_note:
+        print(f"  {'':<20}{_chkp_note}")
+    for _t in _view + _ct["conditions"]:
+        print(f"  WARNING: {_t}.")          # N356: its own line, not a continuation of the `Checkpoint VC:` line
+    print()
+
+    print("-" * 78)
+    print("Volume Capacity")
+    print("-" * 78)
+    print(f"  {'Total volume size:':<20}{bytes_text(volume_bytes)}")       # N542: the count, then the aid
+    print(f"  {'Total containers:':<20}{total_containers} (theoretical from volume size)")
+    print(f"  {'Container Table:':<20}{count_noun(len(ct_rows), 'mapped container')}"
+          + (f", {len(_ct['skipped'])} of them not translated by the tools" if _ct["skipped"] else ""))
+    for _i, _w in sorted(_ct["skipped"].items()):                   # N216: listed with the reason
+        print(f"  {'':<20}container {_hx(_i)} is not translated: {_w}")
+    print()
+
+    _unread = "unreadable (pages could not be read — NOT an empty table)"
+    print("-" * 78)
+    print("Allocator Tables")
+    print("-" * 78)
+    for name, rows in allocator_info.items():
+        print(f"  {name:<25} {_unread if rows is None else count_noun(rows, 'row')}")          # N596
+    print(f"  {'Container Index Table':<25} {_unread if ci_rows is None else count_noun(ci_rows, 'row')}")
+    print()
+
+    if compression:
+        print("-" * 78)
+        print("Compression Configuration (from Container Table header)")
+        print("-" * 78)
+        cfmt = compression["format"]
+        print(f"  {'Format:':<13}{_st_comp_fmt_name(cfmt, vmaj, vmin)}")     # R14: `summary`'s form; CB-4
+        print(f"  {'Level:':<13}{compression['level']}")
+        if compression["chunk"] > 0:
+            print(f"  {'Chunk size:':<13}{size_text(compression['chunk'])}")                   # R2 / R3
+        else:
+            print(f"  {'Chunk size:':<13}0 (default)")
+        print()
+    else:
+        print(f"  Compression policy not read: {_comp_why}")       # N215: said, not left out silently
+        print()
+
+    # N264 (1.14.0): only the flags whose meaning refs.sys was read twice for (17134, 26100.9444; WAVEC_READING_tables
+    # CL-2 row 11) are named; the Flags column shows every bit in hex. 1.14.2 (item 8.5): 0x2000 "none allocated" too --
+    # set and cleared with 0x4000 from the driver's count of allocated clusters (three readings), and on root 7 of the
+    # volumes at 3.7 or later it matches the Medium allocator on every row (the damaged millionsofactions captures
+    # counted apart). The categories of the state line do not overlap and add up to the rows. The row's +0x20 is not
+    # "free clusters" (the driver counts ALLOCATED clusters there, a reading made once), so no free-cluster figure is
+    # printed from it.
+    _CT_FLAG_NAMES = ((0x0002, "compressed"), (0x0008, "compacted"), (0x0880, "index row missing"),
+                      (0x2000, "none allocated"), (0x4000, "all allocated"))
+
+    if verbose and ct_rows:
+        total_cap = sum(r["capacity"] for r in ct_rows.values())
+        print("-" * 78)
+        print("Container Table Entries")
+        print("-" * 78)
+        print(f"  Total capacity: {count_noun(total_cap, 'cluster')} ({total_cap*cs/(1024*1024*1024):.1f} GiB), the sum of the "
+              f"rows' capacities")
+        _why = {}
+        for _w in _ct["skipped"].values():
+            _why[_w] = _why.get(_w, 0) + 1
+        print(f"  By state: {len(_ct['map'])} translated, {len(_ct['skipped'])} not translated"
+              + "".join(f"; {n} because {w}" for w, n in sorted(_why.items())))
+        print()
+        print(f"  {'ID':<8} {'Phys LCN':<14} {'Flags':<8} {'Row':>5} {'Type'}")
+        print(f"  {'-'*8} {'-'*14} {'-'*8} {'-'*5} {'-'*20}")
+        for cid in sorted(ct_rows):
+            r = ct_rows[cid]
+            names = [n for b, n in _CT_FLAG_NAMES if r["flags"] & b]
+            phys = _hx(r["base"]) if r["base"] is not None else "-"
+            print(f"  {_hx(cid):<8} {phys:<14} {_hx(r['flags']):<8} {r['len']:>5} {'|'.join(names) or '-'}")
+
+    # N207 (decision 21): the command says the checkpoint copy it would read FAILED -> exit 2, as forefst `summary`;
+    # N332 / decision 27.3: so does a condition of the copy in use
+    return 2 if (_chkp_note or _view or _ct["conditions"]) else 0
+
+
+STRUCTURE_VIEWS = {"boot": _st_cmd_boot, "supb": _st_cmd_supb, "chkp": _st_cmd_chkp, "containers": _st_cmd_containers}
+
+
+def cmd_structure(image, remaining, partition_start):
+    """`forefst <image> structure VIEW [options]`: one bootstrap structure's view (boot | supb | chkp | containers),
+    as refsanalysis 1.14.0 printed it (P1)."""
+    if not remaining or remaining[0] not in STRUCTURE_VIEWS:
+        # the token given is named (a typo'd option is reported before the image is read, as every command does)
+        die("structure: %sgive a view first: %s (e.g. `structure chkp -vv`; `structure --help`)"
+            % ("'%s' is not a view; " % remaining[0] if remaining else "", " | ".join(STRUCTURE_VIEWS)))
+    # refsanalysis 1.14.0's main() checked the image before every view (C2-5; `boot` and `supb` do not check it
+    # themselves): the same check, with the same argument (True when a partition start is given)
+    _st_validate_image(image, True if partition_start is not None else None)
+    return STRUCTURE_VIEWS[remaining[0]](image, remaining[1:], partition_start)
+
+
+
 # The two weakest results: both infer from heuristics over sources of differing reliability, so they are
 # listed last, under their own heading, and labelled experimental wherever they are described.
 EXPERIMENTAL_SUBCOMMANDS = ("timeline", "timestomp")
@@ -28447,13 +30400,14 @@ FORENSIC_SUBCOMMANDS = {
     "export":    "Get data out — export file|ads|reparse|resident-all|snapshots|deleted|recyclebin|metadata (screen or -o/auto-dir)",
     "dataruns":  "File data extents / data-runs per object (-v/--oid/--depth)",
     "verify-bundle": "Check an `export metadata` bundle is whole (seal, manifest, indexes, rehydration)",
+    "structure": "One bootstrap structure's view — structure boot|supb|chkp|containers (-v/-vv/--verify/--raw/-H)",
 }
 FORENSIC_HANDLERS = {"usn": cmd_usn, "mlog": cmd_mlog, "timeline": cmd_timeline,
                      "timestomp": cmd_timestomp, "extract": cmd_extract, "security": cmd_security,
                      "reparse": cmd_reparse, "deleted": cmd_deleted, "snapshots": cmd_snapshots,
                      "recyclebin": cmd_recyclebin, "specials": cmd_specials, "ads": cmd_ads,
                      "integrity": cmd_integrity, "export": cmd_export, "dataruns": cmd_dataruns,
-                     "verify-bundle": _verify_bundle_handler}
+                     "verify-bundle": _verify_bundle_handler, "structure": cmd_structure}
 
 # F13: `files --filter <category>` subsets the listing by attribute category (folds in / retires the
 # old `attributes` command). Field-based and EA-SAFE — WSL is detected via the reparse tag, NOT the
@@ -28602,6 +30556,38 @@ CMD_HELP = {
          ("details /dir/file.txt --json", "machine-readable full record"),
          ("details /dir/file.txt --csv", "one row in the `files` column schema")],
  },
+ "structure": {
+  "tag": "One bootstrap structure's view: the boot sector, the superblock, the checkpoint or the Container Table",
+  "desc": ["structure VIEW [options], VIEW one of boot, supb, chkp, containers: the structure decoded field by field,",
+           "with the checks of its --verify table."],
+  "opts": [('boot', 'Boot sector (VBR) analysis'),
+           ('  -v / -vv', 'verbose / detailed (geometry arithmetic)'),
+           ('  --verify', "consistency table: the primary's fields, and the checksum of the primary and the backup boot sector (the last sector), one row each; the version: 3.x with a minor of at most 14 (3.14 is the newest volume format known), and the same as $VOLUME_INFORMATION's unless an upgrade explains it (read through the volume, as `summary` reads it; not compared when the volume cannot be read); exits 2 on any FAIL row (an implausible version is one), on a container size (VBR+0x40) of 0, the value `refsutil fixboot` writes, and on a version that is not corroborated. Because it reads the volume, it also exits 2 on a condition of the volume view, as every command that reads the view does (stated on stderr): the volume read from a backup superblock, a checkpoint copy in use whose roots do not match its digests, metadata pages that cannot be read"),
+           ('  --raw', '512-byte hex+ASCII dump'),
+           ('  -H', 'header banner (SHA-256, offset)'),
+           ('supb', 'Superblock (SUPB) analysis'),
+           ('  -v / -vv', 'verbose / detailed'),
+           ('  --verify', 'consistency table of the copy shown, plus the self-checksum of every superblock and checkpoint copy and the roots 0xc, 7 and 8 of every checkpoint copy against its digests, one row each; exits 2 on any row that does not pass'),
+           ('  --raw', 'hex dump of the SUPB page'),
+           ('  -H', 'header banner'),
+           ('chkp', 'Checkpoint (CHKP) with container translation'),
+           ('  -v / -vv', 'container-translation layout / + GPT & full detail'),
+           ('  --verify', "checks: the copy's self-checksum and each other checkpoint copy's, allocator clock <= virtual clock, roots 0xc, 7 and 8 against the digests the copy records, root count == 13, root page signatures, the Container Table, CPC against the VBR; exits 2 on any check that failed or could not be made"),
+           ('  --raw', 'hex dump of the first 1 KiB of the checkpoint record (one cluster)'),
+           ('containers', 'Container table and allocator analysis'),
+           ('  -v', 'full per-container table')],
+  "ex": [('structure boot', 'confirm ReFS + read version/geometry (exits 2 if the checksum fails)'),
+         ('structure boot --verify', 'VBR integrity triage'),
+         ('structure boot -vv', 'full forensic VBR dump'),
+         ('structure supb', "superblock snapshot: the copy the volume is read from (a backup when the primary is not usable; a copy said to have failed when no copy verifies). Exits 2 when it shows such a copy or one whose checksum cannot be verified, when it marks a checkpoint copy FAILED, one whose root 0xc, 7 or 8 does not verify or one refs.sys rejects, and when the checkpoint copy in use cannot be verified or has a root 0xc, 7 or 8 that does not verify or cannot be verified, when a checkpoint copy with a higher clock than the copy in use has no root list that can be read or that refs.sys rejects (the view is then stale), when refs.sys rejects every checkpoint copy, when a checkpoint copy cannot be read (its read fails, it lies past the end of the image, or it carries no CHKP signature), or a checkpoint copy's +0x10 and +0x60 clocks differ"),
+         ('structure supb --verify', 'consistency table + per-copy self-checksums'),
+         ('structure supb -vv', 'full forensic detail'),
+         ('structure chkp', "decode the checkpoint copy in use + roots; exits 2 when it says a checkpoint copy FAILED its self-checksum, when the checkpoint copy in use cannot be verified or has a root 0xc, 7 or 8 that does not verify or cannot be verified, when a checkpoint copy with a higher clock than the copy in use has no root list that can be read (the view is then stale), when refs.sys rejects the newest checkpoint copy or every copy (its root count, offset table, root offsets or area), when a checkpoint copy cannot be read (its read fails, it lies past the end of the image, or it carries no CHKP signature), when a checkpoint copy's +0x10 and +0x60 clocks differ, and when the superblock copy the volume is read from is a backup (the primary is not usable), a copy that FAILED its self-checksum (no superblock copy verifies), or one whose checksum cannot be verified"),
+         ('structure chkp --verify', 'decode + consistency checks'),
+         ('structure chkp -vv', 'full forensic dump'),
+         ('structure containers', "geometry + allocator summary; exits 2 when it says the checkpoint copy it reads (or the newest copy) FAILED its self-checksum, when the checkpoint copy in use cannot be verified or has a root 0xc, 7 or 8 that does not verify or cannot be verified, when a checkpoint copy with a higher clock than the copy in use has no root list that can be read (the view is then stale), when refs.sys rejects the newest checkpoint copy or every copy (its root count, offset table, root offsets or area), when a checkpoint copy cannot be read (its read fails, it lies past the end of the image, or it carries no CHKP signature), when a checkpoint copy's +0x10 and +0x60 clocks differ, and when the superblock copy the volume is read from is a backup (the primary is not usable), a copy that FAILED its self-checksum, or one whose checksum cannot be verified"),
+         ('structure containers -v', '+ per-container table')],
+ },
  "usn": {
   "tag": "USN (Change) Journal — file change records",
   "desc": ["Parses the $UsnJrnl:$J change journal: per-record USN, timestamp, reason flags, resolved name,",
@@ -28748,14 +30734,15 @@ CMD_HELP = {
            ("--id ID", "keep one object's events, by its id as `files` prints ObjectRef: HomeOID:FileID for a file, "
                        "OID:0x0 for a directory (or its OID alone);"),
            ("", "$SI, USN, and the MLog rows whose records name it -- by its table, its file id or one of its"),
-           ("", "names, each row says which (a name can be another object's that had it there)"),
+           ("", "names, each row says which (a name can be another object's that had it there); an MLog row is"),
+           ("", "listed under the table its log payload changed, which can be the parent directory's"),
            ("--limit N", "keep only the first N events after filtering+sorting"),
            ("--depth N", "cap the $SI-walk recursion depth (default: full)")],
   "ex": [("timeline --fast --limit 50", "first 50 USN+MLog events (quick)"),
          ("timeline --csv > timeline.csv", "full super-timeline as CSV"),
          ("timeline --file hello.txt", "all events touching hello.txt"),
          ("timeline --source USN --oid 0x701", "USN events of directory 0x701 and of the files created in it"),
-         ("timeline --id 0x701:0x2", "one file's $SI and USN history")],
+         ("timeline --id 0x701:0x2", "one file's $SI, USN and MLog history")],
  },
  "timestomp": {
   "tag": "Timestamp-anomaly detection — experimental/informational, not proof",
@@ -28804,7 +30791,9 @@ CMD_HELP = {
            "ranges they came from and exits 2; with -o it also writes FILE.holes.json listing them. Expect",
            "this often on a sparse image — rc 2 here means read the note, not that something is wrong.",
            "Use --refuse-holes for a strict run: same report, nothing written."],
-  "opts": [("filename | /path", "(positional) the file to extract (full path = direct, no depth limit)"),
+  "opts": [("filename | /path | ID", "(positional) the file to extract (full path = direct, no depth limit); a target "
+                                    "that reads as an id (0x760:0xc) is the id, as --id; a name that reads as one: "
+                                    "/0x760:0xc or --path"),
            ("--path P", "address the file by path (symmetric with details; resolved directly, no depth limit)"),
            ("--id HomeOID:FileID", "address the file by its reference (e.g. 0x760:0xc): its home directory's OID "
                                    "and its ordinal, the journal's FileRef and the ObjectRef column -- no path needed "
@@ -28843,9 +30832,10 @@ CMD_HELP = {
  "reparse": {
   "tag": "Reparse points — symlinks/junctions/WSL + the reparse index",
   "desc": ["Audits reparse points: walks the tree for files with the REPARSE_POINT attribute and decodes",
-           "each buffer (tag, target, WSL UID/GID/mode). --index dumps the reparse index object (0x540)."],
+           "each buffer (tag, target, WSL UID/GID/mode). --index dumps the reparse index (0x540, or its second copy "
+           "0x541 when the first cannot be read)."],
   "opts": [("-v, --verbose", "include the raw reparse-buffer hex / index key bytes"),
-           ("--index", "switch to the reparse INDEX view (OID 0x540) keyed by tag"),
+           ("--index", "switch to the reparse INDEX view (OID 0x540, or 0x541 when 0x540 cannot be read) keyed by tag"),
            ("--tag T", "filter to one reparse tag (0x hex or decimal)"),
            ("--file SUB", "default mode: filter to names containing SUB"),
            ("--json [FILE]", "machine-readable output (stdout, or a FILE)")],

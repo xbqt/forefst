@@ -58,6 +58,7 @@ Record Integrity
   Log records checked: 2039
   Verified:            2039
   Failed:              0
+  Blocks without a record inside this log (between its oldest and newest record): 0
   Control copy 0 (PLCN 0x2c00): verified (in use)
   Control copy 1 (PLCN 0x2c01): verified
 

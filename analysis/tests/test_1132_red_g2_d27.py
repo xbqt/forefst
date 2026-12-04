@@ -711,10 +711,11 @@ if _fill:
 for _i in range(int(os.environ.get("D27_RECORD", "0"))):      # section 12: notes RECORDED by the tool's own function
     forefst._walk_note_damage("red-recorded", "entry %d" % _i)
 _t = os.environ.get("D27_FAIL_VLCNS", "")
-target = [int(x, 16) for x in _t.split(",")] if _t else None
+# one VLCN list, or several separated by ";" (1.14.2 step 10: both copies of a failover pair, 0x540 and 0x541)
+targets = [[int(x, 16) for x in s.split(",")] for s in _t.split(";")] if _t else None
 _orig = forefst.walk_bplus
 def _walk(f, ps, cs, tr, vlcns, *a, **k):
-    if target is not None and list(vlcns) == target:
+    if targets is not None and list(vlcns) in targets:
         open(os.environ["D27_MARK"], "a").write("fired\n")
         raise OSError(5, "planted read failure (decision-27 step)")
     return _orig(f, ps, cs, tr, vlcns, *a, **k)
@@ -731,6 +732,14 @@ else:
 '''
 
 
+def _vlcn_env(fail_vlcns):
+    """One VLCN list (ints), or several (a list of lists: each walk of one of them fails)."""
+    if not fail_vlcns:
+        return ""
+    sets = fail_vlcns if isinstance(fail_vlcns[0], (list, tuple)) else [fail_vlcns]
+    return ";".join(",".join("%x" % x for x in s) for s in sets)
+
+
 def _runner(v, tmp_path, tool, args, prefill=0, fail_vlcns=None, record=0):
     """(rc, out, fired)."""
     runner, mark = str(tmp_path / "d27runner.py"), str(tmp_path / "d27runner.mark")
@@ -739,7 +748,7 @@ def _runner(v, tmp_path, tool, args, prefill=0, fail_vlcns=None, record=0):
     if os.path.exists(mark):
         os.unlink(mark)
     env = dict(os.environ, D27_PREFILL=str(prefill), D27_MARK=mark, D27_RECORD=str(record),
-               D27_FAIL_VLCNS=",".join("%x" % x for x in fail_vlcns) if fail_vlcns else "")
+               D27_FAIL_VLCNS=_vlcn_env(fail_vlcns))
     rc, out = _run(runner, os.path.dirname(tool), tool, v.path, *args, cwd=str(tmp_path), env=env, cli=v.geo.cli)
     return rc, out, os.path.exists(mark)
 
@@ -844,12 +853,21 @@ def test_n338_the_count_of_a_table_that_was_not_read_is_unreadable(vol, table, h
     _rcj0, outj0, _fj0 = _runner(vol, tmp_path, path, [cmd, "--json"])
     j0 = _json_text(outj0, cmd + " --json")
     _fx(isinstance(j0.get(key), int) and not _json_marks_unreadable(j0, key), "undamaged JSON %s=%r" % (key, j0.get(key)))
+    # the reparse index is a failover pair: forefst reads OID 0x541 when 0x540 cannot be read, as refs.sys does (1.14.2,
+    # R8 (b)), so a count NOT read is one where neither copy was read -- both are damaged here (the one-copy case is
+    # test_n338_reparse_count_from_the_second_copy_is_said, below)
+    pages, sets = [(vlcns, plcn)], [vlcns]
+    if table == "reparse":
+        v2, p2 = _oid_root(vol, 0x541)
+        pages.append((v2, p2))
+        sets.append(v2)
     fail = None
     if how == "zeroed":
-        _fx(vol.read(vol.geo.ps + plcn * CS, 4) == b"MSB+", "OID 0x%x's root page is not an MSB+ page" % oid)
-        vol.zero(vol.geo.ps + plcn * CS, 0x4000)
+        for _v, _p in pages:
+            _fx(vol.read(vol.geo.ps + _p * CS, 4) == b"MSB+", "a root page of OID 0x%x is not an MSB+ page" % oid)
+            vol.zero(vol.geo.ps + _p * CS, 0x4000)
     else:
-        fail = vlcns
+        fail = sets
     rc, out, fired = _runner(vol, tmp_path, path, [cmd], fail_vlcns=fail)
     _fx(how == "zeroed" or fired, "the planted walk failure did not fire")
     _keep(rc == 2, "the run exits 2 (the walk recorded a skip or damage)" + _ctx(vol, rc, out))
@@ -858,6 +876,33 @@ def test_n338_the_count_of_a_table_that_was_not_read_is_unreadable(vol, table, h
     _rcj, outj, _fj = _runner(vol, tmp_path, path, [cmd, "--json"], fail_vlcns=fail)
     j = _json_text(outj, cmd + " --json")
     assert _json_marks_unreadable(j, key), "JSON %s=%r is presented as a count" % (key, j.get(key))
+
+
+@IMAGE_ONLY
+@pytest.mark.parametrize("tool", ["fd-fastsummary", "fd-summary"])
+@pytest.mark.parametrize("how", ["zeroed", "raised"])
+def test_n338_reparse_count_from_the_second_copy_is_said(vol, how, tool, tmp_path):
+    """1.14.2 (R8 (b), step 10): OID 0x540 damaged, 0x541 intact -- the count is the copy's, a number, and the line and
+    the JSON say so (`ReparseIndexCopy`); the run exits 2 for the damaged copy. Fails on the tool before step 10, which
+    gave the copy's count without naming it."""
+    path, cmd = _N338_TOOLS[tool]
+    vlcns, plcn = _oid_root(vol, 0x540)
+    fail = None
+    if how == "zeroed":
+        _fx(vol.read(vol.geo.ps + plcn * CS, 4) == b"MSB+", "OID 0x540's root page is not an MSB+ page")
+        vol.zero(vol.geo.ps + plcn * CS, 0x4000)
+    else:
+        fail = vlcns
+    rc, out, fired = _runner(vol, tmp_path, path, [cmd], fail_vlcns=fail)
+    _fx(how == "zeroed" or fired, "the planted walk failure did not fire")
+    _keep(rc == 2, "the run exits 2 (the damaged copy is recorded)" + _ctx(vol, rc, out))
+    val = _label_value(out, "Reparse index")
+    assert re.match(r"^\d+ entries\b", val) and "OID 0x541, the second copy" in val, "Reparse index: %r" % val + _ctx(vol, rc, out)
+    _rcj, outj, _fj = _runner(vol, tmp_path, path, [cmd, "--json"], fail_vlcns=fail)
+    j = _json_text(outj, cmd + " --json")
+    # _json_text gives the internal names (K21): ReparseIndexCopy is reparse_index_copy here
+    assert isinstance(j.get("reparse_index_entries"), int) and j.get("reparse_index_copy") == "0x541", (
+        "JSON reparse_index_entries=%r ReparseIndexCopy=%r" % (j.get("reparse_index_entries"), j.get("reparse_index_copy")))
 
 
 def test_n338_json_reader_accepts_both_forms():

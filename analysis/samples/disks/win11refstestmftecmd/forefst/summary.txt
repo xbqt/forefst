@@ -72,6 +72,7 @@ Volume Detail
   Driver version:     3.14
   Volume created:     2026-05-23T06:04:52.2710301Z
   Last mount (rw):    2026-05-23T11:15:52.2975673Z
+  Volume info flags:  0x0
   Volume state:       NATIVE ReFS 3.14
   Security descs:     15
   Reparse index:      330 entries

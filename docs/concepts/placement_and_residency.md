@@ -67,7 +67,7 @@ The name row's key says which: the `key_flags` u16 at key offset 0x02 takes only
 What splits a record:
 
 - On a volume with hard-link support (boot-sector flag 0x20: on the corpus, every volume formatted at 3.7 or later but one), a cross-directory
-  move or a hard link splits the record. A rename within the same directory does not. The 26100 and Insider drivers can
+  move or a hard link splits the record. A rename within the same directory does not. The Windows 11 24H2 and Insider drivers can
   also split a record on their POSIX-delete and rename-replace paths.
 - On a volume without hard-link support (measured on volumes formatted at 3.4 and those upgraded from them), a move carries the
   whole embedded record to the new directory, so the record stays embedded; the 3.4 volumes measured hold no
@@ -294,8 +294,8 @@ move or a hard link causes; both are ordinary. If the file is later moved back, 
 `extents`, or `snapshot-shared` / `unallocated` when it owns no clusters. Below 2 KiB it is usually inline. On format
 3.10 and earlier main data is never inline, whatever the size.
 
-**Can a hard-linked file have its bytes inline?** Yes: see `index_data_269514.bin` above. On the corpus's 3.14
-volumes (no format from 3.11 to 3.13 is held) about one split file row in five does, a share that varies by volume;
+**Can a hard-linked file have its bytes inline?** Yes: see `index_data_269514.bin` above. On 3.14
+volumes (the test images include no format from 3.11 to 3.13) a minority of split file rows do, varying by volume;
 on format 3.10 and earlier, none.
 
 **`snapshot-shared`: where are the bytes?** In the snapshot's clusters. The live stream owns no allocation until
@@ -322,43 +322,38 @@ Measured on disk across the corpus, and read in the driver.
   +0x319) with 0x30b (3.11), raises STATUS_FILE_SYSTEM_LIMITATION above 128 KiB below that format, keeps the stream
   inline below 0x800 bytes or below 3.11, and converts otherwise; a stream extended repeatedly by the same caller has
   its growth scaled up (up to 16 times, capped at 128 KiB), so it can move to extents before its content reaches
-  2,048 bytes (read in 26100.8115; not tested on disk). `RefsSetAllocationInfo` and `RefsSetEndOfFileInfo` convert
-  only on format 3.11 and later and from 0x800 bytes (26100.8115). The 128 KiB branch is the named-stream limit; the 17134 driver
+  2,048 bytes (read in Windows 11 24H2; not tested on disk). `RefsSetAllocationInfo` and `RefsSetEndOfFileInfo` convert
+  only on format 3.11 and later and from 0x800 bytes (Windows 11 24H2). The 128 KiB branch is the named-stream limit; the Windows 10 1803 driver
   reaches it through `RefsTelemetryUnsupportedADS` and has no `RefsConvertToNonResident` (no 3.7 to 3.10 driver is
-  held). `RefsConvertToNonResident` accepts types 0x80 and 0xB0; its callers in the 26100 and Insider builds are the
+  held). `RefsConvertToNonResident` accepts types 0x80 and 0xB0; its callers in the Windows 11 24H2 and Insider builds are the
   list above; no rename, move or link function calls it, and no driver read has a `ConvertToResident`.
 - The two key_flags values (`{0x01, 0x02}` only, across the corpus), the directory bit, and the value sizes are read
   on disk.
-- Embedded (key_flags 0x01) file rows, over 79 distinct volumes: in extents on all 3,153 (3.4), 442 (3.7), 701 (3.9)
-  and 250 (3.10), none inline; on 3.14, 34,272 of 421,109 in extents, by volume from 0 % (`win11refsmini`, 0 of 9)
-  and 30 % (`winsider`, 14,353 of 47,909) to 96 % (`lab314_64k` and `lab314_4kn`, 611 of 635).
-- Split rows keeping their data inline: 16,164 of 81,760 over 79 distinct volumes (16,191 of 83,485 over all 117 image
-  paths), 14,580 of them on one real Windows volume (`winsider`); the count includes 0-byte records whose `$DATA` is
-  the inline form.
-- The audited 2 TB volume: 51 of 51 key_flags-0x02 file rows explained by a move or a hard link (49 moved, 2
-  hard-linked). The split's driver paths: `RefsLinkFileToSelf`'s callers `RefsSetLinkInfo`, `RefsSetRenameInfo`,
-  `RefsPosixDeleteLink` and `RefsRemoveSupersededTarget` (26100.8115, .9549 and Insider 29574).
-- A controlled move session over a whole volume: of 9,521 files present before and after, 5 changed placement (2 in
-  the same directory, 3 relocated to a new parent) and 0 changed residency; the moved file's `$DATA` record was
+- Embedded (key_flags 0x01) file rows: in extents on every row of 3.4 to 3.10, none inline; on 3.14 a minority in
+  extents, the share varying widely from volume to volume.
+- Split rows keeping their data inline: a minority, most of them on a real Windows installation's volume; 0-byte
+  records whose `$DATA` is the inline form count among them.
+- On an audited 2 TB volume every key_flags-0x02 file row is explained by a move or a hard link. The split's driver paths: `RefsLinkFileToSelf`'s callers `RefsSetLinkInfo`, `RefsSetRenameInfo`,
+  `RefsPosixDeleteLink` and `RefsRemoveSupersededTarget` (Windows 11 24H2 and an Insider build).
+- A controlled move session over a whole volume: of the files present before and after, a handful changed placement
+  (in the same directory or relocated to a new parent) and none changed data residency; the moved file's `$DATA` record was
   byte-identical either side.
-- The upgraded volume: 0 of 262 pre-existing files changed residency; its one inline file is one of three names that
+- The upgraded volume: no pre-existing file changed residency; its one inline file is one of three names that
   appear only after the upgrade.
 - Integrity: two small files written first and then given integrity stayed inline; two created inside an integrity
   directory were in extents, each with a full 4,096-byte cluster (512 and 1,500 bytes).
 - The lab volumes (format 3.14; 4 KiB clusters, 64 KiB clusters, 4 KiB clusters on a 4Kn disk; 2026-09-07): the fixed
   2 KiB boundary on all three; a 131,073-byte ADS on 3.14 (so the 128 KiB cap is a rule of format 3.10 and earlier,
-  read in the driver and not yet witnessed on a volume of that format); the one-way change (the 0-byte pair). On `win11refs8g`
-  (2026-07-05): 161 of 161 extent-backed ADS rebuilt byte-exact, over a 2 KB to 2 MB size sweep and multi-ADS files.
+  read in the driver and not yet witnessed on a volume of that format); the one-way change (the 0-byte pair). On a lab volume
+  every extent-backed ADS rebuilt byte-exact, over a 2 KB to 2 MB size sweep and multi-ADS files.
 - A snapshot alone moves an unmodified 600-byte inline stream to `snapshot-shared`; the order of a rename and a
   cross-directory move leaves no trace in the record (two 500-byte files, renamed then moved and moved then renamed);
   an end of file of 7 or 500 bytes set before any write leaves a stream inline, a 1 MiB allocation leaves a 16-byte
   file in extents.
-- Bit 0x1000 at `val+0x02`, over the 8,353 marker-form `0xB0` rows of 57 images (8,238 named streams and 115
-  stream-snapshot rows): set on the 844 that are not inline (729 extent-backed streams and the 115 snapshot rows),
-  clear on the 7,509 that are (7,505 inline, 4 empty). The field at `val+0x38` is the checksum-type selector, not a
+- Bit 0x1000 at `val+0x02`, over the marker-form `0xB0` rows measured (named streams and stream-snapshot rows): set
+  on every row that is not inline (extent-backed streams and snapshot rows), clear on every inline row. The field at `val+0x38` is the checksum-type selector, not a
   residency field.
-- The placement and residency census behind the observed combinations covers 79 distinct volumes (507,433 file name
-  rows): embedded with inline, extents, empty, snapshot-shared or unallocated data, and split with inline, extents or
+- The placement and residency census behind the observed combinations covers the test volumes' file name rows: embedded with inline, extents, empty, snapshot-shared or unallocated data, and split with inline, extents or
   empty data.
 
 See [how this was verified](../methodology.md) to trace these to the exact images and measurements.

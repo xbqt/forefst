@@ -52,10 +52,11 @@ the row's length; for a compact row it is the **free count** that says which of 
 is in.
 
 The free/used split is self-checking. Each row's free count at `+0x10` must equal its range length at
-`+0x08` minus the number of set bits in the bitmap:
+`+0x08` minus the number of set bits among the bitmap's first `range_length` bits (the bits after the length are not
+clusters and can be set: a region made allocated is filled whole):
 
 ```text
-free_count (+0x10) = range_length (+0x08) - popcount(bitmap)
+free_count (+0x10) = range_length (+0x08) - popcount(the bitmap's first range_length bits)
 ```
 
 This invariant holds on every bitmap row measured across the corpus, which makes it a useful integrity
@@ -93,13 +94,13 @@ checkpoint:
 
 ```text
 free clusters → the recently-deallocated set     ← range parked, not yet reusable
-    ...the allocator consults it (CheckRecentlyDeallocated on 17134,
-       RecentlyDeallocatedForAllocator on 26100) before reusing a range
+    ...the allocator consults it (CheckRecentlyDeallocated in Windows 10 1803,
+       RecentlyDeallocatedForAllocator in Windows 11 24H2) before reusing a range
 checkpoint → EmptyRecentlyDeallocated            ← ranges released to the free pool
 ```
 
-`EmptyRecentlyDeallocated` is called from the checkpoint (`CmsVolume::Checkpoint` on 26100.8115 and .9444,
-`NotifyCheckpointFlushCompletion` on 17134) and at shutdown. Read from those call sites, it is the moment parked
+`EmptyRecentlyDeallocated` is called from the checkpoint (`CmsVolume::Checkpoint` on Windows 11 24H2,
+`NotifyCheckpointFlushCompletion` on Windows 10 1803) and at shutdown. Read from those call sites, it is the moment parked
 ranges become reusable; until it runs, those clusters are off-limits to `AllocateLcns` and their contents stay
 intact. The mask/unmask routines (`UnmaskRecentlyDeallocated`, `MaskUnmaskRecentlyDeallocatedTrim`,
 `DeleteFromRecentlyDeallocatedOrTrim`) manage which parked ranges are still pending.
@@ -204,26 +205,17 @@ summary (its root page): used clusters, and not-allocated clusters (free space p
 ## Evidence
 
 The three-tier model, the bitmap/compact row layouts (variable-length row, bitmap at `+0x18`,
-`1 = allocated`), the `free_count = range_length − popcount(bitmap)` invariant, the tier- and
+`1 = allocated`), the `free_count = range_length − popcount(the first range_length bits)` invariant, the tier- and
 version-dependent Medium format byte, and the v3.4-vs-v3.7+ tier-interaction change are confirmed on the raw-disk
-corpus and corroborated in the driver (the row codec read on 26100 and 17134).
-
-The counts behind the text:
-
-- the row size matches the driver's formula on 4,634 of 4,634 bitmap rows, and the free-count invariant holds on
-  all of them; the compact-row free-count rule resolves 1,061 of 1,061 compact rows (95 volumes);
-- the Medium rows' physical addressing: the Medium span is exactly the volume's physical cluster range on every
-  image measured, and 13,917 live extents on 28 images are marked allocated 99–100 % of the time by their physical
-  cluster against 0–27 % by their VLCN;
-- the tier interaction: Medium ∩ Container = 0 on all 9 v3.4 volumes, and the entire Container span on 86 of 86
-  v3.7+ volumes;
-- the root-12 anomaly is on the four images of the 2 TB "millions of actions" volume (1,368 of 7,063 rows reached
-  from its tier roots sit on a page of another table); on the 91 undamaged images the page-id test rejects nothing.
+corpus and corroborated in the driver (the row codec read on Windows 11 24H2 and Windows 10 1803).
 
 The allocation path is `AllocateLcns` with its `AllocateRange` / `AllocateFromCandidate` /
 `AllocateFromBitmapCandidateCacheAware` helpers, and the recently-deallocated routines named above are present in
 the driver; their lifecycle is read from their call sites only. The "freed but not zeroed" survival behaviour and
 the three recovery tiers are disk-validated. The class refactor (`CmsAllocatorBase` + `CmsGlobalAllocator` →
 unified `CmsAllocator`) and zone expansion are driver readings.
+
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.

@@ -45,6 +45,10 @@ def pairs():
     gl = os.path.join(CONTENT, "glossary.md")
     if os.path.isfile(gl):
         out.append((gl, os.path.join(DOCS, "glossary.md")))
+    # 1.14.2: the "All fields" page build.py generates (field_index.py), a page of its own with no source page
+    fp = os.path.join(CONTENT, "fields.md")
+    if os.path.isfile(fp):
+        out.append((fp, os.path.join(DOCS, "fields.md")))
     # N223 (1.14.0): the three site-only pages build.py copies as they are (home, about, methodology) were in no pair,
     # so no rule -- the LEAK check included -- read them
     for gen_name, src_name in (("_index.md", "home.md"), ("about.md", "about.md"),

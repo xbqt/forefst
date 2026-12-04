@@ -7,80 +7,41 @@ means when you read a volume.
 - The builds read, and how each one was read, are listed on [Driver builds analysed](../methodology/driver_builds.md).
 - The changes between on-disk formats (3.4 to 3.14) are on [Version Evolution](version_evolution.md).
 
-For every Windows 11 26100 build read, the changes are servicing work and the on-disk format is untouched. The
+For every Windows 11 24H2 update read, the changes are servicing work and the on-disk format is untouched. The
 Insider builds change how a few records are written (below).
 
-## What changed, build to build
+## What changed between the builds read
 
-### 26100.8115 to 26100.8521
+Across the Windows 11 24H2 updates read, the changes are servicing work, and nothing on disk changed:
 
-Small. An access-violation fix arrived behind a flag named for fuzzing, and two earlier feature flags were
-**graduated** — the flag was removed and the behaviour became unconditional. The two functions that changed
-most are the ones that find a starting node in a tree and the one that deallocates ranges.
+- **fixes behind servicing flags**: a range check in the memory-mapped read path (a security fix: an offset must be
+  non-negative, must not run past the end, and offset plus length must land exactly on the end), an access-violation
+  fix; and input validation was added for schemas and for the `$EFS` stream;
+- **feature flags graduated** (the flag removed, the behaviour unconditional), and a new flag under which the creation
+  of a table set and of its first stream runs as one action, completed or undone together (read from machine code:
+  that update's symbols are not published);
+- **a mount policy for external disks**: a setting of the system, not of the volume, makes the driver warn about, or
+  refuse to mount, a ReFS volume on a USB, 1394 or removable disk; it writes nothing to the volume;
+- **a paced merge on deletion**: when the log is full, the merge that releases a deleted tree's references is retried
+  later instead of failing; the compression library was updated;
+- **renames that change no behaviour**. What one update called "does this stream have checksums" a later one calls
+  "does this stream use copy-on-write": the code is identical, and the field it reads means *uses copy-on-write*.
+  `EfsSameDesKeyBlob` became `EfsSameAesKeyBlob`. `RefsUpgradeVolume` did not disappear: it was folded into its one
+  caller, and volume upgrade works as before -- a diff that lists only added and removed names would report a removed
+  capability, which would be wrong.
 
-### 26100.8521 to 26100.8972
+Insider builds (development builds, which may change) are rebuilt widely from one to the next, so each statement was
+read in each of them. The choice of the checkpoint copy, the two clocks a log record carries, the checks made when the
+log is opened, the checkpoint's flag bits, the hard-link switch and the boot sector's tests are the same in all. What
+changed:
 
-The largest step: 69 functions changed size, against 6 in the previous step. Almost all of it is
-internal tidying. Two changes are easy to misread, so they are stated precisely here.
+- **the latest Insider build read logs a table deletion with record number 0x2D**, where Windows 11 24H2 and the
+  earlier Insider builds use 0x0F; its replay is the same, and those builds refuse a 0x2D record;
+- the later Insider builds no longer read record 0x16's value (Windows 11 24H2 and the first Insider build read it
+  as a range and do not use it), and read a log record's object id from its key when they decide whether to replay
+  it, and no longer replay a record of the table {0, 0x100} without testing its log position.
 
-**`RefsUpgradeVolume` did not disappear — it was folded into the function that called it.** It had exactly
-one caller; in the newer build that caller absorbed it and grew by roughly 250 lines. Volume upgrade works
-exactly as before. A diff that only lists added and removed names reports this as a removed capability,
-which would be wrong.
-
-**A predicate was renamed, and the new name is more accurate.** What the older build called
-"does this stream have checksums" the newer one calls "does this stream use copy-on-write". The code is
-identical — same field, same callers — so nothing about behaviour changed; Microsoft corrected the name.
-The field it reads means *uses copy-on-write*.
-
-Three other functions were renamed, one of them from a DES key-blob comparison to an AES one (`EfsSameDesKeyBlob`
-→ `EfsSameAesKeyBlob`). Two flags covering trash-table work graduated.
-
-### 26100.8972 to 26100.9444
-
-Small, with one item of substance: a **security fix in the memory-mapped read path**. A new range check
-validates that an offset is non-negative, does not run past the end, and that offset plus length lands
-exactly on the end. It is reached from one function and sits behind a servicing flag. Separately, several
-encryption functions grew; that work is unrelated to the fix.
-
-### 26100.9444 to 26100.9549
-
-No code change: the functions are the same.
-
-### 26100.9549 to 26100.9711
-
-A **mount policy for external disks**: a setting of the system (not of the volume) makes the driver warn about, or
-refuse to mount, a ReFS volume on a USB, 1394 or removable disk; it writes nothing to the volume. Input validation was
-added for schemas and for the `$EFS` stream. Everything this site documents is unchanged.
-
-### 26100.9711 to 26100.9818
-
-A **merge on deletion is paced** (behind a servicing flag): when the log is full, the merge that releases a deleted
-tree's references is retried later instead of failing. The compression library was updated.
-
-The functions behind this site's statements are the same in both builds, compared as decompiled code and as
-instructions, apart from the two merge functions above and the jump-table addresses of one directory function.
-
-### 26100.9818 to 26100.9974
-
-Microsoft has not published the symbols of this build, so it was compared with .9818 by its machine code: every
-function is the same apart from moved addresses, except one changed function and the two new functions of a new
-feature flag. Behind that flag, the creation of a table set and of its first stream runs as one action, completed or
-undone together. Nothing on disk changes.
-
-### Insider 29574 to 29659 to 29683
-
-The Insider line is rebuilt widely between these builds, so each statement was read in each build rather than
-compared. The choice of the checkpoint copy, the two clocks a log record carries, the checks made when the log is
-opened, the checkpoint's flag bits, the hard-link switch and the boot sector's tests are those of 29574.
-
-What changed:
-
-- **29683 logs a table deletion with record number 0x2D**, where every earlier build read uses 0x0F; its replay is the
-  same, and 26100, 29574 and 29659 refuse a 0x2D record.
-- 29659 and 29683 no longer read record 0x16's value (26100.9818 and 29574 read it as a range and do not use it).
-- 29659 and 29683 read a log record's object id from its key when they decide whether to replay it, and no longer
-  replay a record of the table {0, 0x100} without testing its log position.
+Which update each change came with is kept in the project's records (`analysis/site_values.md` in the repository).
 
 See [MLog](../structures/mlog.md).
 
@@ -90,7 +51,7 @@ These are two different numbers, and they are easily confused:
 
 - **The volume's format** — what the filesystem on the disk actually is; the newest format any released
   Windows writes is **3.14**.
-- **The driver's version** — which build of `refs.sys` is doing the reading. A preview driver (Insider 29574)
+- **The driver's version** — which build of `refs.sys` is doing the reading. A preview driver (an Insider build)
   reports a *maximum supported version* of **3.15**.
 
 A driver also records itself on the volume: `$VOLUME_INFORMATION` keeps the driver of the last mount that wrote to
@@ -99,14 +60,14 @@ blocker, leaves it, and a later writing mount by another driver replaces it). So
 mount was by a preview build carries format 3.14 and driver 3.15 — a signal that a preview build wrote to it, which
 says nothing about the format.
 
-**No volume of the corpus is formatted 3.15: 3.15 is the highest format the Insider 29574 driver reports it can write, not the format of any volume here.**
+**3.15 is the highest format an Insider build reports it can write, not the format of any volume measured.**
 
 See [Volume Information](../structures/volume_info.md) for the two fields and
 [Format Support](../format_support.md) for what has been measured on what.
 
 ## What this means for reading a volume
 
-Nothing on disk changed across the Windows 11 26100 builds. Every structure this site documents is identical in all
+Nothing on disk changed across the Windows 11 24H2 updates. Every structure this site documents is identical in all
 of them, among them:
 
 - how a record is framed, and where a directory's flag lives;
@@ -117,7 +78,7 @@ of them, among them:
 So **a volume written by any of these builds is read the same way**, and an
 examiner does not need to know which servicing update wrote a volume in order to interpret it. A volume an
 Insider build wrote can hold what no released build writes: Insider checkpoint records carry an attestation area
-([Checkpoint](../structures/chkp.md)), and a log written by 29683 records a table deletion as 0x2D.
+([Checkpoint](../structures/chkp.md)), and a log written by the latest Insider build read records a table deletion as 0x2D.
 
 ## The functions that change a file's storage
 
@@ -138,7 +99,7 @@ functions that change a file's storage, what each one changes, which builds have
 | `RefsMoveFile` | **placement only** (a split, on volumes with hard-link support) | all | yes — controlled before/after move |
 | `RefsAddLink` / `RefsRemoveLink` / `RefsSetLinkInfo` | **placement only** | all | yes — a hard-linked pair: two names, one backing, its data inline |
 | `RefsAddAllocationForResidentWrite` | **residency** — the gate itself | all | yes — the largest inline main stream read on 3.11+ volumes is 2,047 B |
-| `RefsConvertToNonResident` | **residency** — inline → extents | v3.14-era only; **absent from win10 17134** | — |
+| `RefsConvertToNonResident` | **residency** — inline → extents | v3.14-era only; **absent from Windows 10 1803** | — |
 | `RefsCreateStreamSnapshot` | residency (snapshot) | v3.14-era | yes — 12 small snapshotted streams |
 | `RefsSetEncryption` | residency (EFS) | v3.14-era | yes — 13 encrypted files, all extent-backed |
 | `RefsDuplicateExtents` | residency (block clone) | v3.14-era | — |
@@ -147,14 +108,14 @@ functions that change a file's storage, what each one changes, which builds have
 | `RefsSetAllocationInfo` / `RefsSetEndOfFileInfo` | residency, when the size set is 2 KiB or more | v3.14-era | the allocation, yes — one lab file; the end of file set before any write, no (see below) |
 | `RefsReplaceDataAttribute` | residency | v3.14-era | — |
 | `RefsChangeResidentStreamIntegrity` | none — enabling integrity leaves an inline stream inline | all | yes — controlled lab pair (below) |
-| `RefsTelemetryUnsupportedADS` | none — reports the 128 KiB **named-stream** cap | win10 17134 | — |
+| `RefsTelemetryUnsupportedADS` | none — reports the 128 KiB **named-stream** cap | Windows 10 1803 | — |
 | `RefsCheckValidResidentDataAttribute` | none — validates a resident `$DATA` | v3.14-era only | — |
 
 The rows marked "residency" are exactly the callers of `RefsConvertToNonResident` — the complete set, taken
 from every call site in the v3.14 decompilation.
 
-**No rename, move or link function is in it**: none of those function bodies contains a call, on win11 26100 or win10
-17134, by a scan control-tested against six known callers. Nor is `RefsChangeResidentStreamIntegrity`: a stream
+**No rename, move or link function is in it**: none of those function bodies contains a call, in Windows 11 24H2 or
+Windows 10 1803, by a scan control-tested against six known callers. Nor is `RefsChangeResidentStreamIntegrity`: a stream
 written first and given integrity afterwards stays inline, while a file *created* in a directory that already has
 integrity on is extent-backed from the start (a creation path, not a conversion).
 
@@ -188,7 +149,7 @@ whole (measured on several volumes, a lab volume among them).
 *Why* the split is required is a different claim. The usual explanation — that only the split layout has the
 `value+0x08` field carrying the frozen creation-directory home — is an **inference**.
 
-`RefsMoveFile` (win11 26100 @`1400e9500`, 277 lines) calls `MsReparentChildTable`, `RefsCreateFileId2`,
+`RefsMoveFile` (Windows 11 24H2, 277 lines) calls `MsReparentChildTable`, `RefsCreateFileId2`,
 `RefsDeleteFileId2`, `RefsConvertToStandardInfoExternalId` and `RefsPersistNextFileId`; it references no such
 offset, and contains no call to `RefsAddLink` or `RefsRemoveLink` at all. The observation stands; the mechanism does
 not yet have a driver citation.
@@ -219,18 +180,17 @@ Edge download's 128-byte `Zone.Identifier` stayed inline. In the driver both pat
 
 ## Evidence
 
-- **Static:** `refs.sys` win10 17134 (v3.4), win11 26100 and 26100.8521 (v3.14), Insider 29574. The caller set is
-  taken from every call site in the v3.14 decompilation (re-listed on 26100.8115), and the absence scan was
-  control-tested against six known callers. The set-allocation and set-end-of-file conversions test the size set
-  against 0x800 on format 3.11+ (26100.8115).
-- **On disk:** 79 distinct volumes. The controlled witnesses are a before/after cross-directory move, a hard-linked
+- **Static:** `refs.sys` of Windows 10 1803 (v3.4), of Windows 11 24H2 (v3.14) and of an Insider build. The caller set
+  is taken from every call site in the v3.14 decompilation (listed again on a second update), and the absence scan
+  was control-tested against six known callers. The set-allocation and set-end-of-file conversions test the size set
+  against 0x800 on format 3.11+.
+- **On disk:** the test volumes. The controlled witnesses are a before/after cross-directory move, a hard-linked
   300-byte pair whose two names resolve to one backing, and a lab volume with three arms of 512- and 1,500-byte
   files: integrity enabled after the write (inline), created under integrity (extents, a full cluster) and a control
   (inline). The snapshot and encryption witnesses are file populations rather than controlled pairs.
-- **The counts behind the text:** the rename, move and link function bodies scanned are 17 on win11 26100 and 18 on
-  win10 17134, 0 with a call; on the v3.4 volume upgraded to v3.14, 0 of 262 pre-existing files changed residency; 44
-  of the 86 sub-2 KiB extent-backed main streams on format 3.11+ volumes have no identified trigger; a move without
-  hard-link support kept the record embedded on 8 volumes.
+
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: FS_MOVE_RA_002, FS_RESD_SA_001, FS_RESD_SA_002, GN_VCB_SA_001, MD_ADS_RA_003, MD_DATA_RA_025,
                MD_EFS_RA_003, MD_SI_RA_007 -->

@@ -60,7 +60,7 @@ large volumes whose root is an inner node; where the record lives on those is no
 | Offset | Size | Field | Values |
 |--------|------|-------|--------|
 | `0xA0` | u32 | flags word (container-manager state, not part of the policy) | `0x07` on a v3.4-format volume, `0x0F` from v3.7 on |
-| `0xA4` | u16 | format | ReFS 3.14 (refs.sys 26100 and Insider): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (refs.sys 17134): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX |
+| `0xA4` | u16 | format | ReFS 3.14 (Windows 11 24H2 and Insider): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX |
 | `0xA6` | i16 | level | signed (e.g. 9 for LZ4) |
 | `0xA8` | u32 | chunk size | bytes (e.g. `0x10000` = 64 KiB) |
 
@@ -92,7 +92,7 @@ The three `≤100` fields are percentage thresholds (exact per-field meaning is 
 `+0xac`/`+0xb0`/`+0xb4` (ratios), and `+0xb8` (flags), written by `SetDefaultCompressionParameters` and read back by
 `MsGetVolumeCompressionParameters`.
 
-The 26100 and Insider drivers fill `CmsVolumeContainer+0x50` onwards from the root data, so on the page the three
+The Windows 11 24H2 and Insider drivers fill `CmsVolumeContainer+0x50` onwards from the root data, so on the page the three
 thresholds and the flags sit at `0xD4`, `0xD8`, `0xDC` and `0xE0` (a driver reading, not measured on disk).
 
 Each algorithm has its own default level and validity window:
@@ -118,12 +118,12 @@ When the chunk is 0, the driver substitutes the volume cluster size if policy fl
 if it is clear (see [cluster and page size](cluster_page_size.md)).
 
 Setting the policy is journaled, so it survives a crash mid-write: it is recorded by [MLog](../structures/mlog.md)
-redo opcode `0x27` (`RedoSetDefaultCompressionParameters`; the 17134 driver has no such opcode). `AddRedoRecord` is
+redo opcode `0x27` (`RedoSetDefaultCompressionParameters`; the Windows 10 1803 driver has no such opcode). `AddRedoRecord` is
 called with 7 values; the redo handler requires at least 6 and optionally reads the 7th (the flags field).
 
 ## Algorithms and driver dispatch
 
-The 26100 driver supports three live compression formats behind a vtable. `CmsCompression::InitializeLibrary` builds a
+The Windows 11 24H2 driver supports three live compression formats behind a vtable. `CmsCompression::InitializeLibrary` builds a
 dispatch table indexed by format value (index 0 is unused):
 
 ```text
@@ -137,8 +137,8 @@ calls `DecompressBuffer` through vtable offset `+0x30`.
 
 **A requested LZ4 can become LZ4QAT.** `PopulateUserCompressionParameters` does `if (fmt == 1 && qat) fmt = 3;`,
 where `qat` is set when the driver initialised its `CfQat` device at load (`CmsCompressionLZ4QAT::Initialize`), and
-`CompressVolume` turns 3 back into 1 when that device is absent or for chunks above 64 KiB (26100.9444; the same on
-Insider 29574). The redo record of a default-parameters change logs the requested format; the promoted one goes into
+`CompressVolume` turns 3 back into 1 when that device is absent or for chunks above 64 KiB (Windows 11 24H2; the same on
+an Insider build). The redo record of a default-parameters change logs the requested format; the promoted one goes into
 the driver's in-memory default, and whether it reaches `0xA4` was not traced (no volume measured carries 3). A tool
 must treat 1 and 3 as the same block format (see decompressors below).
 
@@ -279,15 +279,15 @@ yet validated against an on-disk compressed range, and no real compressed cluste
 through LZ4 or ZSTD. In the lab, a dedup job on a volume enabled for compression deduplicated data and compressed none;
 why is not established, and no lab to produce a compressed container is planned.
 
-The tools therefore read no compressed container: `refsanalysis containers` lists each one with the reason, and a read
+The tools therefore read no compressed container: `structure containers` lists each one with the reason, and a read
 into one is a recorded skip (exit 2); of compression they report the policy only.
 
 Still open:
 
 - an on-disk header witness (no volume measured holds a compressed container);
 - the code that writes the root data back to the page (the load is read);
-- the header layout on other drivers: the 17134 driver (ReFS 3.4) has a different codec set and its own
-  `RedoAddCompressionUnitOffsets` handler, and the layout above was read on 26100 builds only.
+- the header layout on other drivers: the Windows 10 1803 driver (ReFS 3.4) has a different codec set and its own
+  `RedoAddCompressionUnitOffsets` handler, and the layout above was read on Windows 11 24H2 only.
 
 ## Cross-references
 
@@ -303,28 +303,27 @@ Still open:
 ## Evidence
 
 - **The policy record** at Container Table root `0xA0`–`0xA8` is measured on disk, with clean before/after images
-  across LZ4 and ZSTD. Over the 85 corpus volumes whose Container Table root is a leaf, the flags word reads `0x07` on
-  13 of 13 v3.4 pages and `0x0F` on 72 of 72 v3.7+ pages; the four 2 TB volumes whose root is an inner node read
-  `0x4004` there, a different frame. Ten volumes have a policy configured: format 1 (LZ4) on 7, 2 (ZSTD) on 3, levels
-  1–15, chunk sizes 4, 32, 128 and 256 KiB. Format 3 has no on-disk instance.
-- **The codec numbering** is read on the refs.sys 26100 builds (twice) and Insider 29574 (once); 17134 numbers its
-  codecs 2 LZNT1, 3 XPRESS, 4 XPRESS_HUFF, 5 LZX (twice). The 26100 driver embeds the ZSTD and LZ4 libraries; the
-  17134 driver has LZNT1, LZX, XPRESS and XPRESS_HUFF classes instead.
-- **The dispatch and the decoders** are read on 26100.8115: `CmsCompression::InitializeLibrary`, `GetCompressionClass`,
-  the LZ4→LZ4QAT promotion (`PopulateUserCompressionParameters`; on 26100.9444 `SetDefaultCompressionParameters` logs
+  across LZ4 and ZSTD. Where the Container Table root is a leaf, the flags word reads `0x07` on
+  v3.4 and `0x0F` on v3.7+; on a root that is an inner node the same bytes are a different frame. The policies measured
+  use format 1 (LZ4) or 2 (ZSTD), levels 1–15 and chunk sizes of several values between 4 and 256 KiB. Format 3 has no on-disk instance.
+- **The codec numbering** is read twice in Windows 11 24H2 and once in an Insider build; Windows 10 1803 numbers its
+  codecs 2 LZNT1, 3 XPRESS, 4 XPRESS_HUFF, 5 LZX (twice). The Windows 11 24H2 driver embeds the ZSTD and LZ4 libraries; the
+  Windows 10 1803 driver has LZNT1, LZX, XPRESS and XPRESS_HUFF classes instead.
+- **The dispatch and the decoders** are read on Windows 11 24H2: `CmsCompression::InitializeLibrary`, `GetCompressionClass`,
+  the LZ4→LZ4QAT promotion (`PopulateUserCompressionParameters`; on Windows 11 24H2 `SetDefaultCompressionParameters` logs
   the requested format), `CmsCompressionZSTD::DecompressBuffer` with `ZSTD_decompressDCtx` and the
   inlined LZ4 block decoder. Slot `+0x30` of the LZ4 and LZ4QAT vtables holds the same function, read from the driver
   binary.
 - **The container flags** (`0x2` compressed, `0x8` compacted, `0x80`|`0x800` a needed Container Index row missing) are
-  read twice (26100.8115 and 26100.9444, with 17134 cross-checks); no corpus Container Table row carries any of them.
-- **The header rows** as Container Index rows of key type 7, and the split percentage, are read on 26100.9444 and
-  26100.8115. The header's field meanings, the end-position array, the raw-unit rule, the verify-first order and the
-  per-unit checksum type are read on 26100.8115 (`MakeNextHeader`, `CompressContainerBufferWithSoftware`,
+  read twice (Windows 11 24H2, with Windows 10 1803 cross-checks); no corpus Container Table row carries any of them.
+- **The header rows** as Container Index rows of key type 7, and the split percentage, are read in two updates of
+  Windows 11 24H2. The header's field meanings, the end-position array, the raw-unit rule, the verify-first order and the
+  per-unit checksum type are read on Windows 11 24H2 (`MakeNextHeader`, `CompressContainerBufferWithSoftware`,
   `CompactedRangeToCompressedRange`, `ReadAndDecompressCompressedRange`, `GetChecksumTypeForStreams`,
   `CompressVolume`). None of this is checked against disk.
-- **The journaling opcodes**: `0x27` (`RedoSetDefaultCompressionParameters`, 26100 and Insider builds) for the policy,
-  and `0x1a` for header-row inserts, whose writer `InsertContainerCompressionHeaders` names it on 26100.9818 and
-  Insider 29683.
+- **The journaling opcodes**: `0x27` (`RedoSetDefaultCompressionParameters`, Windows 11 24H2 and Insider builds) for the policy,
+  and `0x1a` for header-row inserts, whose writer `InsertContainerCompressionHeaders` names it on Windows 11 24H2 and
+  on the latest Insider build read.
 - **The visibility and the dedup-engine requirement** are measured in the lab, on five stages of one v3.14 volume
   (the policy set with `refsutil compression /c`, then a dedup job): `fsutil` and `Get-Volume` showed nothing; the job
   deduplicated 35.8 MiB and compressed 0 bytes; `Get-ReFSDedupStatus` printed LZ4, level 1, chunk 0 B where the policy

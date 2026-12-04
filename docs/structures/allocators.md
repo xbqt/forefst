@@ -2,6 +2,8 @@
 
 ReFS tracks free and allocated clusters with a three-tier allocator hierarchy.
 
+> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
+
 All three tiers share schema 0xe010 and one on-disk row format (only the format byte at +0x15 differs: the Medium
 tier writes 2 on v3.7 and later); they differ in which region of the volume they manage and how their addresses are
 resolved.
@@ -22,26 +24,33 @@ covering 16,384 clusters; rows of 152 bytes (1,024 clusters) and 32 bytes (12 an
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 8 | Range start (LCN) (u64) | First cluster of the managed range |
+| 0x00 | 8 | Range start (LCN) (u64) | First cluster of the managed range. With the length, the row's key: the key is the value's first 16 bytes, stored once |
 | 0x08 | 8 | Range length (clusters) (u64) | Number of clusters in the range |
 | 0x10 | 2 | Free count (u16) | Free clusters. **Saturates at 0xFFFF** — it does not wrap. A bitmap row can never reach that (its range is at most 16,384 clusters), so saturation only shows up on compact rows |
 | 0x12 | 2 | Flags (u16) | **Bit 0 = "this row carries a bitmap"**. See Row Flags below |
 | 0x14 | 1 | Bitmap offset (u8) | Where the bitmap starts: **0x18** when the row has one, **0x00** when it does not |
-| 0x15 | 1 | Format byte (u8) | **1** for the Container and Small tiers on every version; **1** for Medium on v3.4 and **2** on v3.7+ |
-| 0x16 | 2 | Allocated-count hint (u16) | A running count the driver keeps, where **0xFFFF means "the whole range"**. It is a hint, not an authority — see the warning below |
+| 0x15 | 1 | Format byte (u8) | **1** for the Container and Small tiers on every version; **1** for Medium on v3.4 and **2** on v3.7+: it belongs to the Medium allocator's rows -- 1, or 2 when the region carries its flag 0x200 |
+| 0x16 | 2 | Allocated-count hint (u16) | Written only with the Medium allocator's flag 0x200, where **0xFFFF means "the whole range"**: a hint, not a count -- see the warning below. On a row the Windows 10 driver wrote it is a 16-bit stamp of the checkpoint clock plus one, not a count |
 | 0x18 | `ceil(len/8)` | Allocation bitmap (bits) | 1 bit per cluster; 1 = allocated |
 
-**Invariant**: `free_count = range_length - popcount(bitmap)` — holds on every bitmap row across the corpus.
+**Invariant**: `free_count = range_length - popcount` over the bitmap's first `range_length` bits -- the free count
+counts the bits of the row's length only; bits after the length can be set (a region made allocated is filled whole)
+and are not clusters.
 
 > **Do not compute capacity from the field at +0x16.** It is a hint the driver maintains alongside the bitmap and
-> lets drift: across the corpus it disagrees with the row's own bitmap on about one bitmap row in six. The driver
-> carries routines to rebuild it and to mark it out of sync, which suggests a cached statistic. Count
+> lets drift, written only on the Medium allocator's rows (a stamp of the checkpoint clock on a row the Windows 10
+> driver wrote). The driver carries routines to rebuild it and to mark it out of sync, which suggests a cached statistic. Count
 > clusters from the **bitmap** instead — that is the authority.
 
 To count clusters without ever reading a saturating or drifting field:
 
 - **bitmap row** → allocated = `popcount(bitmap)` over exactly `range_length` bits; free = `range_length - popcount`.
 - **compact row** → the range is uniform, so it is all one or all the other.
+
+When the Windows 11 24H2 driver writes an allocator row whose bitmap disagrees with its free count, it reports the
+inconsistency and writes the row unchanged, so a region with a free count of 0 and a wholly set bitmap is a full
+region. Insider builds (development builds; may change): the driver also forces such a region fully allocated, so on
+a volume an Insider build wrote, that form can also be the repair of an inconsistent row.
 
 ### Compact Row — 24 bytes
 
@@ -79,15 +88,20 @@ It sits at the offset named in the table's index-root descriptor (`page + 0x50 +
 |------|-------|
 | 1 | Clusters covered |
 | 2 | Clusters not allocated |
+| 7-51 | The Medium allocator's zone entries (below) |
 
 **Slot 2 is not Windows' free figure.** Windows' `fsutil fsinfo refsinfo` splits the unallocated clusters into *Free
 Clusters* and *Total Reserved*, and slot 2 is their **sum**: on a ReFS 3.4 volume captured unchanged after that
-command ran, slot 2 equals Windows' free plus reserved clusters exactly (the figures are in the Evidence section). The
+command ran, slot 2 equals Windows' free plus reserved clusters exactly (the figures are kept in the project's records). The
 reserved share is recorded in none of the summary's slots.
 
 What follows from slot 1 − slot 2 is exactly Windows' **used** (total − free − reserved): the same number of clusters
 by both counts. That used figure counts everything the Medium tier does not hold as unallocated — on ReFS 3.4 that
 includes the ranges the other two tiers span.
+
+Slots 7-51 of the Medium allocator's summary hold up to 20 entries {start, length, packed word}: the volume's
+allocation zones as the driver stores them; the packed word holds the zone's allocation type, how it shares its range
+with another zone, and a third field the driver recomputes when it reads them back.
 
 This is the number ReFS itself works from, and it costs a single page read — no tree walk.
 `refsanalysis.py <image> allocators` prints it **beside** the totals recomputed from the rows, because the two can
@@ -98,7 +112,7 @@ legitimately differ and the difference is informative:
 - If **both** numbers disagree, that points at a damaged volume — for example a truncated container table, where much
   of the volume is no longer mapped at all.
 
-Across the corpus the summary and the recomputed rows agree on about 95 % of the tier readings, and every difference
+The summary and the recomputed rows agree on most tier readings measured, and every difference
 falls into one of those two explained cases.
 
 ## The three tiers
@@ -177,7 +191,8 @@ number.
 
 The on-disk row format is unchanged across versions despite a driver refactoring. The v3.4 driver split allocator
 logic across the `CmsAllocatorBase` and `CmsGlobalAllocator` classes; v3.14 merged these into a single
-`CmsAllocator` class and expanded the number of allocation zones from 9 to 13.
+`CmsAllocator` class; an earlier static reading counted 9 and 13 allocation zones there -- another count than the zone
+entries the summary stores (at most 20): what the 9 and 13 count was not re-read.
 
 Relevant driver routine: `Allocate` (the general allocation routine that finds free page groups in the bitmap).
 `MsAllocateObjectId` is not an allocator routine: it draws a new OID from the Object Table's counter
@@ -215,21 +230,10 @@ python3 forefst.py <image> summary                # the capacity line, from the 
 The three-tier hierarchy, the bitmap/compact row layouts, and the `free_count` invariant are decoded from the disk
 across the corpus and corroborated in the driver (`CmsAllocator` / the v3.4 `CmsAllocatorBase` +
 `CmsGlobalAllocator` split). The Small Allocator's real-LCN bootstrap exception (roots 7, 8, 12) is confirmed on the
-disk and in the driver. The 9→13 allocation-zone expansion is from static analysis of the v3.14 driver.
+disk and in the driver. The 9 and 13 allocation zones are an earlier static reading of the drivers, not re-read.
 
-The counts behind the text:
-
-- the `free_count` invariant holds on 4,634 of 4,634 bitmap rows (95 images); the compact-row discriminator resolves
-  1,061 of 1,061 compact rows;
-- the hint at +0x16 disagrees with its row's own bitmap on 742 of 4,634 bitmap rows across the corpus;
-- the tiers: Medium ∩ Container = 0 on all 9 v3.4 volumes, and the entire Container span on 86 of 86 v3.7-and-later
-  volumes;
-- the worked example of slot 2 is `win10refsmini` (ReFS 3.4), captured unchanged after `fsutil fsinfo refsinfo`
-  ran: slot 2 = 327,420 clusters = 244,188 free + 83,232 reserved, and slot 1 − slot 2 = 180,484 clusters, Windows'
-  used figure, by both counts;
-- the summary and the recomputed rows agree on 268 of 281 tier readings; each of the 13 differences is one of the
-  two explained cases;
-- the summary's cluster count equals the volume's length from the boot sector on 117 of 117 corpus volumes.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

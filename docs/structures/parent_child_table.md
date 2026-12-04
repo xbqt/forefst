@@ -69,6 +69,10 @@ directory's own per-object B+-tree must be read via the Object Table.
 The table is read via [CHKP](chkp.md) **root #4**, not the Object Table — it has no
 OID-table entry. Row count scales with the volume's directory count.
 
+A Parent-Child row is not proof that its child still exists: when a directory is moved and later deleted, the link
+to the directory it was moved out of can remain. For a directory that exists, every row measured names the directory
+that lists it.
+
 ## Raw example
 
 The first Parent-Child row on a v3.14 image — the root directory `0x600` mapped to FS Metadata `0x520` — is 48 bytes (16-byte header + 32-byte key/value):

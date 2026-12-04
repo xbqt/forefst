@@ -13,13 +13,17 @@ It imports its parsing layer from [`forefst.py`](forefst.md) and never modifies 
 
 > **Status.** refsanalysis is a lab tool, and 1.14.0 is its last release. It runs only with forefst 1.14.0: with
 > another forefst it writes one line naming both versions and exits 1 (the command does not run), so it does not run
-> with a later forefst. To use it, take both tools from the 1.14.0 release (tag `v1.14`). Its structure views are
-> to move into forefst, as a `structure` command.
+> with a later forefst. To use it, take both tools from the 1.14.0 release (tag `v1.14`). Four of its views run in
+> forefst: `forefst.py IMG structure boot|supb|chkp|containers` prints what `boot`, `supb`, `chkp` and `containers`
+> print here, with the same options, the superblock's +0x68 labelled its generation and its self-descriptor length
+> by its size, and the boot sector's +0x2a, its flag texts and `--verify`'s checks, the checkpoint's version byte
+> and the Container Table's flag 0x2000 read as refs.sys reads them
+> ([`structure`](forefst.md#structure--one-bootstrap-structure-field-by-field)).
 
 > **Known issues of refsanalysis 1.14.0.** Two: compressed and compacted containers are not read
 > (`containers` lists them with the reason, and a read into one is a recorded skip); and `objects` names every
 > Object Table entry from 0x700 up "Directory/File", where those entries are directories (a file has no object id). The full list, with what to do,
-> of forefst is in [Known issues in 1.14.1](known_issues.md).
+> of forefst is in [Known issues in 1.14.2](known_issues.md).
 
 ## Invocation
 

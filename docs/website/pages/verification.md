@@ -35,7 +35,8 @@ them; Microsoft's `refsutil` (Windows 10 and Windows 11) was decompiled alongsid
 
 - The builds read: Windows 10 1803 (17134, format 3.4), eight builds of the Windows 11 26100 line (26100.8115 to
   26100.9974, format 3.14) and three Insider builds (29574, 29659 and 29683).
-- The formats 3.7, 3.9 and 3.10 are read on disk only: the drivers of their Windows releases are not held.
+- The formats 3.7, 3.9 and 3.10 are read mostly on disk: the drivers of Windows 11 21H2, 22H2 and 23H2 (22000.282,
+  22621.378, 22621.7714) were read for a few questions only.
 - The list, with how each build was read and the volumes each is known to have written, is on
   [Driver builds analysed](/verification/driver_builds/).
 
@@ -43,7 +44,7 @@ them; Microsoft's `refsutil` (Windows 10 and Windows 11) was decompiled alongsid
 byte-identical copies are set aside).
 
 - The **3.14** volumes include volumes formatted at 3.14 and volumes upgraded to it from 3.4 and 3.9.
-- The intermediate formats (**3.7, 3.9, 3.10**) are one volume each, validated on disk only.
+- The intermediate formats (**3.7, 3.9, 3.10**) are one volume each, validated mostly on disk.
 - **Both cluster sizes** (4 KiB and 64 KiB) are exercised on 3.4 and 3.14; the 3.7, 3.9 and 3.10 volumes use
   4 KiB.
 - The **metadata checksum** is CRC64 on every format, and SHA-256 on four 3.14 volumes formatted with it.

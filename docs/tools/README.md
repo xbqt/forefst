@@ -45,6 +45,8 @@ or OID.
 
 ## `refsanalysis.py` subcommands
 
+> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](refsanalysis.md)).
+
 `refsanalysis.py <image> <subcommand> [options]` (the default subcommand is `summary`).
 
 | Group | Subcommands |
@@ -57,7 +59,7 @@ or OID.
 
 Per-subcommand flags and examples are on the [forefst.py](forefst.md) and [refsanalysis.py](refsanalysis.md)
 pages, or from each tool's built-in `--help` (`forefst.py <image> <cmd> --help`). What the tools do not read or do not
-check in this release, with what to do: [Known issues in 1.14.1](known_issues.md). What a script that reads their
+check in this release, with what to do: [Known issues in 1.14.2](known_issues.md). What a script that reads their
 output must change from one release to the next: [Migrating between releases](migration.md).
 
 ## Constraints and provenance

@@ -10,6 +10,8 @@ that justifies it.
 
 The claim behind every row is cited in the [Evidence](#evidence) section at the bottom, keyed to the same goal.
 
+> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](refsanalysis.md)).
+
 ## One parsing core, two front ends
 
 Both tools share a single parsing core. `bootstrap()` opens the image, parses the
@@ -37,7 +39,7 @@ timeline entry looks wrong, run the inspector on that object and read the bytes 
 | Goal | Tool command | Artifact | Doc page |
 |------|--------------|----------|----------|
 | Volume version / state | `refsanalysis.py IMG summary` · `forefst.py IMG summary` | CHKP volume-state flags (0x002 / 0x602 / 0x682 …), VBR version | [version detection](../concepts/version_detection.md), [CHKP](../structures/chkp.md) |
-| Native vs upgraded discrimination | `refsanalysis.py IMG chkp -vv` · `forefst.py IMG integrity` (Redundancy section) | CHKP bit 0x080; VBR 0x2A / 0x2C / 0x48; backup-boot version mismatch | [version detection](../concepts/version_detection.md), [redundancy](../concepts/redundancy.md) |
+| Native vs upgraded discrimination | `forefst.py IMG structure chkp -vv` · `forefst.py IMG integrity` (Redundancy section) | CHKP bit 0x080; VBR 0x2A / 0x2C / 0x48; backup-boot version mismatch | [version detection](../concepts/version_detection.md), [redundancy](../concepts/redundancy.md) |
 | Per-file MACB + attributes (timeline) | `forefst.py IMG files --csv out.csv` · `forefst.py IMG files --body t.body` · `… --json` | The file's type-0x30 name row: the `$SI` at value+0x28 when the record is embedded, a cached copy at value+0x10 when it is split (Created / Modified / Changed / Accessed at `$SI` 0x00–0x18) | [directory entries](../structures/directory_entries.md), [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) |
 | Single object's full attribute dump | `forefst.py IMG details /path` · `… details 0x705` · `refsanalysis.py IMG attributes` | All embedded sub-records of one file or directory (markers 0x80000001 / 0x80000002) | [attributes](../concepts/attributes.md), [Object Table](../structures/object_table.md) |
 | Search for a file by name | `forefst.py IMG search "*.docx"` · `… search rx --regex` | Type-0x30 filename keys (full long name; ReFS has no 8.3 entry) | [directory entries](../structures/directory_entries.md) |
@@ -58,7 +60,7 @@ timeline entry looks wrong, run the inspector on that object and read the bytes 
 | Metadata / checksum integrity | `forefst.py IMG integrity --checksums` · `… --fullchecksums` | Page-reference Merkle tree; CRC64 (cktype 2) / SHA-256 (cktype 4) | [checksum architecture](../concepts/checksum_architecture.md), [Integrity State](../structures/integrity_state.md) |
 | Raw metadata export ("dump the $MFT") | `forefst.py IMG export -o DIR` · `… --what btree,usn,mlog` | SHA-256-sealed VBR / CHKP / SUPB / MLog / USN / B+-tree forest + manifest | [Object Table](../structures/object_table.md), [page header](../structures/page_header.md) |
 | System-table inspection | `refsanalysis.py IMG schema` · `… objects` · `… containers -v` · `… parentchild` | Schema (roots 3 / 9), Object (0 / 5), Container (7 / 8), Parent-Child (root 4) | [Schema Table](../structures/schema_table.md), [system OIDs](../structures/system_oids.md), [Parent-Child Table](../structures/parent_child_table.md) |
-| Boot-sector read / repair | `refsanalysis.py IMG boot -vv` · `… bootedit repair --dry-run` | VBR fields + ROR1+ADD self-checksum at 0x16 | [VBR](../structures/vbr.md) |
+| Boot-sector read / repair | `forefst.py IMG structure boot -vv` · `refsanalysis.py IMG bootedit repair --dry-run` | VBR fields + ROR1+ADD self-checksum at 0x16 | [VBR](../structures/vbr.md) |
 
 ## Two NTFS readings that are wrong on ReFS
 

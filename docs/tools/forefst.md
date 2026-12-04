@@ -3,8 +3,8 @@
 The full reference of `forefst.py`: every command, its options and what it prints. [forefst.py in short](forefst_short.md)
 has what it does, a quick start and every command on one line.
 
-> **Known issues in 1.14.1.** The limits of this release that can change what an examiner reports, each with what to do,
-> are on their own page: [Known issues in 1.14.1](known_issues.md).
+> **Known issues in 1.14.2.** The limits of this release that can change what an examiner reports, each with what to do,
+> are on their own page: [Known issues in 1.14.2](known_issues.md).
 
 ## Invocation
 
@@ -32,8 +32,7 @@ The subcommand token comes **after** the image path. Options every command share
   takes the ReFS partition from the image's GPT; a bare volume image needs `--partition-start 0`, and an image of an
   MBR disk the partition's offset.
 - `--verify-pages` (every command) checks each metadata page the command reads below a table's root page against the
-  digest in its parent's page reference (on the corpus's 60 GiB Windows Insider boot volume `files` took 135 s with it
-  and 109 to 114 s without). At exit it says how many pages it checked and how many did not match, naming the first
+  digest in its parent's page reference (on a 60 GiB Windows system volume `files` took about a fifth longer with it). At exit it says how many pages it checked and how many did not match, naming the first
   eight (exit 2).
 - `-q`/`--quiet` (on the native subcommands — `files`/`summary`/`search`/`details`) silences the progress lines
   printed to stderr.
@@ -104,7 +103,7 @@ The report, in order (extended by default):
 - The **image tail** on one line: the part of the image file after the volume's last cluster (the rest of its
   partition and anything after the partition), which the tool does not read, with how much of it lies in the
   partition. A note follows when the allocator's summary and the boot sector disagree on the volume's length
-  (`refsanalysis.py <image> allocators` shows the tiers behind it).
+  (`refsanalysis.py <image> allocators` shows the tiers behind it; refsanalysis runs only with forefst 1.14.0).
 - Then a full directory walk:
   - the directories, the files (by data residency) and, on their own `Names:` line, the names (one per file, plus one
     per extra name of a hard-linked file);
@@ -121,11 +120,17 @@ What the other sections say:
   as redundancy; copies that differ are stated, with which of them pass their self-checksum, and the command exits 2.
 - **Checkpoint** gives the clock of the copy in use and its flags, decoded.
 - **Volume Detail** gives the volume and driver versions, `Volume created` and `Last mount (rw)` (the time of the last
-  mount that wrote to the volume) from `$VOLUME_INFORMATION`, and the volume state (original / upgraded / native).
+  mount that wrote to the volume) from `$VOLUME_INFORMATION`, its flags word (`Volume info flags`, `+0x84`, in hex),
+  and the volume state (original / upgraded / native). Beside an upgrade, `Upgrade checksum` gives the checksum type
+  refs.sys writes at `+0xb0` when a mount upgrades the version; the line is left out when `+0xb0` is 0 (JSON
+  `VolumeInfoFlagsHex`, `VolumeInfoChecksumType`, both hex words, also in `fastsummary --json`).
   The boot sector's version is tested: a version that is not 3.x with a minor of at most 14, or that
   `$VOLUME_INFORMATION` does not corroborate on a volume with no upgrade evidence, makes the state
   `VERSION CONTRADICTED - the boot sector is not corroborated`, and the command exits 2 (`fastsummary` and
   `integrity` make the same test; the other commands read the volume the same way and keep their exit code).
+- **The table counts** (`Security descs`, `Reparse index`, `Trash table`) read `unreadable` when the table could not
+  be read. The reparse index is a pair: when OID `0x540` cannot be read, the count is its copy's (OID `0x541`), and
+  the line says so (JSON `ReparseIndexCopy`).
 - **MLog** is read only with `--mlog` (or `-v`). One pass over the log gives the control copy in use and whether it
   verifies, the log version, log start and log end, the log blocks read, the records of an earlier volume or log, and
   whether the newest records are all present up to the log end (see `mlog`); its findings set the exit code as
@@ -315,7 +320,7 @@ Two classifications need more than a bare opcode — and both are important fore
   are equal), never one picked. A reparent record that moves no name is `TABLE_REPARENTED`.
 - **DELETE vs a name removal** — a bare `RedoDeleteRow` also fires on the old name of a rename/move, so it is
   **not** proof of deletion. `DELETE` is reported **only** when a record of the row destroys a table
-  (`RedoDeleteTable` — opcode 0x0f, and 0x2d on Insider 29683 — shown `(object table destroyed)`). A row is a whole
+  (`RedoDeleteTable` — opcode 0x0f, and 0x2d on the latest Insider build read — shown `(object table destroyed)`). A row is a whole
   log payload, so the destroyed table is not necessarily the directory or file the row names, and a move in the same
   payload as a table deletion is labelled `DELETE`. A name removed with no new name for it is `ENTRY_REMOVE`
   (`no entry added for it`): that name was deleted (a file's, or a hard link's). An `ENTRY_REMOVE` that says
@@ -385,7 +390,9 @@ Every mode that reads the records (all but `--info`), and `timeline`'s MLog sour
 - the log end lies past the data area (stated with the log end and the data area's end; no count of missing records
   is made against it);
 - the data area holds no record of the log although the log end says records were written (the records below the log
-  end are missing, and how many cannot be counted).
+  end are missing, and how many cannot be counted);
+- blocks inside the log -- between its oldest record and its newest -- hold no record of it (the statement counts them
+  and gives the first run; `--stats` prints that count on every volume, 0 included).
 
 Every mode, `--info` included, and `timeline`'s MLog source exit 2 with a statement when:
 
@@ -397,7 +404,7 @@ Every mode, `--info` included, and `timeline`'s MLog source exit 2 with a statem
   clusters; or the control copy in use holds a log version (`Log version`, payload +0x40; refs.sys opens an existing log only at
   version 1) other than 1, a data range (+0x08 /
   +0x10) other than the table's, flags bit 0 clear, or a log start (+0x18) past the checkpoint's log position
-  (CHKP +0x70; not tested by the 17134 driver);
+  (CHKP +0x70; not tested by the Windows 10 1803 driver);
 - neither copy of the Logfile Information Table can be read, so the log's place is not determined;
 - the Object Table could not be read in full and neither OID 0x9 nor OID 0xa is among the rows read: the Logfile
   Information Table could not be looked up, so no log record can be located (said as that, not as a missing table).
@@ -515,20 +522,19 @@ dated before it cannot be corroborated by the journal (where the clock stepped b
 time of the journal's first record). When the volume's `$VOLUME_INFORMATION` row cannot be read, the header says
 `Volume created: not determined: <why>` and `Last mount (rw): not determined`, and `PRE_FORMAT` is not tested.
 
-**What each signal means, and how often it fires.** Base rates measured over the corpus in a single pass. They are
-corpus averages dominated by small purpose-built lab volumes: on the corpus's one **real Windows installation** the
-copy signature fires on nearly every file (about 95 %), because installing an operating system
-produces it. The counts are in the [Evidence](#evidence) section.
+**What each signal means, and how often it fires** on the test volumes, measured in a single pass. The test volumes
+are mostly small purpose-built lab volumes: on a **real Windows installation** the copy signature fires on nearly
+every file, because installing an operating system produces it. The counts are kept in the project's records (`analysis/site_values.md`).
 
-| Signal | Meaning | Base rate (about) | Weight |
+| Signal | Meaning | How often | Weight |
 |---|---|---|---|
-| `HARDLINK_MACB_MISMATCH` | two names of one file disagree on Created ([above](#timestomp--timestamp-anomaly-detection)). Journal-independent; its absence means nothing | **0.04 %** | **HIGH** |
+| `HARDLINK_MACB_MISMATCH` | two names of one file disagree on Created ([above](#timestomp--timestamp-anomaly-detection)). Journal-independent; its absence means nothing | rare | **HIGH** |
 | `USN_BASIC_INFO_CHANGE` | the journal holds a record for this FileRef whose only reason is BASIC_INFO_CHANGE, and the file also carries `CHANGE_LATE`, `PRE_FORMAT` or `CREATE_GT_MODIFY` | — | **HIGH** |
 | `USN_CREATE_MISMATCH` | the journal's create record disagrees with `$SI` | — | **HIGH** |
-| `CHANGE_LATE` | change time post-dates create/modify | 22 % | MEDIUM **only without** `PRE_FORMAT` |
-| `PRE_FORMAT` | created before this volume existed | 23 % | **INFO** (ambiguous — see below) |
-| `CREATE_GT_MODIFY` | created after the last write | 1 % | **INFO** |
-| `ROUND_TIMESTAMPS` | whole-second Created **and** Modified | 0.04 % | INFO alone; never lifts a tier |
+| `CHANGE_LATE` | change time post-dates create/modify | very common | MEDIUM **only without** `PRE_FORMAT` |
+| `PRE_FORMAT` | created before this volume existed | very common | **INFO** (ambiguous — see below) |
+| `CREATE_GT_MODIFY` | created after the last write | uncommon | **INFO** |
+| `ROUND_TIMESTAMPS` | whole-second Created **and** Modified | rare | INFO alone; never lifts a tier |
 
 `USN_BASIC_INFO_CHANGE` is a timestamp or attribute write with no content change.
 
@@ -554,10 +560,10 @@ source separates them: the USN journal, a disagreement between the file's hard-l
 file (its creating transaction, and the call that set the times) while they survive. It is a lower tier; it does not clear the file.
 
 Measured: the two occur together on almost every file that carries `CHANGE_LATE`; `CHANGE_LATE` occurs **without**
-`PRE_FORMAT` on 0.33 % of the files carrying `CHANGE_LATE`, all on the one real Windows installation. Read as
-corroboration, the pair would flag about **22 %** of the corpus and **95.4 %** of that real Windows volume at MEDIUM
-or above — a flag on almost every file of an installed system. Under these tiers that volume's reviewable set is a
-few hundred HIGH and a few hundred MEDIUM rows, against roughly 115,000.
+`PRE_FORMAT` on a small fraction of the files carrying `CHANGE_LATE`, all on a real Windows installation. Read as
+corroboration, the pair would flag about a fifth of the test files and nearly every file of that real Windows volume
+at MEDIUM or above — a flag on almost every file of an installed system. Under these tiers that volume's reviewable
+set is a few hundred HIGH and a few hundred MEDIUM rows, against more than a hundred thousand.
 
 What survives as evidence is `CHANGE_LATE` **without** `PRE_FORMAT` — a file created after this volume was formatted
 whose metadata changed later (a rename, an ACL change, or a timestamp-preserving copy of a file itself created on or
@@ -587,7 +593,8 @@ Recovers a file's bytes and writes them to stdout (redirect to a file, or `-o FI
 - **unallocated** streams (no clusters of their own and no snapshot to share) as their size in zeros, which is what
   every byte reads as; the output says so, and a regular output file holds them as a hole.
 
-Address by bare name, absolute `/path`, `--path` or `--id HomeOID:FileID`. Use `name:stream` to extract an ADS: from
+Address by bare name, absolute `/path`, `--path` or `--id HomeOID:FileID`; a target that reads as an id (`0x760:0xc`)
+is the id, as with `details` (a name that reads as one: `/0x760:0xc` or `--path`). Use `name:stream` to extract an ADS: from
 its bytes in the record when it is inline, or from its extents when it is extent-backed (on format 3.11+, any stream
 of 2 KiB or more).
 
@@ -711,7 +718,7 @@ path when you are unsure of the case.
 
 | Option | Description |
 |--------|-------------|
-| `filename` / `/path` | (positional) the file to extract (full path = direct, no depth limit) |
+| `filename` / `/path` / id | (positional) the file to extract (full path = direct, no depth limit); a target that reads as an id is the id, as `--id` |
 | `--path P` | address the file by path (symmetric with `details`; resolved directly) |
 | `--id HomeOID:FileID` | address the file by its reference (its home directory's OID and its ordinal, the `ObjectRef` column) — no path needed |
 | `--oid O` | re-root a **bare-name** search at object O |
@@ -783,12 +790,16 @@ forefst.py disk.raw specials all --json   # every type, machine-readable
 ### `reparse` — reparse points (symlinks / junctions / WSL)
 
 Walks the tree for files with the REPARSE_POINT attribute and decodes each buffer (tag, target) and, for a WSL file,
-its UID/GID/mode. `--index` dumps the reparse index object (OID `0x540`).
+its UID/GID/mode. `--index` dumps the reparse index (OID `0x540`; its second copy, OID `0x541`, when the first cannot
+be read, as refs.sys reads the pair -- the view's title and total line then name OID `0x541` and a `Copy:` line
+says why, JSON `ReparseIndexCopy`). Each row names the object
+that carries the reparse point: a file by its ObjectRef (`HomeOID:FileID`), a directory (a junction, a directory
+symbolic link) as `files` names it, `<oid>:0x0`, with no HomeOID or FileID.
 
 | Option | Description |
 |--------|-------------|
 | `-v, --verbose` | include the raw reparse-buffer hex / index key bytes |
-| `--index` | switch to the reparse INDEX view (OID 0x540) keyed by tag |
+| `--index` | switch to the reparse INDEX view (OID 0x540, or 0x541 when 0x540 cannot be read) keyed by tag |
 | `--tag T` | filter to one reparse tag (0x hex or decimal) |
 | `--file SUB` | default mode: filter to names containing SUB |
 | `--json [FILE]` | machine-readable output, to stdout or FILE |
@@ -928,9 +939,8 @@ cluster checked against the CRC-32C its map stores, where it stores one).
 - `--carve` is **moderate**: it reads the data extents of each recovered extent-backed file, so its cost follows how
   much deleted data you reconstruct.
 - `--full` and `--scan-pages` are **slow** — they read *every cluster on the volume* looking for old pages, so their
-  cost follows the volume's size; measured on this project's host: at most 6.4 s on the 101 ReFS volumes up to 8 GiB measured,
-  134 s and 250 s on the two 60 GiB ones, **25.5 min on a 2 TiB volume** (about 1.44 GB/s), about 3.2 h projected
-  for 15 TiB; the scan prints its progress.
+  cost follows the volume's size; measured on this project's host: seconds on volumes up to 8 GiB, a few minutes on 60 GiB ones,
+  **25.5 min on a 2 TiB volume** (about 1.44 GB/s), about 3.2 h projected for 15 TiB; the scan prints its progress.
 
 These scans cover the whole volume **by default** and print, after the scan, the clusters they read: a cluster that
 could not be read is subtracted, and the line says **INCOMPLETE** (exit 2), on the screen and in the recovery log.
@@ -1045,7 +1055,11 @@ their root pages are not covered: run --fullchecksums`.
   checksum walk reached`; in bundle mode `In holes:`, the source image's or not carried by the bundle).
 - The page walk's `Volume sig matches` and `VC within bounds` count only pages with a valid signature, so with
   `Valid signatures` they add up (`integrity --json`: `PageStatistics.PagesVolumeSignatureMatch` +
-  `PagesVolumeSignatureMismatch` = `PagesValidSignature`).
+  `PagesVolumeSignatureMismatch` = `PagesValidSignature`). An MLog block, which `--scan-range` can meet, has
+  another header and is not given these tests: it is counted under `Log blocks (untested)` (`PagesLogBlocks`),
+  the third term of that sum. A volume signature of 0 is a mismatch, and a page-header version (`+0x04`) other
+  than 2 is a warning, counted under `Header version not 2` (`PagesVersionBad`); each of these lines is printed
+  only when such a page is met.
 - A page whose reference declares a checksum the tool does not compute (type 5, XXH64) is counted under `Checksum not
   computed`, not with the unchecksummed pages: it is not verified, and the coverage is then incomplete
   (`integrity --json`: `ChecksumVerification.NotComputed` and `NotComputedTypes`, present only when such a page is
@@ -1177,6 +1191,31 @@ names `files` uses (`IntegrityStream`, `Encrypted`, `SparseFile`, ...). In `--js
 forefst.py disk.raw dataruns                           # map extent-backed files
 forefst.py disk.raw dataruns -v --depth 5              # full per-file run dump
 forefst.py disk.raw dataruns --oid 0x705 -v            # scope to one subtree
+```
+
+### `structure` — one bootstrap structure, field by field
+
+One of the structures the volume is read from. `boot` (the boot sector), `supb` (the superblock) and `chkp` (the
+checkpoint in use, with the Container Table translation of its roots) decode it field by field, each field with its
+offset, raw bytes and value; their `--verify` gives the view's checks as a table, one row each, and exits 2 on any row
+that does not pass. `containers` gives the volume's capacity, the allocator tables' row counts and the compression
+configuration of the Container Table, and with `-v` the Container Table's rows. `boot` shows the checksum selector
+(`+0x2a`) as the one byte refs.sys reads and `+0x2b` on its own row (not decoded; a notice when it is not 0);
+`chkp` shows the page-header version (`+0x04`) as a byte and `+0x05..+0x07` as reserved; `containers -v` names the
+flags 0x0002, 0x0008, 0x0080 | 0x0800, 0x2000 and 0x4000 in its Type column.
+
+| View | Options |
+|---|---|
+| `boot` | `-v` / `-vv` (geometry arithmetic), `--verify`, `--raw` (the 512-byte sector in hex and ASCII), `-H` (a header: SHA-256, offset) |
+| `supb` | `-v` / `-vv`, `--verify`, `--raw` (the superblock page in hex), `-H` |
+| `chkp` | `-v` (the container-translation layout) / `-vv` (and the GPT, full detail), `--verify`, `--raw` |
+| `containers` | `-v` (the Container Table's rows) |
+
+```sh
+forefst.py disk.raw structure boot -vv                 # every boot-sector field, with the geometry arithmetic
+forefst.py disk.raw structure supb --verify            # every superblock and checkpoint copy, checked
+forefst.py disk.raw structure chkp -vv                 # the checkpoint in use, its roots and their translation
+forefst.py disk.raw structure containers -v            # capacity, allocators, and the Container Table's rows
 ```
 
 ---
@@ -1525,23 +1564,5 @@ its output and exits with its own code.
 
 ## Evidence
 
-The counts behind the text:
-
-- `mlog --parse`: the rows whose file records give no pair, on the corpus: 406 rows of 3.4 volumes and 119 of 3.14
-  volumes; checked against the two operation logs, the moves and renames both read: 698 (the public sample) and 242
-  (the lab volume);
-- `timestomp` base rates (2026-09-06, 96 images, 521,060 files): `PRE_FORMAT` 22.67 %, `CHANGE_LATE` 22.32 %,
-  `CREATE_GT_MODIFY` 1.04 %, `HARDLINK_MACB_MISMATCH` 0.04 %, `ROUND_TIMESTAMPS` 0.04 %; `CHANGE_LATE` with
-  `PRE_FORMAT` 115,936 times, without it on 384 files (0.33 % of `CHANGE_LATE`), all on the real Windows
-  installation (120,617 files), where the copy signature alone covers 95.4 % of the files and 95.7 % carry at least
-  one signal; its reviewable set: 324 HIGH and 336 MEDIUM (measured with 1.13.0, 2026-09-21); the back-dating lab
-  volume's generator log records 74 timestamp-setting actions per replay;
-- `integrity --checksums`: the real Windows installation has about 27,000 Object-Table rows;
-- the corpus's storage: 55 TB apparent against 58 GB allocated (2026-09-06);
-- `deleted`'s recovery pass: 197.5 s and 401.0 s on the two Windows Server Insider system volumes of the test corpus;
-- the holes note: on the lab volume, 996 of 1,020 files have holes inside their data range;
-- `ObjectRef` of a directory (`OID:0x0`) against the change journal's reference: 589 directories, no counterexample;
-- `FileAttributes` against the operator's PowerShell inventory on `lab314_main` (4,684 common paths): 490 rows differ
-  on exactly the two bits (26 directories, 464 files), 1 further row for another reason;
-- `IsSparse`: over 936,277 rows on 117 images, 137 are sparse; `AllocatedSize < FileSize` holds on 58 of them, 22
-  have `AllocatedSize == FileSize` and 57 have `AllocatedSize > FileSize`, so it fails on 79 of 137 (57.7 %).
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.

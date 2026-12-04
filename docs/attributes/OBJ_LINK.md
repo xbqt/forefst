@@ -8,16 +8,16 @@
   backing lists every name of the file the same way.
 - It is an embedded sub-record: type 0x39 (multi-instance) on a volume with hard-link support, type 0x38 on 3.4 and
   on a volume upgraded from it (see [Driver and versioning](#driver-and-versioning)).
-- It is the same on-disk row called `$DIR_LINK` elsewhere: the 17134 driver carries that name, and the driver type
+- It is the same on-disk row called `$DIR_LINK` elsewhere: the Windows 10 1803 driver carries that name, and the driver type
   that builds the 0x38 row is `_DIR_LINK_BACKPOINTER`.
 
 | Property | Value |
 |----------|-------|
 | Type code | 0x39 on a volume with hard-link support (in the corpus, every volume formatted at 3.7 or later but one); 0x38 on 3.4 and on a volume upgraded from 3.4 |
-| Instances | multi-instance (marker 0x80000002), one row per name; the 3.4 key carries no marker |
+| Instances | multi-instance (marker 0x80000002), one row per name; the 3.4 key carries no marker, and a 0x38 key written by a Windows 11 driver carries the single-instance marker (0x80000001) |
 | Where it lives | the record of an object that has its own: a directory's type-0x10 own row, or a split file's type-0x40 backing. A file whose name row embeds its record has none (on the volume measured) |
 | Size | variable with the name: 0x18 bytes + the name on 3.7 and later; a metadata block + the name on 3.4 |
-| Added in | 3.4 or earlier: present on every format read (type 0x38 on 3.4, Windows 10 1803, driver 17134; type 0x39 from 3.7, Windows 11 21H2) |
+| Added in | 3.4 or earlier: present on every format read (type 0x38 on 3.4, Windows 10 1803; type 0x39 from 3.7, Windows 11 21H2) |
 
 ## One row per name
 
@@ -79,17 +79,28 @@ addresses are the same bytes.
 - The name runs to the end of the row and carries no NUL terminator — take its length from the row, not from a scan
   for `00 00`.
 
-## Format 3.4 difference
+## Value layout (format 3.4)
 
-The 3.4 key is `0x00` value length, `0x08` type code 0x00000038 (no instance marker).
+The 3.4 driver writes a different structure, not a variant of the 3.7 one: a key with no instance marker, and a value
+made of the common 12-byte sub-record header followed by a full metadata block (times, sizes, attributes, then the
+name). No field sits where it sits from 3.7.
 
-The 3.4 value (the common 12-byte sub-record header, then a full metadata block):
+**Key** (format 3.4; 14 bytes):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 8 | Value length | the value's length |
+| 0x08 | 4 | Type code | 0x00000038, with no instance marker |
+| 0x0C | 2 | Name | 0: the attribute has no name |
+
+**Value** (format 3.4):
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | Padding | 0 |
-| 0x04 | 4 | Data-area size | value length − 12 |
-| 0x08 | 4 | Content offset | 0x0C |
+| 0x04 | 4 | Data-area size | the size of the content that follows the header; the value can be longer, with zero bytes after the content |
+| 0x08 | 2 | Content offset | 0x0C |
+| 0x0A | 2 | (not decoded) | 1; 0 in a row a Windows 11 driver wrote |
 | 0x0C | 8 | Reserved | 0 |
 | 0x14 | 4 | Parent OID | |
 | 0x18 | 4 | Reserved | 0 |
@@ -97,21 +108,24 @@ The 3.4 value (the common 12-byte sub-record header, then a full metadata block)
 | 0x24 | 8 | Modification time | FILETIME |
 | 0x2C | 8 | Change time | FILETIME |
 | 0x34 | 8 | Access time | FILETIME |
-| 0x3C | 8 | Size | the value 17134 also writes to `$SI+0x38`; 0 on 364 of the 373 rows measured (all on directories; the nine root rows hold other bytes, below) |
-| 0x44 | 8 | Size | the value 17134 also writes to `$SI+0x30`; 0 on the same 364 of 373 rows |
+| 0x3C | 8 | Size | the value Windows 10 1803 also writes to `$SI+0x38`; 0 on the rows measured (all on directories), except the root rows, which hold other bytes (below) |
+| 0x44 | 8 | Size | the value Windows 10 1803 also writes to `$SI+0x30`; 0 on the same rows |
 | 0x4C | 8 | File attributes | the object's attribute word, directory bit 0x10000000 included (0x10000000 on most rows) |
 | 0x54 | 2 | Name length | filename length (UTF-16 chars) |
 | 0x5A | 2 | — | 0x30 on every row measured |
-| 0x5C | 2 | — | 2 on every row measured (the 17134 writer sets 2 for a directory) |
+| 0x5C | 2 | — | 2 on every row measured (the Windows 10 1803 writer sets 2 for a directory) |
 | 0x5E | var | Filename | UTF-16LE, not NUL-terminated: its length is at +0x54, and 0 to 6 zero bytes may follow it |
 
-Measured on the 373 type-0x38 rows of the corpus (the 3.4 volumes and the volumes upgraded from 3.4): +0x4C equals the
-record's `$SI` attributes with the directory bit on 363. The others are the root directory's `.` row on nine images
-of volumes formatted by 17134, whose +0x10 to +0x51 hold other bytes (not times or attributes), and one directory
+Measured on every type-0x38 row of the test volumes (the 3.4 volumes and the volumes upgraded from 3.4): +0x4C equals
+the record's `$SI` attributes with the directory bit on nearly all. The others are the root directory's `.` row on the
+images
+of volumes formatted by Windows 10 1803, whose +0x10 to +0x51 hold other bytes (not times or attributes), and one directory
 whose `$SI` carries the integrity bit 0x8000 that its row's +0x4C lacks. On the volume upgraded from 3.4, the 32
-user directories' rows keep their times, attributes and length across the first Windows 11 mount. The 26100.9444 writer of a 0x38 row
-(`RefsBackpointerValueFromFileName`) zeroes everything between the parent reference and the name, so a row it writes
-would carry no times and no attributes; no row it wrote was identified on the corpus.
+user directories' rows keep their times, attributes and length across the first Windows 11 mount. The Windows 11 24H2 writer of a 0x38 row
+(`RefsBackpointerValueFromFileName`) zeroes everything between the parent reference and the name but the name length
+at 0x54, so a row it writes carries no times and no attributes, and 0 at 0x0A, 0x5A and 0x5C; its key carries the single-instance marker 0x80000001 before the type
+0x0038. On the volumes upgraded from 3.4, the directories created after the upgrade carry such rows. Some older
+directories' rows also gain the marker in their key, while their value keeps the form above.
 
 The 3.4 value stores independent, frozen timestamps. Its own four timestamps, as measured on one 3.4 volume, are:
 
@@ -137,12 +151,12 @@ The on-disk form is selected by `VCB+0x2ACC` (the same field `RefsHardlinksSuppo
 backpointer, 0x39 = the current form.
 
 - The driver sets the field at mount from the boot sector's hard-link bit (0x20 of the flags at `+0x2C`): 0x39 when
-  it is set, else 0x38. So on 26100.9444 `CreateLinkAttribute` writes a 0x38 row on a volume without hard-link
+  it is set, else 0x38. So on Windows 11 24H2 `CreateLinkAttribute` writes a 0x38 row on a volume without hard-link
   support, an upgraded one included.
 
 - The 3.7+ row is built by `RefsInitializeObjLinkRow`; the 3.4 row by `RefsBackpointerValueFromFileName` →
   `CreateAttribute(0x38)`.
-- On the 26100 drivers both are driven by `RefsAttributeManager::CreateLinkAttribute` / `DeleteLinkAttribute`.
+- On the Windows 11 24H2 drivers both are driven by `RefsAttributeManager::CreateLinkAttribute` / `DeleteLinkAttribute`.
 - Upgraded v3.4→v3.14 volumes keep the old 0x38 rows.
 
 ## Cross-references
@@ -154,24 +168,12 @@ backpointer, 0x39 = the current form.
 ## Evidence
 
 Type 0x38 / 0x39 and the layouts are read in the decompiled driver (`RefsInitializeObjLinkRow`,
-`RefsBackpointerValueFromFileName`, `CreateLinkAttribute` on 26100.9444) and decoded on disk across the corpus;
-`$OBJ_LINK` is present on 99.6 % of the user OIDs measured. The page is documented against the project's claim
+`RefsBackpointerValueFromFileName`, `CreateLinkAttribute` on Windows 11 24H2) and decoded on disk across the corpus;
+`$OBJ_LINK` is present on nearly every user OID measured. The page is documented against the project's claim
 register. See [how this was verified](../methodology.md).
 
-The measurements behind the text:
-
-- One row per name: distinct `(parent OID, name)` pairs = directory entries pointing at the object on 40,966 of
-  40,966 backings (formats 3.7, 3.9, 3.10 and 3.14), for objects carrying 1 to 19 names.
-- An embedded-record file carries none: 0 of 219 on the volume measured.
-- 3.4 directories: 445 of 445 over the 13 v3.4 image paths carry a 0x38 row (439 of 439 over 12 distinct volumes),
-  among them `win10refsmini` 6/6, `win10refs2g` / `5g4k` / `5g64k` / `8g` / `8gsetintegritystreams1` / `19g` / `110g`
-  34/34 each, `win10refs2tspecials` 149/149 and `win10to11refs4g_beforewin11mount` 34/34.
-- The 3.4 timestamps: on one 148-object volume the creation time matches the directory entry on 148 of 148; the
-  three others diverge by 0.8 s to more than 135 s (median about 10 s).
-- Upgraded volume: on `win10to11refs4g` (3.4 upgraded to 3.14) 39 of 39 objects keep type 0x38.
-- The 3.7+ key: the 12 reserved bytes are zero on 314,249 of 314,249 rows; over those 314,249 type-0x39 rows on 126
-  volumes `key[0x20:] == value[0x18:]` on all, the name read at `key+0x14` succeeds on 0, and 0 carry a NUL
-  terminator. Values of 26 to 82 bytes are observed.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: GN_AMGR_SA_001, MD_ATTR_003, MD_ATTR_RA_006, MD_LK_RA_005, MD_LK_RA_006, MD_LK_RA_007,
                MD_LK_RA_008, MD_LK_RA_009 -->

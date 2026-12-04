@@ -27,7 +27,6 @@ provenance and a complete set of tool output:
 Each `disks/<image>/` contains:
 
 ```
-<image>.raw.zst           the ReFS disk image — a zstd archive stored via Git LFS (fetch + decompress; see below)
 README.md                  what the image showcases + how to reproduce its output
 manifest.md                every output file -> the exact command that produced it
 provenance/
@@ -40,6 +39,8 @@ forefst/                   every forefst command's output — inventory (files C
 refsanalysis/              every subcommand at default + fullest verbosity, plus key option variants
 ```
 
+The disk images themselves are on Zenodo (see **Getting the disk images** below).
+
 So the per-format output examples (CSV, JSON, JSONL, body/mactime, and every subcommand) live in each
 image's `forefst/` — see, for instance, `disks/win11refs2tsnapshots/forefst/files.csv` and
 `.../snapshots.txt`. Every `.txt` sample opens with a `# forefst <image> …` header naming its command,
@@ -47,25 +48,32 @@ and each image's `manifest.md` maps **all** files (including the CSV/JSON ones) 
 
 ### Getting the disk images
 
-Each `.raw` ships as a **zstd archive (`zstd --ultra -22`) stored with Git LFS**. Two ways to get one:
+The four images are in the Zenodo record **ReFS test disk images**, DOI
+[10.5281/zenodo.24747110](https://doi.org/10.5281/zenodo.24747110) (CC BY 4.0), in the pack `refs-main.tar.zst`
+(2.6 GB), which can be downloaded alone:
 
 ```bash
-# A — you cloned the repo:
-git lfs install && git lfs pull      # fetch the archives (or: git lfs pull --include "analysis/samples/disks/<image>/*")
-
-# B — download just one, no clone:
-curl -L -O https://github.com/xbqt/forefst/raw/main/analysis/samples/disks/<image>/<image>.raw.zst
-
-zstd -d <image>.raw.zst              # then decompress -> <image>.raw
+# from https://doi.org/10.5281/zenodo.24747110 download refs-main.tar.zst and ARCHIVES.sha256, then:
+sha256sum -c --ignore-missing ARCHIVES.sha256      # the archive as published
+zstd -dc refs-main.tar.zst | tar -xSf -            # GNU tar; -S keeps the images sparse
+cd refs-main && sha256sum -c SHA256SUMS            # the images as extracted
 ```
 
-If a `.raw.zst` is only ~130 bytes it is an LFS *pointer* — run `git lfs pull`. ReFS volumes are mostly empty,
-so the decompressed `.raw` is sparse; copy it with `cp --sparse=always <image>.raw <dest>` so it never
-materialises its full nominal size (2 TiB / 8 GiB).
+Each sample is then `refs-main/images/github_samples/<image>.raw`. `SHA256SUMS` lists the images up to 128 GB: the two
+2 TiB samples (`win11refs2tspecials`, `win11refs2tsnapshots`) are covered by the archive's SHA-256. The pack also holds
+two volumes with deletions (`images/deletions/`), and the record's two other packs hold 33 more test images
+(`MANIFEST.tsv` in the record lists them all).
+
+> The images are sparse files: most of each image is empty space. Extract them with GNU tar (on macOS `gtar`) onto a
+> file system with sparse files (ext4, XFS, Btrfs, ZFS, APFS; on Windows, inside WSL2), and copy them only with
+> `cp --sparse=always`, `rsync --sparse` or `tar -S`. Otherwise each image takes its full size: 2 TB or 15 TB for the
+> large ones.
 
 **`refsanalysis/` is refsanalysis 1.14.0, run with forefst 1.14.0** (the pair of the v1.14 release): refsanalysis does
 not run with a later forefst, so these outputs stay those of 1.14.0 -- its forensic passthroughs (`timeline`, `mlog`, ...)
-included -- while `forefst/` is the current release. Each `manifest.md` names both versions.
+included -- while `forefst/` is the current release. Each `manifest.md` names both versions. So those passthroughs keep
+what 1.14.1 fixed: `wininsiderrefs8gtest2/refsanalysis/timeline.txt` still dates one MLog row 2081-11-18 (a file's
+content read as a time); `forefst/timeline.txt` of the same sample does not.
 
 **Conventions in `refsanalysis/`:** `<sub>.txt` is the default run; `<sub>.vv.txt` /
 `<sub>.v.txt` is the fullest verbosity that adds detail (`-vv` for the 7 subcommands that support it,

@@ -4,6 +4,8 @@ This is the end-to-end runbook for examining a ReFS volume: a fixed order of ste
 checking that the volume is ReFS, through version/state classification, structural bootstrap, live-file enumeration,
 deleted/prior-version recovery, timeline construction, and tamper checking.
 
+> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
+
 The order matters. Every later step assumes the version and the bootstrap chain established by the earlier
 ones, because most ReFS addresses and several structure layouts are version- and checksum-gated, and a tool that
 parses with the wrong assumptions returns wrong values that look plausible, not an error.
@@ -32,7 +34,7 @@ depends on and the exact `forefst.py` / `refsanalysis.py` command that surfaces 
 A ReFS partition is identified at the **first sector of the partition** by two signatures in the
 [VBR](../structures/vbr.md): the ASCII string `"ReFS\0\0\0\0"` at offset 0x03 (file-system name) and the
 `"FSRS"` identifier at offset 0x10. The 3-byte jump field at 0x00 is `00 00 00` — do not expect an x86
-jump as in NTFS; the corpus's Insider 29574 boot volume holds `00 00 00` too.
+jump as in NTFS; the Insider boot volume measured holds `00 00 00` too.
 
 Confirm the VBR is intact with its **ROR1+ADD self-checksum** at offset 0x16 — the algorithm the driver itself uses in
 `RefsIsBootSectorOurs`, computed from byte 3 to the end of the boot sector's declared length (`+0x14`; 512 bytes on
@@ -42,7 +44,7 @@ A boot sector `refsutil fixboot` rewrote passes its checksum; it shows in its fi
 (`+0x40`) of 0 until a writable mount writes the 64 MiB default back (see step 7).
 
 ```sh
-python3 refsanalysis.py <image> boot -vv   # field-by-field VBR decode + checksum verify
+python3 forefst.py <image> structure boot -vv   # field-by-field VBR decode + checksum verify
 ```
 
 ### Step 2 — Classify version + native/upgraded state
@@ -86,8 +88,8 @@ to 0x030E.
   CHKP flag 0x0080 set.
 
 This matters forensically: refs.sys supports [hard links](../concepts/hard_links.md) on a volume exactly when its
-boot-sector flags (`+0x2C`) carry 0x20 (`InitializeVcbFromBootSector` / `RefsHardlinksSupported`, 26100.9444 and
-.8115; 17134 has no such switch). That format-time bit is set on every corpus volume formatted at 3.7 or later (but
+boot-sector flags (`+0x2C`) carry 0x20 (`InitializeVcbFromBootSector` / `RefsHardlinksSupported`, read in Windows 11
+24H2; Windows 10 1803 has no such switch). That format-time bit is set on every corpus volume formatted at 3.7 or later (but
 one whose boot sector `refsutil fixboot` rewrote), and clear on 3.4 volumes and on those upgraded from 3.4.
 
 A volume upgraded from 3.4 therefore cannot carry hard links — their absence there is expected, not evidence of
@@ -96,9 +98,9 @@ scrubbing — while one upgraded from 3.7 or 3.9 keeps the bit and can.
 See [Version Detection](version_detection.md) for the full marker table.
 
 ```sh
-python3 refsanalysis.py <image> summary       # version, size, file/dir counts
-python3 refsanalysis.py <image> supb --verify # version echo + consistency
-python3 refsanalysis.py <image> chkp -vv      # CHKP flags + root pointers + translation mode
+python3 refsanalysis.py <image> summary                # version, size, file/dir counts
+python3 forefst.py <image> structure supb --verify     # version echo + consistency
+python3 forefst.py <image> structure chkp -vv          # CHKP flags + root pointers + translation mode
 ```
 
 ### Step 3 — Bootstrap to the Object Table
@@ -127,9 +129,9 @@ The non-obvious steps:
   then the [Object Table](../structures/object_table.md) at root 0.
 
 ```sh
-python3 refsanalysis.py <image> chkp        # confirm winning checkpoint + root LCNs
-python3 refsanalysis.py <image> containers  # Container Table (VLCN→PLCN map)
-python3 refsanalysis.py <image> objects     # Object Table: OID → VLCN, system OIDs named
+python3 forefst.py <image> structure chkp             # confirm winning checkpoint + root LCNs
+python3 forefst.py <image> structure containers -v     # Container Table (VLCN→PLCN map)
+python3 refsanalysis.py <image> objects                # Object Table: OID → VLCN, system OIDs named
 ```
 
 ### Step 4 — Enumerate live files
@@ -222,7 +224,7 @@ payloads.
 - The rows are merged by time, not joined across sources: a file is listed under its home directory's OID in $SI
   and USN, and MLog names the table it changes.
 - The [MLog](../structures/mlog.md) redo dispatch is version-aware, all through `CmsLogRedoQueue::PerformRedo`: the
-  v3.4 driver (17134) dispatches a 29-value opcode range (0x00–0x1C), the 26100 drivers a 44-value range
+  v3.4 driver (Windows 10 1803) dispatches a 29-value opcode range (0x00–0x1C), the Windows 11 24H2 drivers a 44-value range
   (0x00–0x2B), and the Insider builds read up to 0x2C or 0x2D — so the parser must pick the table by version before
   it can name an operation.
 
@@ -298,9 +300,9 @@ The "common" three CHKP values are not exhaustive (see step 2).
 
 | Step | Primary command |
 |------|-----------------|
-| 1 Detect | `refsanalysis.py <image> boot -vv` |
-| 2 Classify | `refsanalysis.py <image> summary` / `chkp -vv` |
-| 3 Bootstrap | `refsanalysis.py <image> chkp` / `containers` / `objects` |
+| 1 Detect | `forefst.py <image> structure boot -vv` |
+| 2 Classify | `refsanalysis.py <image> summary` / `forefst.py <image> structure chkp -vv` |
+| 3 Bootstrap | `forefst.py <image> structure chkp` / `structure containers -v` / `refsanalysis.py <image> objects` |
 | 4 Enumerate | `forefst.py <image> files` / `refsanalysis.py <image> files -v` |
 | 5 Recover | `forefst.py <image> deleted` (add `--full` for the complete scan) / `snapshots -v` |
 | 6 Timeline | `forefst.py <image> timeline --csv > timeline.csv` |
@@ -336,14 +338,13 @@ corpus. Specifically:
 - **VBR detection / checksum** (driver): the ROR1+ADD self-checksum is the algorithm in `RefsIsBootSectorOurs`;
   verified on every parseable corpus image.
 - **Native-vs-upgraded markers and the fields an upgrade does not change**: VBR 0x2A, 0x48 and the format bits
-  (0x20, 0x40) of the flags at 0x2C, and CHKP flag 0x0080, confirmed across the corpus; the hard-link switch read in the driver (twice on 26100.9444,
-  once on 26100.8115) and measured on 115 volumes.
+  (0x20, 0x40) of the flags at 0x2C, and CHKP flag 0x0080, confirmed across the corpus; the hard-link switch read in the driver (three readings, in two updates of
+  Windows 11 24H2) and measured on disk.
 - **CHKP selection / SUPB self-heal** (driver and disk): the rules of step 3, read in `CmsVolume::ReadSuperBlock` /
   `ChooseSuperBlock` and `ReadLatestCheckpoint` / `ChooseCheckpointRecord`, which locate the copies; SUPB/CHKP self-checksums are cluster-size-dependent and
   validated at mount.
 - **Checkpoint-differential limitation** (disk): the two CHKP copies decode to identical 13-root lists on
-  clean/corrupted/busy/pre-salvage images and on 25 of the 26 blind-audit volumes; their bytes still differ (18
-  volumes byte-compared).
+  nearly every volume measured; their bytes still differ.
 - **B+-tree node-slack recovery** (driver and disk): `CmsBPlusTable::DeleteFromIndex` removes
   the offset-array slot, marks the row as removed from the index and queues delayed compaction; a slack scan recovered stale type-0x30 rows
   absent from the live tree, with no false positives on the clean baseline.
@@ -351,16 +352,16 @@ corpus. Specifically:
   model is not exhaustive; additional states (0x082, 0x2602/0x2682, 0x7b2) are observed.
 - **Trash / orphan / deletion flow** (driver): `RefsDeleteFile` → `DeleteFileOnDisk` (or a directory delete path) →
   `MsReparentFileToTrash`, when `RefsCheckDataSetsForDeletion` sends the object there → the `CmsTrashTable` queue →
-  `TrashCleanerWorkItemMethod` (26100.8115, .9444, .9549, .9711 and Insider 29574; 17134 reparents through
+  `TrashCleanerWorkItemMethod` (Windows 11 24H2 and an Insider build; Windows 10 1803 reparents through
   `MsReparentChildTableToTrash`).
 - **Stream-snapshot recovery** (driver and disk): `RefsCreateStreamSnapshot` builds the stream summary; resolving
-  each VCN across the streams reconstructs prior bytes byte-for-byte (8 of 8 current files and 20 of 20 prior
-  versions of a lab family, against the generator's specification).
+  each VCN across the streams reconstructs prior bytes byte-for-byte (every current file and prior
+  version of a lab family, against the generator's specification).
 - **USN ↔ file link** (disk): `$UsnJrnl:$J` lives under OID 0x520; the per-file LastUsn (`$SI`+0x40) is the
   virtual byte offset of a `$J` record naming that file (its file offset until the journal wraps).
 - **MLog redo dispatch** (driver): opcode at `_SmsRedoRecord`+0x04, dispatched by `CmsLogRedoQueue::PerformRedo`;
-  contiguous ranges 0x00–0x1C (29 values) on 17134 and 0x00–0x2B (44 values) on 26100; Insider 29574 / 29659 up to
-  0x2C, Insider 29683 up to 0x2D (a table deletion).
+  contiguous ranges 0x00–0x1C (29 values) on Windows 10 1803 and 0x00–0x2B (44 values) on Windows 11 24H2; Insider builds up to
+  0x2C, the latest one read up to 0x2D (a table deletion).
 - **Per-name MACB** (driver and disk): each name's type-0x30 row carries a cached copy of the file's four
   FILETIMEs; the file's own record holds them once. Divergence *has* been observed on disk, and it lives in the
   per-name cache: an open, a read and a close through a name refresh its entry (a directory listing does not), so an
@@ -368,7 +369,8 @@ corpus. Specifically:
   byte-identical after a `SetFileTime` through one name because the lab's inventory pass had then opened both
   names. **It is not a reliable timestomp cross-check on its own:** equal times on the other names prove nothing.
 
-The count behind the text: the checkpoint copies decode to the same root list on 25 of the 26 volumes of the first blind audit.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) to trace these statements to the exact images and measurements in
 `analysis/`.

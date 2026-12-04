@@ -21,7 +21,7 @@ Once a file is marked, the driver checksums its data clusters (not every run car
 measured: see below). On read, a mismatch makes the driver read every copy the storage reports (at most 3: the
 copies of a mirrored space, not a second ReFS copy of the data) and check each one; when one verifies, the driver has
 the device rewrite the bad copies from it and returns the good data, and when none does the read fails, except on a stream whose table entry carries a flag the reading did not
-trace (bit 4 of entry byte +0x0F; 26100.9444).
+trace (bit 4 of entry byte +0x0F; Windows 11 24H2).
 
 Because the setting is inherited at create time rather than applied dynamically, the flag is a per-file
 *historical* fact, not a live volume property. Disabling a directory's integrity does **not** clear the
@@ -173,19 +173,8 @@ driver: the `crc32c_4096` kernels reached via `ComputeOneChecksum` (which takes 
 for a one-cluster span), and recomputed on the raw-disk corpus, with a cross-algorithm control ruling out plain
 CRC-32 and CRC64.
 
-The counts behind the text:
-
-- the inline CRCs: 391 of 391 elements match on two v3.14 volumes (249 and 142), and 3,929 of 3,929 clusters on a
-  v3.4 volume (257 files verify the same way on a second v3.4 volume); no inline element on the SHA-256, 64 KiB
-  and integrity-off control volumes;
-- the runs without CRC slots: 204 of 209 integrity files (69,960 clusters) and 214 of 259 (25,338 clusters) on the
-  two integrity volumes measured;
-- the `$SI+0x24` check is on a volume with 264 integrity files (and 38 integrity directories), the bit set on 0;
-- where a file records its integrity, over every file of the 124 corpus volumes: a file whose data is in extents
-  records it in its table's descriptor (+0x16 = 1 on 4,034 of the 4,037 files with the integrity attribute), a file
-  whose data is inline in its `$DATA` value (+0x3A = 1 on the other 3, and 0 on every inline file without the
-  attribute);
-- the Integrity State Table: one whole-volume row on 83 of 85 volumes, three rows on two large v3.4 volumes.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

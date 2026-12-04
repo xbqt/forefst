@@ -2,7 +2,13 @@
 
 **What is current.** The register (`analysis/reference_table.csv`), the errata (`analysis/errata.md`), the
 documentation and the tools state what is true now. A new audit of the register, row by row, is planned for release
-1.14.2; it will be published here, with each row's June 2026 verdict beside its own.
+1.14.5; it will be published here, with each row's June 2026 verdict beside its own.
+
+**The validations of the current releases**, one section each:
+
+| When | What it checked | Folder |
+|---|---|---|
+| November-December 2026 (release 1.14.2) | every field and byte range of the bootstrap structures, the global tables, the system tables and the reparse index, against the driver and the disk; the auditor's review and pre-publication check | [`2026-11_bootstrap_and_tables_byte_audit/`](2026-11_bootstrap_and_tables_byte_audit/README.md) |
 
 **What is archived.** Everything in [`archive/`](archive/README.md) checked an earlier release or an earlier register.
 Each folder is named by when it was made and what it checked, and is kept as it was, as part of the method's history

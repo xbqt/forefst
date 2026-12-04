@@ -17,16 +17,18 @@ The valid copy with the higher virtual clock is the current one, and the other c
 
 ## Field Layout
 
+**Checkpoint record** (format 3.4 and later):
+
 <!-- site: hexfig "chkp_win11refstestmftecmd" -->
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 80 | Page header | Common metadata page header (see [Page Header](page_header.md)) with signature `"CHKP"` |
-| 0x50 | 4 | Version echo (u32) | Packed `minor<<16 | major` on native v3.10+; 0 on upgraded/legacy |
+| 0x50 | 4 | Formatted version, the "version echo" (2 x u16) | `+0x50` / `+0x52`: the major / minor version the volume was formatted at, from 3.10 (0 on a volume formatted earlier, upgraded ones included); the driver reads them, to tell what the format supports, and does not write them |
 | 0x54 | 2 | Major version (u16) | Always 3 |
 | 0x56 | 2 | Minor version (u16) | 4, 7, 9, 10, or 14 |
 | 0x58 | 4 | **Self-descriptor offset** (u32) | In-page offset of the checkpoint's **own** page reference: 0xE0 on v3.14, 0xE8 on the records an Insider build wrote, 0xD0 on v3.4–v3.10 ([the self-descriptor](#the-self-descriptor)) |
-| 0x5C | 4 | Page reference size (u32) | 0x68 (formats 3.4–3.9), 0x30 (CRC64), 0x48 (SHA-256) |
+| 0x5C | 4 | Page reference size (u32) | Recomputed at every checkpoint: 0x68 (104) while the volume is at 3.4, 3.7 or 3.9, from 3.10 the size of a page reference with its checksum (0x30 with CRC64, 0x48 with SHA-256); a volume upgraded to 3.14 carries the new size here while its superblock keeps 0x68 |
 | 0x60 | 8 | Virtual clock (u64) | Matches header at 0x10; the checkpoint sequence counter — increments on every committed checkpoint. refs.sys uses the valid copy with the higher value (see *Checkpoint selection* below). |
 | 0x68 | 8 | Allocator clock (u64) | The volume's allocator clock: **≤ the virtual clock** on every volume measured, typically a few below it ([the allocator clock](#the-allocator-clock)) |
 | 0x70 | 8 | Log position (LSN, u64) | Where replay of the [MLog](mlog.md) after an unclean shutdown begins: high 32 bits = generation, low 32 bits = log-block offset |
@@ -89,15 +91,19 @@ For an examiner:
 
 ## How refs.sys lays out the record
 
+The record is written from one buffer: the chosen copy read whole at mount and formatted in place at each
+checkpoint; bytes the formatter does not write keep the record read at mount, so a record can carry bytes of an
+earlier one (on a volume upgraded from 3.4, for example, the old 104-byte root references after the new ones).
+
 `FormatCheckpointRecord` writes the parts of the record in order, each one where the previous one ends (rounded up to
 8 bytes), and records each part's place in the header:
 
 1. **The root-offset table**, on a volume at version 3.11 or later (the version test 0x30B; the writer then also
    sets flag 0x0200):
-   - its offset at +0x94: **0xA8** on the 26100 builds read, **0xB0** on the Insider builds read;
+   - its offset at +0x94: **0xA8** in the Windows 11 24H2 updates read, **0xB0** in the Insider builds read;
    - its length at +0x98: (4n + 0xB) & ~7 bytes for n roots, so **0x38** (56) for 13 roots.
 2. **The checkpoint's own page reference**, at the table's end: +0x58 = the table's offset + its length, so 0xE0 on
-   a 26100 build and 0xE8 on an Insider build.
+   a Windows 11 24H2 build and 0xE8 on an Insider build.
 3. **The 13 root references**, each `u32@CHKP+0x5C` bytes long, one after the other from there; the table lists
    their offsets.
 4. **The optional area** at +0x88 / +0x8C, when the writer's caller passes one (both 0 otherwise); 32 bytes on every
@@ -116,9 +122,8 @@ What the corpus records hold follows that layout:
   (+0xA4 = +0x88 + 0x20), with +0xA8 = 0x48;
 - the records without flag 0x0200 (formats 3.4 to 3.10) read +0x58 = 0xD0.
 
-Read on 26100.8115, .9444 and .9818 and on Insider 29574, 29659 and 29683 (the 0xA8 / 0xB0 offset and the
-table-length formula, the same in all six); the order of the areas after the root references on 26100.9818 and
-Insider 29683. The counts are in the Evidence section.
+Read in Windows 11 24H2 and in Insider builds (the 0xA8 / 0xB0 offset and the table-length formula); the order of
+the areas after the root references in Windows 11 24H2 and an Insider build.
 
 ## Checkpoint selection and fallback
 
@@ -138,13 +143,13 @@ slot 0 first:
 Because each flush writes the *other* slot with clock+1, the slot that is not used holds the previous consistent
 state.
 
-On the 26100 builds the first pass also rejects a copy whose root 0xC, 7 or 8 cannot be read or fails its own
-checksum (on Insider 29574, 29659 and 29683 only a read error rejects it; 17134 makes no root check). Only when
+In Windows 11 24H2 the first pass also rejects a copy whose root 0xC, 7 or 8 cannot be read or fails its own
+checksum (Windows 10 1803 makes no root check). Insider builds (development builds): only a read error rejects it. Only when
 neither copy passes does a second pass run without the root check; when neither passes that either, the mount fails
 (0xC0000032, STATUS_DISK_CORRUPT_ERROR).
 
-The rule as 26100.8115 implements it, written out from the decompilation (17134, 26100.8521 to .9974 and Insider
-29574, 29659 and 29683 make the same choice between two valid copies):
+The rule as Windows 11 24H2 implements it, written out from the decompilation (Windows 10 1803, the later 24H2 updates
+and the Insider builds make the same choice between two valid copies):
 
 ```
 strict = 1
@@ -163,10 +168,10 @@ use best; the next checkpoint is written to the other slot
 ```
 
 The selection clock is **CHKP+0x60**, not the page-header clock at +0x10: the slot loop and
-`ChooseCheckpointRecord<0>` (win11 10.0.26100.8115, `1401051b0`) both compare `*(unsigned long long *)(record +
+`ChooseCheckpointRecord<0>` (Windows 11 24H2) both compare `*(unsigned long long *)(record +
 0x60)` only.
 
-`ChooseCheckpointRecord<0>` is a three-way comparator that returns GenericEqual on a tie. On the 26100 and Insider
+`ChooseCheckpointRecord<0>` is a three-way comparator that returns GenericEqual on a tie. On the Windows 11 24H2 and Insider
 builds it chooses between the data copies of one slot on mirrored or parity storage, and every caller treats an equal
 result as "keep the current choice".
 
@@ -181,7 +186,7 @@ Because selection is keyed on +0x60, a copy whose +0x10 and +0x60 disagree is wo
 corpus volume measured, so a divergence is not a normal state.
 
 The tools make the same choice (slot order, the copy's own checksum and record tests, a strictly greater +0x60). They
-also check roots 0xC, 7 and 8 of each copy, and when a 26100 build's first pass would reject the copy in use they say
+also check roots 0xC, 7 and 8 of each copy, and when a Windows 11 24H2 build's first pass would reject the copy in use they say
 so and exit 2, but they still read it.
 
 **What "valid" means: the record tests.** Every pass tests each copy (`ValidateCheckpointRecord`), before and
@@ -189,21 +194,21 @@ independently of the first pass's root reads; the record is one cluster:
 
 - its self-checksum;
 - the root count n at +0x90: more than 4 and at most the record size / 4;
-- with flag 0x0200 (the indirect root-offset table; 26100 and Insider builds only): the volume version 3.11 or later,
+- with flag 0x0200 (the indirect root-offset table; Windows 11 24H2 and Insider builds only): the volume version 3.11 or later,
   the table (offset +0x94, length +0x98) inside the record, +0x98 at least 4 and at least 4n;
-- each of the n root offsets: at least 4n + K (K = 0x98 on 17134, 0xA8 on 26100, 0xB0 on Insider 29574), 8-byte
+- each of the n root offsets: at least 4n + K (K = 0x98 in Windows 10 1803, 0xA8 in Windows 11 24H2, 0xB0 in an Insider build), 8-byte
   aligned, the 0x28-byte descriptor and its digest (length at descriptor +0x24) inside the record;
 - the area at +0x88 / +0x8C:
-  - on 26100 and Insider, length 0, or starting at or after 4n + K and ending inside the record;
-  - on 17134, offset and length each inside the record, starting at or after 4n + K unless the length is 0, and
+  - in Windows 11 24H2 and Insider builds, length 0, or starting at or after 4n + K and ending inside the record;
+  - in Windows 10 1803, offset and length each inside the record, starting at or after 4n + K unless the length is 0, and
     ending inside it.
 
-26100.8972, .9444, .9549 and .9711 add two tests, each behind a feature switch the volume does not record: fewer than
+Some Windows 11 24H2 updates add two tests, each behind a feature switch the volume does not record: fewer than
 0x1B roots, and every root digest at most 0x20 bytes. The tools state them when a copy fails one, and they take no
 part in the choice.
 
-17134's tests apply only to the volumes it mounts (version 3.4 and lower). Read on 17134, 26100.8115, .8972, .9549
-and Insider 29574.
+Windows 10 1803's tests apply only to the volumes it mounts (version 3.4 and lower). Read in Windows 10 1803, Windows
+11 24H2 and an Insider build.
 
 ## CHKP Flags (offset 0x78)
 
@@ -227,10 +232,10 @@ there is no blob.
 - The driver sets the flag on a volume of format 3.13 or later; the mount checks the blob when there is one.
 - It is set on every v3.14 record measured, with both fields 0, and on none formatted at 3.4 to 3.10.
 
-**0x2000** marks Insider's attestation HMAC structure: +0xA4 = its offset, +0xA8 its length (0x48 on every corpus
-record that has the flag).
+**0x2000** marks Insider's attestation HMAC structure: +0xA4 = its offset, +0xA8 its length (0x48 where it was
+measured).
 
-- It is written by the Insider drivers read (29574, 29659, 29683); no 26100 build read has this code.
+- It is written by the Insider builds read (development builds); no Windows 11 24H2 driver read has this code.
 
 ### Composite Flag Values by Version
 
@@ -309,9 +314,11 @@ fixed index→Table-ID order.
 | Upgraded volumes | 0x00000000 |
 | v3.4 through v3.9 | 0x00000000 |
 
-The version echo distinguishes natively formatted v3.10+ volumes from upgraded ones.
+`+0x50` / `+0x52` are the major / minor version the volume was formatted at, from 3.10; the driver reads them, to tell
+what the format supports, and does not write them. So the version echo distinguishes natively formatted v3.10+
+volumes from upgraded ones.
 
-After choosing a copy, refs.sys 26100 and Insider fail the mount when its version (+0x50, +0x52) is above the
+After choosing a copy, Windows 11 24H2 and Insider fail the mount when its version (+0x50, +0x52) is above the
 version the boot sector records, or when either half is above 0xFF (0 on an upgraded volume passes). The tools read
 such a volume anyway and say so: a condition of the view, exit 2 in every command.
 
@@ -351,49 +358,21 @@ advanced it by a few dozen checkpoints on the upgraded volumes measured.
 
 The page header signature, the 13 root-table identities, the version fields, and the page-reference sizes are
 confirmed in the decompiled driver and the binary string literals. `ValidateCheckpointRecord` checks the flag bits at
-CHKP+0x78; the highest-clock selection is made in `ReadLatestCheckpoint`'s slot loop (17134 calls
-`ChooseCheckpointRecord` there; the 26100 and Insider builds compare inline).
+CHKP+0x78; the highest-clock selection is made in `ReadLatestCheckpoint`'s slot loop (Windows 10 1803 calls
+`ChooseCheckpointRecord` there; the Windows 11 24H2 and Insider builds compare inline).
 
 The flag composites, the version echo, the real-LCN bootstrap exception for roots 7/8/12, and the field offsets were
 re-measured directly on disk across the corpus.
 
-The counts behind the text:
+The change journal cursor: `RefsCheckpointVolume` passes the volume's journal position to the checkpoint writer, and
+`RefsSetupUsnJournal` reads it back at mount. On most volumes measured the Next USN equals the journal's next USN; on a
+journal that has wrapped, the First USN is the oldest record's and the wrap fields map it just past the write head;
+records found at or past the Next USN belong to an earlier journal (the journal was re-created), and no record of the
+current journal lies there. The area is zero on a volume without a journal; on a 3.14 volume without a journal it is
+absent, as it is on a volume imaged while mounted or rebuilt.
 
-- the self-descriptor at +0x58: verified on 95 of 95 corpus images (every version); `0x88 == 0x58 + 14 × 0x5C` on
-  76 of 95;
-- the root-reference spacing equals `u32@CHKP+0x5C` on 226 of 226 checkpoint copies: 104 (0x68) on 32 copies, 48
-  (0x30) on 186, 72 (0x48) on 8; a literal 92-byte spacing on 0;
-- the root count is 13 on all 248 checkpoint copies of the 124 corpus volumes;
-- the flag composites, on those 248 records: 0x0682 on 198, 0x0002 on 24, 0x2682 on 8, 0x0602 on 6, 0x07B2 on 6,
-  0x0082 on 4 and 0x2602 on 2 (both copies of `win1122h2test_afteropenedwithinsider`);
-- the Container-Table pair swapped (root 7 = 0x0C, root 8 = 0x0B) on the 2 TB `win11refs2tmillionsofactions`;
-- the allocator clock: the two copies differ in it by exactly 1 on 18 of 18 volumes byte-compared;
-- the record layout (`analysis/reports/v1.13.2/DRIVERS_10_1/chkp_0x400_census.jsonl`, 2026-11-12; both copies of
-  the 124 ReFS volumes of the corpus, 248 records): flag 0x0200 on 220 records of 108 volumes, all v3.14 (three of
-  those volumes carry a hand-edited version field). +0x94 = 0xA8, +0x98 = 0x38, +0x58 = 0xE0 on 210 of them (200 on
-  4K-cluster volumes, 10 on 64K); +0x94 = 0xB0, +0x98 = 0x38, +0x58 = 0xE8 on the other 10 (8 on 4K, 2 on 64K),
-  which are the records with flag 0x2000: both copies of `winsider`, `winsiderv2`, `wininsiderrefs2t`,
-  `wininsiderrefs8gtest2` and `win1122h2test_afteropenedwithinsider`. On those 10, +0xA4 = +0x88 + 0x20 (0x3A8
-  with +0x88 = 0x388 on 8 records, 0x4F8 with +0x88 = 0x4D8 on 2), +0xA8 = 0x48, and +0x9C / +0xA0 are 0. The 28
-  records without flag 0x0200 (formats 3.4, 3.7, 3.9 and 3.10) read +0x58 = 0xD0. +0x88 / +0x8C are both 0 on 44
-  records formatted at 3.14;
-- the writers: `FormatCheckpointRecord` on 26100.9818 (`analysis/static/decompiled/win11_26100_9818_7113ffc2/refs.decomp.c`
-  :217004-217013: the table length, the version test 0x30B, +0x94 / +0x98, +0x58), 26100.8115 (:217423) and
-  26100.9444 (:216656) write +0x94 = 0xA8; Insider 29574 (`insider_67a922ae/winsider-refs.decomp.c` :193783),
-  29659 (`insider_29659_7a55449a` :39498) and 29683 (`insider_29683_7f35b697` :156459) write +0x94 = 0xB0 and
-  +0x58 = 0xB0 + the table length. The HMAC structure's writer is the Insider builds'
-  `CmsVolumeAttestation::CreateEmptyHmacStructure`;
-- the clock of the copy in use runs from 27 to 10,618 on the 124 corpus volumes; an upgrade to 3.14 advanced it by
-  35 to 41 checkpoints on the upgraded volumes measured;
-- slot 0 holds the lower LCN on all 124 ReFS volumes of the corpus.
-
-- The change journal cursor: `RefsCheckpointVolume` passes the volume's journal position to the checkpoint writer, and
-  `RefsSetupUsnJournal` reads it back at mount. On the corpus (124 volumes, both checkpoint copies) the Next USN equals
-  the journal's next USN on 66 copies of 33 volumes; on the two wrapped journals (`winsider`, `winsiderv2`) the First
-  USN is the oldest record's and the wrap fields map it just past the write head; on the 6 volumes where records lie at
-  or past the Next USN, the journal was re-created and those records belong to the earlier journal: no record of the
-  current journal lies at or past it on any of the 40 volumes whose checkpoint copy in use carries the area; the area is zero on every volume without a journal, and absent on 44
-  copies (both copies of 19 journal-less 3.14 volumes, and of three volumes imaged while mounted or rebuilt).
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

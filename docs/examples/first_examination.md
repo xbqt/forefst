@@ -7,8 +7,10 @@ ends with the pages that go deeper.
 The [Forensic Analysis Workflow](../concepts/forensic_analysis_workflow.md) gives the same examination as a
 seven-stage runbook, with the structures behind each stage.
 
-Every example below is real output, from the sample images that ship with the repository
-(`analysis/samples/disks/`), so you can run the same commands and compare. Lines are cut where marked `[...]`.
+Every example below is real output, from the repository's four sample images (their outputs are in
+`analysis/samples/disks/`; the images are in the pack `refs-main` of the Zenodo record
+[10.5281/zenodo.24747110](https://doi.org/10.5281/zenodo.24747110)), so you can run the same commands and compare.
+Lines are cut where marked `[...]`.
 
 **ReFS has no MFT.** ReFS (the Resilient File System) is built differently from NTFS. There is no `$MFT`, no
 `$FILE_NAME` attribute, no short names. All of its metadata is held in **tables**: B+-trees of rows, each row a key

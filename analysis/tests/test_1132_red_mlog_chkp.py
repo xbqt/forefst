@@ -815,13 +815,16 @@ A7_CONTROLS = [
 def test_a7_control_no_missing_record_claim_on_known_good_images(rel, golden_rc):
     rc, text = corpus_run(FOREFST, rel, "mlog", "--stats")
     _keep(rc == golden_rc, "%s: `mlog --stats` exit %d, golden %d (E2: 0 new rc-2 rows)" % (rel, rc, golden_rc))
-    claims = [ln for ln in a7_lines(text) if not (_HOLE.search(ln) and _HOLE_CAUSE.search(ln))]
+    # 1.14.2 step 10: each claim as the whole statement (N576's `_statement`, up to the blank line): F7's statement on
+    # the captures wraps over four lines before its hole sentence, which a two-line window did not see
+    lines = text.splitlines()
+    claims = [_statement(lines, i) for i, ln in enumerate(lines) if _LOGWORD.search(ln) and _MISSING.search(ln)]
+    claims = [s for s in claims if not (_HOLE.search(s) and _HOLE_CAUSE.search(s))]
     _keep(not claims, "%s: MLog records claimed missing from written blocks: %r" % (rel, claims))
-    if os.path.basename(rel).startswith("win11refs2tmillionsofactions"):
-        # C8 = B: its 28,404 zeroed log blocks in image holes lie BELOW the log start -- space the log no longer
-        # needs, so no MLog hole finding at all (its exit 2 is C01's, the zero root pages)
-        holes = [ln for ln in text.splitlines() if _LOGWORD.search(ln) and _HOLE.search(ln)]
-        _keep(not holes, "%s: log space below the log start reported: %r" % (rel, holes[:3]))
+    # The C8 = B control of 1.13.x (no MLog hole finding at all on win11refs2tmillionsofactions: its 28,404 blocks in
+    # image holes lie below the log start) is superseded by decision 9.1 (1.14.2, accepted 2026-11-30): F7 makes blocks
+    # without a record between the log's oldest and newest record a finding, hole or not, stated with the hole and its
+    # open cause (checked above). On most volumes every record lies below the log start (mlog_tail_check's docstring).
     _keep(not destroyed_claims(text), "%s: %r" % (rel, destroyed_claims(text)))
 
 

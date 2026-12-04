@@ -40,15 +40,16 @@ the mounted volume's label); no terminator on the three volumes read.
 | 0x81 | 1 | Volume minor version (u8) | e.g., 14 |
 | 0x82 | 1 | Driver major version (u8) | The ReFS version the driver of the last writable mount stamps (its own maximum) |
 | 0x83 | 1 | Driver minor version (u8) | |
+| 0x84 | 4 | Flags (u32) | The volume's flags word: the driver keeps some volume settings there (scrubbing, the persistent volume state, a change-journal operation in progress); volumes formatted before 3.10 carry two more bits, 0x80 and 0x100, whose meaning is not read |
 | 0x90 | 8 | Volume creation time (FILETIME) | Set at format time |
 | 0xA0 | 8 | Last mount (rw) (FILETIME) | Written by each mount that can write; later writes do not change it |
+| 0xB0 | 2 | Checksum type, at an upgrade (u16) | The volume's checksum type on a volume that was upgraded: the driver writes it when it rewrites the version; 0 on a volume that was never upgraded |
 
 This row is the volume's own record of when it was formatted and when it was last mounted writable,
 independent of any file's timestamps.
 
-refs.sys also writes `+0x84` (`SetVolumeMounted` and `RefsSetClearVolumeFlag`) and reads `+0x98` with `+0x90`
-and `+0xA0` (`SetAndGetVolumeTimes`); their meaning is not decoded here, nor is the rest of 0x00–0x7F and
-0xA8–0x1BF.
+The other bytes of the value are zero and not read by the driver, except `+0x98`, which the driver reads at mount
+(with `+0x90` and `+0xA0`) but does not write.
 
 When a newer driver upgrades the volume (at a writable mount), the volume version at `+0x80`/`+0x81` is rewritten
 to the new format: 3.14 on the two upgrades measured (from 3.4 and from 3.9). The driver stamp at `+0x82`/`+0x83`
@@ -64,9 +65,11 @@ This key type 0x0520 within OID 0x500 is **unrelated** to standalone OID 0x520 (
 | 0x08 | 8 | Cluster count (u64) | 1 on every corpus volume; the driver accepts 1 to 2^32 - 1 |
 
 At each writable mount the driver writes a copy of the 448-byte key-0x520 blob at that cluster
-(`InitializeVerifyBlock`, called by `RefsMountVolume`; 17134, 26100.9444, Insider 29574). On the 124 corpus volumes
-cluster 0x23 begins with the blob: equal to the 0x520 row on 89, different only at +0x82 to +0x84 (the driver-version
-bytes) on 35, and the rest of the cluster is zero. What reads the block back was not read.
+(`InitializeVerifyBlock`, called by `RefsMountVolume`). The verify block holds the volume-information value as the
+last writable mount found it, before that mount wrote its own driver version; the scrub checks it. A block that
+differs from the row in those bytes (+0x82 to +0x84) shows that the last writable mount changed them: an indication
+that this mount was the first by its driver (after the format, or after another driver), not a record of the
+volume's mount history.
 
 ## Failover pair
 
@@ -88,7 +91,7 @@ This is the same durable-failover pattern used by the Upcase Table (0x07/0x08) a
   mounting driver's own version there, with no comparison. It can exceed the volume's own format version (3.15
   after an Insider mount of a 3.14 volume; 3.15 is never a format). A later writable mount by an older driver
   replaces an Insider stamp, and a read-only or write-blocked mount leaves the stamp as it was.
-- A v3.4 volume carrying driver version 3.14 was last mounted writable by a 26100-era driver.
+- A v3.4 volume carrying driver version 3.14 was last mounted writable by a Windows 11 24H2-era driver.
 
 ## Version presence
 
@@ -114,8 +117,8 @@ label's lack of a terminator was checked on three volumes. The general-informati
 registered finding too.
 
 The `+0xA0` writer was measured on one lab volume: it moved at each of five read-write mounts and not at a
-read-only mount nor at any later write. The two copies of the pair hold the same rows on the 117 ReFS volumes of
-the corpus.
+read-only mount nor at any later write. The two copies of the pair hold the same rows on every volume
+measured.
 
 See [how this was verified](../methodology.md) to trace these to the exact images and measurements in
 `analysis/`.

@@ -33,6 +33,8 @@ The value is a 12-byte ReFS wrapper followed by a standard Windows self-relative
 
 Standard Windows self-relative format. Offsets are relative to the SD start (= value+0x0C):
 
+**Header** (the head of the variable-length descriptor):
+
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 1 | Revision | Always 1 |
@@ -117,7 +119,7 @@ permission sets share a single descriptor entry, keyed by the SD hash, rather th
 file. Because the SecurityId embeds the SD hash, the *same permissions yield the same SecurityId on any
 ReFS volume* (unless a hash collision raised the generation there), so a SecurityId identifies a permission set across volumes. A SecurityId can be
 matched to a known descriptor without reading the descriptor body. The stored hash equals the hash recomputed
-over the descriptor's bytes on every descriptor of the corpus (4,405 on 124 volumes), so a descriptor where the two
+over the descriptor's bytes on every descriptor measured, so a descriptor where the two
 differ was not left that way by any write measured: treat it as damaged or edited.
 Changing a file's permissions either reuses an existing SecurityId (if the new descriptor hashes to an
 existing entry) or creates a new one.
@@ -138,8 +140,8 @@ across the corpus: `RefsSecurityInitialize` opens OID 0x530 (via `MsInitializeWe
 `CmsHashTable` backs the descriptor lookup, while the SecurityId resolves through `RefsLoadSecurityDescriptor` /
 `RefsSecurityGetDescriptorById`; the key, the 12-byte wrapper, the self-relative SD layout, the content-hash identity
 (SecurityId-low = SD hash, ROL-3 NTFS algorithm), and the per-file compound SecurityId `(generation << 32) | hash32(SD)`
-are all confirmed byte-for-byte on disk: on the 124 ReFS volumes of the corpus, the 4,405 descriptors' stored hash, key
-low half and recomputed hash are equal on every one, and the key high half equals the generation, 1 on all 4,405. The
+are all confirmed byte-for-byte on disk: on every descriptor measured the stored hash, the key's low half and the
+recomputed hash are equal, and the key's high half equals the generation, 1 on every one. The
 table's schema 0x140 is read in `RefsSecurityInitialize` and at the table's root on a 3.4, a 3.7 and a 3.14 volume. Each
 is a registered finding with its own evidence tier and witness in the claim register.
 

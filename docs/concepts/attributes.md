@@ -98,7 +98,7 @@ The types found on disk in the marker form:
 
 | Type | Attribute | Marker | What it stores |
 |------|-----------|--------|----------------|
-| 0x39 | [`$OBJ_LINK`](../attributes/OBJ_LINK.md) | multi | a name and its parent directory's OID (0x38 on 3.4, with no marker) |
+| 0x39 | [`$OBJ_LINK`](../attributes/OBJ_LINK.md) | multi | a name and its parent directory's OID (0x38 on 3.4, with no marker; on a volume upgraded from 3.4, also with the single-instance marker) |
 | 0x80 | [`$DATA`](../attributes/DATA.md) | single, or multi | the main data stream. Single-instance: the bytes inline. Multi-instance: the extent map (sub-stream 0x1000), the stream-set record (0x8) and each snapshot version (0x1001 and up) |
 | 0x90 | [`$I30_INDEX`](../attributes/I30_INDEX.md) | multi | a directory's index template |
 | 0xB0 | [`$NAMED_DATA`](../attributes/NAMED_DATA.md) or [`$SNAPSHOT`](../attributes/SNAPSHOT.md) | multi | an alternate data stream, or a stream snapshot ([below](#snapshots-versus-ads-one-type-two-meanings)) |
@@ -121,7 +121,7 @@ The reparse-point index is not an attribute either: it is the system table at OI
 [Reparse Index](../attributes/REPARSE.md)).
 
 The driver's own attribute-definition table (the one `RefsGetAttributeTypeCode` walks) names 15 types, from 0x10 to
-0xE0 (14 on 17134, which has no 0x39): 0x90 is `$INDEX_ROOT` there and 0xA0 `$INDEX_ALLOCATION`, as in NTFS. Types 0xF0 and 0x100 are not in it: each
+0xE0 (14 on Windows 10 1803, which has no 0x39): 0x90 is `$INDEX_ROOT` there and 0xA0 `$INDEX_ALLOCATION`, as in NTFS. Types 0xF0 and 0x100 are not in it: each
 is created by its own code path, `RefsSetupUsnJournal` and `RefsCreateLoggedUtilityStream`.
 
 Two NTFS attributes have no ReFS counterpart:
@@ -144,20 +144,17 @@ Its field layout is on the [USN Journal](../structures/usn_journal.md) page.
 
 ## The shared sub-record value header
 
-Most sub-record values open with the same 12-byte prefix: types 0x90, 0xB0, 0xC0, 0xD0, 0xE0 and 0xF0, and the
-inline (single-instance) form of `$DATA`.
-
-| Offset | Size | Field | Value |
-|--------|------|-------|-------|
-| 0x00 | 4 | padding | 0, except on a type-0xB0 row, whose u16 at 0x02 is the attribute flags: bit 0x0400 a snapshot, bit 0x1000 a stream in extents, 0 on an inline alternate data stream |
-| 0x04 | 4 | data-area size | the value's size minus 12 |
-| 0x08 | 4 | content offset | 0x0C |
+Most sub-record values open with the same 12-byte prefix: types 0x90, 0xB0, 0xC0, 0xD0, 0xE0, 0xF0 and 0x100, the
+inline (single-instance) form of `$DATA` and the type-0x38 `$OBJ_LINK` (format 3.4 and volumes upgraded from it):
+padding, the data-area size and the content offset (0x0C). Its field table
+is on [Directory Entries](../structures/directory_entries.md#the-shared-sub-record-value-header).
 
 Two values do not open with it:
 
 - the multi-instance (extent) form of `$DATA`, which opens with its own inner header (0x88 at `value+0x00` on the
   extent-bearing record);
-- `$OBJ_LINK`, whose value repeats its key (see [below](#when-the-attribute-set-outgrows-one-node)).
+- the type-0x39 `$OBJ_LINK` (format 3.7 and later), whose value repeats its key (see
+  [below](#when-the-attribute-set-outgrows-one-node)).
 
 So a parser reads the key form and the type first; only then can it tell whether the value opens with the prefix.
 On a 3.4 key, which has no marker to branch on, the u32 at `value+0x00` tells: 0x88 is the extent-bearing record.
@@ -172,7 +169,8 @@ Type-specific content then begins at `value+0x0C`:
 | 0xD0 (`$EA_INFORMATION`) | PackedEaSize at 0x0C, the serialized on-disk size at 0x10; 20 bytes in all | — |
 | 0xE0 (`$EA`) | a `FILE_FULL_EA_INFORMATION` chain | `value+0x0C` |
 
-The 12-byte prefix is the same on every version, but several values change with the driver that wrote them:
+The 12-byte prefix is the same on every version (its 2 bytes at 0x0A aside: 1 on a type-0x38 `$OBJ_LINK` the Windows 10 driver wrote), but
+several values change with the driver that wrote them:
 
 - the extent-bearing `$DATA` record: on 3.4 its size fields sit 4 bytes later, and its summary size is 0x1A0 before
   3.14 and 0x200 from 3.14;
@@ -283,7 +281,7 @@ parameters among them).
 - The sub-record types are a census of the embedded rows of the corpus. It is a lower bound: a set read in rows that
   moved to child pages can only add to it.
 - The driver's attribute-definition table (the one `RefsGetAttributeTypeCode` walks) was read from the binaries of
-  seven builds, 17134 to Insider 29574: the same table on all of them, except that 17134 has no 0x39.
+  seven builds, Windows 10 1803 to an Insider build: the same table on all of them, except that Windows 10 1803 has no 0x39.
 - The instance-marker scheme and the two key forms, the per-type value formats and the 12-byte prefix are decompiled
   (E2) and confirmed on disk (RD).
 - Type 0xF0 is created by `RefsSetupUsnJournal` (E2) and read on the volumes where the journal is active (RD).
@@ -291,15 +289,13 @@ parameters among them).
   of the corpus's ADS census (115 snapshot rows).
 - The extended-attribute bit, and the rule to read it from the backing and not from the name row's copy, are
   registered findings. Two corpus volumes carry extended attributes on split records, both images of one real
-  Windows installation: there the name rows' copy misses the bit for 8,140 and 6,827 names. The only two bits that
+  Windows installation: there the name rows' copy misses the bit for thousands of names. The only two bits that
   ever differ between the two copies are 0x40000 and the Archive bit 0x20, and 0x20 is the one that can go the other
-  way: set in the name row's copy while the backing lacks it, on 57 of 223,374 size-matched split names over 8 images.
-- The counts behind the key rules: `key[0:8]` is the value length on 1,441,268 of 1,441,461 embedded rows over 141
-  images (193 exceptions); `key[8:]` is the start of the value on all 314,249 0x39 rows counted, and on none of the
-  others: 0x80 `$DATA` 928,502 rows, 0x90 `$I30_INDEX` 87,674, 0xD0 49,353, 0xE0 49,309, 0xB0 5,828, 0xC0 4,206,
-  0x03 1,526 and the 3.4 type-0x38 `$OBJ_LINK` 523, 1,127,212 rows in all (overlap on 21.8 % of embedded rows).
+  way: set in the name row's copy while the backing lacks it, on a few size-matched split names.
+- The key rules: `key[0:8]` is the value length on nearly every embedded row; `key[8:]` is the start of the value on
+  every 0x39 row counted, and on no other type.
 - No sub-record of type 0x50, 0x60, 0x70 or 0xA0 occurs in a user object: a census of every directory own row, file
-  record and backing of the 124 ReFS volumes of the corpus, in both key forms (2026-11-21).
+  record and backing of the test volumes, in both key forms.
 - The multi-level embedded attribute tree and `$OBJECT_ID` not being supported are registered findings.
 
 See [how this was verified](../methodology.md) to trace these to the exact images and measurements in `analysis/`.

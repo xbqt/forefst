@@ -13,7 +13,8 @@ The MLog is not made of pages: its records, one 4 KiB log block each, also carry
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | Signature (ASCII) | Page type: `"SUPB"`, `"CHKP"` or `"MSB+"` |
-| 0x04 | 4 | Page header version (u32) | Always `0x00000002` |
+| 0x04 | 1 | Page header version (u8) | 2 |
+| 0x05 | 3 | Reserved | Zeroed when the header is made and never assigned |
 | 0x08 | 1 | Failed tree-update count (u8) | The volume's count of failed tree-update cycles since the last checkpoint, capped at 255; 0 on every page of the test corpus |
 | 0x09 | 3 | Reserved | 0 |
 | 0x0C | 4 | Volume signature (u32) | XOR of four 32-bit words of the Volume GUID (SUPB+0x50); 1 when that XOR is 0 |
@@ -66,8 +67,11 @@ addresses them**:
 - the **physical** LCNs for the pages of roots 7, 8 and 12.
 
 On every page walked the slots (NULLs dropped) equal the LCNs of the page reference that reached the page, so a page
-whose slots name another address belongs to another table. The driver can compare them with the page's address
-(`CmsBPlusTable::CheckPage`, read once on 26100.9444); that check runs only when a global flag is set.
+whose slots name another address belongs to another table. The driver checks these bytes, with `0x00`, `0x04` and
+`0x0C`, each time it reads a metadata page whose checksum verifies (`CmsBPlusTable::CheckPage`). The check is on by
+default; on the Windows 11 24H2 driver the registry value `RefsEnableMetadataValidation` can turn it off, and the
+Windows 10 driver always makes it. Insider builds (development builds; may change): as Windows 11 24H2. A page
+copied to another address fails the read.
 
 For SUPB/CHKP, only slot 0 is meaningful. For MSB+ pages the slots list the page's clusters: four on a 16 KiB page
 (4 KiB clusters), one on a 64 KiB page (slots 1-3 are 0).
@@ -82,6 +86,10 @@ MSB+ pages only. The 16-byte owning-table OID spans 0x40-0x4F:
 
 This has direct forensic value: a page the current tree no longer references keeps its table identifier, so it still
 names the table (a system table, or a directory's OID) it was part of.
+
+A page keeps the identifier it was written with. On a volume written by the Windows 10 (1803) driver, a page below a
+moved file's own table was seen still carrying the id of a directory that held the file before (the move does not
+rewrite those pages); later formats are not tested.
 
 ## Forensic Use
 
@@ -108,15 +116,8 @@ The Table OID semantics (high half always 0, low half = numeric table OID with O
 Refcount = 0x05) were confirmed by an all-disk re-measure showing page+0x40 == 0 on every MSB+ page plus SUPB/CHKP.
 The two halves together form the 16-byte high+low identifier.
 
-The counts behind the text:
-
-- page+0x40 = 0 on 137,444 of 137,444 MSB+ pages, all versions and cluster sizes;
-- the volume signature: 65,630 of 65,630 page visits (65,406 distinct pages) of the live trees of the 124 ReFS
-  volumes of the corpus carry the volume's own; 3,547 pages of 9 other signatures on 36 images were an earlier
-  volume's, and the other 933 with another value were deduplication index content, a live file's never-written run
-  (24) or a text file (1);
-- the LCN slots equal the reaching reference's LCNs on 66,153 of 66,153 pages walked on 117 volumes (51,921 virtual,
-  14,232 physical); slots 1-3 are 0 on 9,693 of 9,693 own pages of nine 64 KiB volumes.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

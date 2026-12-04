@@ -3,7 +3,8 @@
 
 The maintainer's gate pins 3,498 output fingerprints across ~100 images, none of which ship. That makes the
 published claims unreproducible by anyone else, so this pins the same kind of fingerprint for the four
-volumes that DO ship (git-lfs) and can be run by anyone with the repo.
+volumes that ARE published (the pack refs-main of the Zenodo record, DOI 10.5281/zenodo.24747110) and can be run
+by anyone.
 
   python3 analysis/verification/verify_samples.py --images DIR      # check against the committed golden
   python3 analysis/verification/verify_samples.py --images DIR --generate   # re-bless (maintainer)
@@ -13,10 +14,16 @@ images can live anywhere. The tool VERSION is normalised out of the captured out
 produces a zero-row diff and only real behaviour changes show up.
 
 ALL FOUR images must be present: the script exits non-zero naming the missing ones rather than checking a
-subset, because a partial run that reported PASS would certify less than it appears to. Decompress the
-git-lfs samples first (they are stored compressed) and point --images at the directory holding them.
+subset, because a partial run that reported PASS would certify less than it appears to. Extract refs-main.tar.zst
+with GNU tar (`zstd -dc refs-main.tar.zst | tar -xSf -`, which keeps the images sparse) and point --images at
+refs-main/images/github_samples.
 
 Exit 0 when every row matches (or, with --generate, when the golden is written).
+
+The published layout (F13, the auditor's post-verdict check of 1.14.2): refsanalysis 1.14.0 runs only with forefst
+1.14.0 and refuses any other forefst beside it at import (exit 1, one line). Where it refuses, its rows are not run and
+not compared, and the result line says so; only that exact refusal does this -- any other refsanalysis failure is
+compared like a forefst row. The development layout (its pinned forefst 1.14.0) still runs and compares every row.
 """
 import argparse
 import hashlib
@@ -64,13 +71,29 @@ def tool_version():
         return "?"
 
 
-def rows(images, ver):
+REFUSAL = re.compile(r"^refsanalysis (\S+) runs only with forefst \1; this forefst is ", re.M)
+
+
+def refsanalysis_refusal():
+    """refsanalysis's own refusal line when it will not run beside this tree's forefst, else None. It refuses at import,
+    before reading any image, so a run with no argument answers."""
+    path = os.path.join(REPO, "refsanalysis.py")
+    if not os.path.exists(path):
+        return None
+    r = subprocess.run([sys.executable, path], capture_output=True, text=True, timeout=300)
+    m = REFUSAL.search(r.stderr or "")
+    return r.stderr[m.start():].split("\n")[0] if (r.returncode == 1 and m) else None
+
+
+def rows(images, ver, skip_ra=False):
     pat = re.compile(r"\[forefst v" + re.escape(ver) + r"\]")
     for name in SAMPLES:
         img = images.get(name)
         if img is None:
             continue
         for tool, cmds in (("forefst.py", FE_CMDS), ("refsanalysis.py", RA_CMDS)):
+            if skip_ra and tool == "refsanalysis.py":
+                continue
             path = os.path.join(REPO, tool)
             if not os.path.exists(path):
                 continue
@@ -101,9 +124,15 @@ def main():
     missing = [s for s in SAMPLES if s not in images]
     if missing:
         print("MISSING sample image(s) under %s: %s" % (a.images, ", ".join(missing)))
-        print("A partial run cannot certify the release; fetch the git-lfs objects and retry.")
+        print("A partial run cannot certify the release; extract refs-main from the Zenodo record "
+              "(DOI 10.5281/zenodo.24747110) and retry.")
         return 2
-    got = sorted(rows(images, tool_version()))
+    refused = refsanalysis_refusal()
+    if refused and a.generate:
+        print("refusing to write the golden: refsanalysis does not run here (%s); bless from the development layout"
+              % refused)
+        return 1
+    got = sorted(rows(images, tool_version(), skip_ra=bool(refused)))
     if a.generate:
         with open(GOLDEN, "w", encoding="utf-8") as fh:
             fh.write("\n".join(got) + "\n")
@@ -113,12 +142,17 @@ def main():
         print("no golden at %s — run with --generate first" % GOLDEN)
         return 1
     want = [l.rstrip("\n") for l in open(GOLDEN, encoding="utf-8") if l.strip()]
+    note = ""
+    if refused:
+        n_ra = sum(1 for l in want if "|refsanalysis.py " in l)
+        want = [l for l in want if "|refsanalysis.py " not in l]
+        note = "; %d refsanalysis rows not run (%s)" % (n_ra, refused.split(" (")[0])
     if got == want:
-        print("PASS — %d rows, 0 changed (%d images, tool v%s)" % (len(got), len(images), tool_version()))
+        print("PASS — %d rows, 0 changed (%d images, tool v%s)%s" % (len(got), len(images), tool_version(), note))
         return 0
     wset, gset = set(want), set(got)
     changed = sorted(gset - wset)
-    print("FAIL — %d of %d rows differ" % (len(changed), len(want)))
+    print("FAIL — %d of %d rows differ%s" % (len(changed), len(want), note))
     # Every changed row: the list is at most one row per (image, command), and a capped listing reported
     # "22 differ" while naming 20 -- the two it dropped are exactly the rows a reviewer then cannot account for.
     for row in changed:

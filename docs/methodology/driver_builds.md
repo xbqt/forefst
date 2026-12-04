@@ -30,7 +30,9 @@ number), so this column names only volumes whose build was recorded when they we
 | Windows | ReFS format | Driver version | Read | Volumes it wrote in the test corpus | Notable |
 |---|---|---|---|---|---|
 | Windows 10 1803 | 3.4 | `10.0.17134.1` | decompiled, symbols | the 3.4 volumes were formatted by Windows 10 1803; the servicing build is not recorded | The v3.4 baseline. Main data never inline, no backing records. |
-| Windows 11 21H2 / 22H2 / 23H2 | 3.7 / 3.9 / 3.10 | 22000 / 22621 / 22631 | not read | the 3.7 and 3.9 volumes (formatted fresh by 22000 and 22621) and the 3.10 volumes (a 3.10 format's boot-sector flags); the servicing builds are not recorded | These formats are checked on disk only. |
+| Windows 11 21H2 | 3.7 | `10.0.22000.282` | decompiled, symbols; read for a few questions only | the 3.7 volumes (formatted fresh by 22000); the servicing build is not recorded | Container Table counts are u64, as on Windows 10. |
+| Windows 11 22H2 | 3.9 | `10.0.22621.378` | decompiled, symbols; read for a few questions only | the 3.9 volumes (formatted fresh by 22621); the servicing build is not recorded | Container Table counts are u32, as on 24H2. |
+| Windows 11 23H2 | 3.10 era | `10.0.22621.7714` | decompiled, symbols; read for a few questions only | the 3.10 volumes (a 3.10 format's boot-sector flags); the build is not recorded | Container Table counts are u32. |
 | Windows 11 24H2 | 3.14 | `10.0.26100.8115` | decompiled, symbols | none recorded | The v3.14 reference used throughout this site. |
 | Windows 11 24H2 | 3.14 | `10.0.26100.8521` | decompiled, symbols | none recorded | A fix found by fuzzing; two feature flags graduated. |
 | Windows 11 24H2 | 3.14 | `10.0.26100.8972` | decompiled, symbols | none recorded | The largest servicing change in this range. |

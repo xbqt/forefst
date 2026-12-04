@@ -59,7 +59,7 @@ Fixed 24 bytes, in two kinds told apart by the type flag:
   directory keeps a type-1 row under that ordinal, naming the directory and the ordinal where the record now is. From a
   moved file's reference, this row tells where to find it.
 
-The type is not a format version: the 17134 driver (Windows 10 1803) writes only type 1, and the 26100 driver
+The type is not a format version: the Windows 10 1803 driver writes only type 1, and the Windows 11 24H2 driver
 writes either, by the caller.
 
 ## Coverage
@@ -76,9 +76,8 @@ Object-Table OID: an embedded record carries its table descriptor's flags (1) an
 split record's name row carries its home-dir backref there — a real *directory* OID, not an OID of its own.)
 
 A home directory whose files were moved out keeps their type-1 rows after their names have gone, so it can hold
-more type 0x20 rows than names (on the corpus volumes with moved records: 15 of 34 directories on one, 32 of 149 on
-another); elsewhere each row has a record beside it, except 65 Format A rows on two volumes (the
-`win11refs2tmillionsofactions` images, whose checkpoint roots fail their digests, and `labM_after_rebuilt`).
+more type 0x20 rows than names (seen on the volumes with moved records); elsewhere each row has a record beside it, except a few rows on damaged or
+rebuilt volumes.
 
 Case-sensitive files that differ only in case get distinct FileIds and distinct type 0x20 child indices, so they coexist as separate B+-tree entries.
 

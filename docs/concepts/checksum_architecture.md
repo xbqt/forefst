@@ -72,7 +72,7 @@ parser that mis-sizes it gets both wrong at once.
 ────── 32 bytes: location ──────
 +0x20  2 bytes   Flags (0x0000)
 +0x22  1 byte    Checksum type: 0x00=None, 0x01=CRC32-C, 0x02=CRC64, 0x04=SHA-256
-                 (the driver's dispatch also maps 0x05 to XXH64 -- read in 26100.8115, .9711 and Insider 29574;
+                 (the driver's dispatch also maps 0x05 to XXH64 -- read in Windows 11 24H2 and an Insider build;
                  seen on no volume measured, and not computed by the tools; 0x03 has no algorithm)
 +0x23  1 byte    Checksum data offset (0x08)
 +0x24  4 bytes   Checksum data length (4=CRC32-C, 8=CRC64, 32=SHA-256)
@@ -195,11 +195,11 @@ the XOR-fold at +0x80.
 
 ### Container-compression per-unit checksums
 
-[Container compression](compression.md) on the 26100 builds carries an integrity domain **outside** the metadata
+[Container compression](compression.md) on Windows 11 24H2 carries an integrity domain **outside** the metadata
 Merkle tree, covering a compressed container's units. The `_SmsContainerCompressionHeader` field at
 **+0x3C** is a checksum-type selector (0 = none); when nonzero, **per-unit checksums** follow the
 per-unit length array, and each unit is verified by `VerifyContainerCompressionHeaderChecksums` against the volume
-checksum object at `volume+0xdd8 + (type × 8)` (read on 26100.9444; the function is absent from 17134). This reuses
+checksum object at `volume+0xdd8 + (type × 8)` (read on Windows 11 24H2; the function is absent from Windows 10 1803). This reuses
 the volume's CRC64/SHA-256 machinery but keys it per compression unit rather than per page. No volume measured holds
 a compressed container.
 
@@ -234,8 +234,8 @@ When Windows mounts a ReFS volume, the driver checks the chain from the superblo
 1. Read the superblock (the first copy that validates) and the two checkpoint copies it lists.
 2. Verify each checkpoint copy's self-checksum (CRC32-C on 4 KiB-cluster CRC64 volumes, CRC64 on 64 KiB-cluster,
    SHA-256 on SHA-256 volumes) and record tests (`ValidateCheckpointRecord`).
-3. On the 26100 builds a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify against the
-   checkpoint's page reference (Insider 29574, 29659 and 29683: only a read error rejects; 17134 makes no root check).
+3. On Windows 11 24H2 a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify against the
+   checkpoint's page reference (Insider builds: only a read error rejects; Windows 10 1803 makes no root check).
 4. Choose the copy with the strictly greater virtual clock (a tie keeps slot 0); if no copy passes, a second pass
    runs without the root check, and the mount fails only when that fails too.
 5. Every other page is checked against its parent's page reference when it is read.
@@ -263,7 +263,7 @@ Two fields look like switches for checksum verification, and neither is one:
 | Native v3.14 (Win11 24H2) | 0x0002 | Set | CRC64 |
 | v3.14 SHA-256 (Win11 24H2+) | 0x0004 | Set | SHA-256 |
 
-The Windows 10 driver (build 17134) checks a page it reads from disk against the type its own page reference
+The Windows 10 1803 driver checks a page it reads from disk against the type its own page reference
 declares. Its metadata checksum table holds a CRC32-C verifier at type 1 and a CRC64 verifier at type 2, and the
 CRC64 one recomputes the digest over the page and compares it. `CmsChecksumNone`, whose check always returns
 success, is the type-0 entry of the driver's *stream* checksum table (integrity streams), not of the metadata
@@ -271,8 +271,8 @@ table. This was read in the decompiled driver and again in its instructions. No 
 page on Windows 10 is held, and what that driver does after a mismatch has not been read.
 
 The Windows 11 driver gives the volume the type at VBR 0x2A when the flags carry 0x40, and CRC64 otherwise; it
-refuses type 1 as a volume's metadata type, and gives type 3 or a value above 5 no checksum (read on 26100.8115,
-.9711 and Insider 29574).
+refuses type 1 as a volume's metadata type, and gives type 3 or a value above 5 no checksum (read in Windows 11 24H2
+and Insider builds).
 
 The rule for a tool is the same on every volume: verify each page against the type and digest its own reference
 carries. A tool that decides "checksums off" from VBR 0x2A = 0x0000 is wrong on every such volume measured — those
@@ -294,7 +294,7 @@ read whatever the backups hold, and a corrupt primary silently falls back to a b
 This self-checksum is also what drives the volume's **self-heal**. Corrupting a single SUPB byte and
 mounting on Win11 causes the driver to mount the volume, silently repair the byte, and bump the
 checkpoint clock: the modified copy fails its self-checksum, is dropped, and the chosen copy is
-memcpy'd over it and re-checksummed. An image taken after a Windows 10 (17134) mount of a volume whose primary
+memcpy'd over it and re-checksummed. An image taken after a Windows 10 1803 mount of a volume whose primary
 superblock had one byte flipped shows the same repair. The repair happens because the self-checksum caught the corruption (on a
 4 KiB-cluster volume the digest that caught it is CRC32-C, not CRC64), and the driver acts on the result. The forensic consequence is that mounting a corrupted ReFS volume read-write can
 **overwrite the evidence of corruption**; see [Redundancy](redundancy.md) for the full self-heal
@@ -343,16 +343,11 @@ and the full-tree walk gives full-coverage parity with zero false positives.
 The SUPB/CHKP self-checksum's cluster-size-dependent rule (CRC32-C/4B · CRC64/8B · SHA-256/32B), its mount-time
 validation, and the self-heal are read in the driver (`ComputeOrVerifySelfChecksumBlock` / `ValidateSuperBlock` /
 `ValidateCheckpointRecord`) and proven by recomputation across all cluster sizes. The MLog +0x04 field is a format
-magic, not a CRC. The verification classes are `CmsChecksumBase` / `CmsSimpleChecksum` on the 26100 builds and
-`CmsCrc64` on 17134.
+magic, not a CRC. The verification classes are `CmsChecksumBase` / `CmsSimpleChecksum` on Windows 11 24H2 and
+`CmsCrc64` on Windows 10 1803.
 
-The counts behind the text:
-
-- the MLog record integrity value recomputes on all 886,932 data records and all 248 control copies of the 124
-  corpus volumes;
-- the integrity-stream CRCs: 391 of 391 elements match in the first disk test (no other CRC variant matches), and
-  3,929 of 3,929 clusters on a v3.4 volume; runs without CRCs are held by 204 of 209 and 214 of 259 integrity files
-  on two volumes.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

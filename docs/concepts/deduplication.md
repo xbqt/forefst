@@ -41,15 +41,16 @@ that appear to share a `(HomeOID, ordinal)` is a hard link, not evidence that de
 
 Each tracked range is keyed by `Start VLCN` (u64 @0x00, a virtual cluster number) and `Cluster count` (u64 @0x08).
 The cluster count is **0x400 (1,024 clusters)** on every long-form row measured — one `u16` array entry per cluster —
-and a compact row can carry `0x800`.
+and 0x400 or a multiple of it on a compact row (neighbours merged, or what a cut leaves).
 
 The row's value comes in two forms:
 
-- **The long form** carries a redundant copy of the start VLCN and cluster count, a byte @0x10 (1 on every row), three
-  bytes @0x11 not decoded, a u32 @0x14 (1 in the long form, 0 in the compact one), a **`TotalRefCount` u32 @0x18** (the sum of all live counts in the row, with the high 16 bits zero on
-  every row measured), then the **`u16[1024]` per-cluster refcount array @0x1C..0x81B**, and a 4-byte field @0x81C that ends the value
-  at **0x820 (2,080 bytes)**.
-- **A 32-byte compact form** holds the same header and trailer with the array omitted. The driver then reads one `u16`
+- **The long form** begins with its key (the start VLCN and cluster count: the key is the value's first 16 bytes), a
+  byte @0x10 (1 on every row), three bytes @0x11 the Windows 11 24H2 driver does not write (the Windows 10 driver writes zeros), a u32 @0x14 (1 in the long form, 0 in the compact one), a **`TotalRefCount` u32 @0x18** (the sum of all live counts in the row, with the high 16 bits zero on
+  every row measured), then the **`u16[1024]` per-cluster refcount array @0x1C..0x81B**, and 4 bytes @0x81C that are not a field (stack contents on a row the Windows 11 24H2 driver wrote, zeros from the
+  Windows 10 driver),
+  ending the value at **0x820 (2,080 bytes)**.
+- **A 32-byte compact form** holds the same header and 4 more bytes, with the array omitted. The driver then reads one `u16`
   at `+0x1C` for the whole range (one driver reading); what the form means on disk is not established.
 
 The byte-level layout, including how this row differs from the similarly-sized allocator bitmap row, is on the
@@ -69,18 +70,16 @@ Every `u16` array entry packs a reference count into the low 13 bits and two fla
  0x8000      0x4000             0x2000   0x1FFF
 ```
 
-- **bits 12:0 (`0x1FFF`)** — the count of references beyond the first, observed up to 758 in dedup scenarios; a
+- **bits 12:0 (`0x1FFF`)** — the count of references beyond the first, observed in the hundreds in dedup scenarios; a
   count of 1 or more is the driver's sharing test (`IsRangeSharedOrCompacted`). Block-clone pairs read 1 and
-  triples 2.
+  triples 2 on almost every cluster measured.
 - **bit 14 (`0x4000`)** — the weak reference of bit 15 broken by a later write or checksum rewrite
   (`BreakWeakReferences`, redo opcode `0x28`); on the corpus only ever set on entries whose count is zero.
 - **bit 15 (`0x8000`)** — an LCN weak reference the deduplication path sets on clusters the stream itself maps
   (`CreateRangeWeakReferences`).
 
-The two flag meanings are one reading of the driver. Where they appear is measured: over the 2,752 Block Refcount rows
-of the 47 corpus volumes that have any, bit 15 is set on 62,233 entries and bit 14 on 181, all on the three volumes
-whose checkpoint carries the dedup flag (0x010), never both on one entry; every bit-14 entry has a count of 0, and the
-largest count is 758.
+The two flag meanings are one reading of the driver. Where they appear is measured: only on volumes whose checkpoint carries the dedup flag (0x010),
+never both on one entry; every bit-14 entry has a count of 0.
 
 | Pattern | Meaning |
 |---------|---------|
@@ -92,8 +91,8 @@ As a worked example, the entry value `0x81F9` decodes to a count of 505 with bit
 references beyond the first.
 
 `IncrementRefcount`'s callers are the block clone, the deduplication redirect, two flagged-extent paths and the
-stream-run updates (26100.8115), and neither `RefsLinkFileToSelf` (hard links) nor the snapshot path calls it. The
-v3.4 driver also carries a paired `DecrementRefcount`; 26100.8115 has none: `IncrementRefcount` and the undo path both
+stream-run updates (Windows 11 24H2), and neither `RefsLinkFileToSelf` (hard links) nor the snapshot path calls it. The
+v3.4 driver also carries a paired `DecrementRefcount`; Windows 11 24H2 has none: `IncrementRefcount` and the undo path both
 call the private `AdjustRefcount`, which takes an unsigned count and a direction byte.
 
 The table is built by `CmsBlockRefcount::Initialize`; a weak reference is broken by
@@ -133,14 +132,14 @@ What the table tells an analyst about recoverable content:
   - `0x010` dedup enabled — the dedup bit, and how a parser can detect "dedup was enabled" without walking the table;
   - `0x020` weak references enabled;
   - `0x100` dirty-state tracking enabled.
-- The v3.14 redo log has a refcount opcode the 17134 (v3.4) driver lacks: `0x28` =
+- The v3.14 redo log has a refcount opcode the Windows 10 1803 (v3.4) driver lacks: `0x28` =
   `CmsBlockRefcount::BreakWeakReferences`, which marks the weak references on a range broken (bit 15 → bit 14) when
   the range is written or its checksums are rewritten.
 
 ## Finding the table with forefst
 
 There is no dedicated `dedup` subcommand. `forefst summary` (and `fastsummary`) print the table's row count under
-Global Root Tables (`Block RefCount`) and the checkpoint flags with their names; `refsanalysis chkp` prints the flags
+Global Root Tables (`Block RefCount`) and the checkpoint flags with their names; `structure chkp` prints the flags
 too.
 
 Decoding the entries needs a reader of your own:
@@ -175,21 +174,20 @@ dedup volumes measured), without parsing the table at all.
 ## Evidence
 
 - **The table's functions** are confirmed in the driver: it is built by `CmsBlockRefcount::Initialize` (the PDB symbol
-  for schema `0xe0b0`); the counts are changed by `IncrementRefcount` / `DecrementRefcount` on 17134 and by
-  `IncrementRefcount` / `AdjustRefcount` on 26100.8115; the v3.14 redo path adds
+  for schema `0xe0b0`); the counts are changed by `IncrementRefcount` / `DecrementRefcount` on Windows 10 1803 and by
+  `IncrementRefcount` / `AdjustRefcount` on Windows 11 24H2; the v3.14 redo path adds
   `CmsBlockRefcount::BreakWeakReferences` (redo opcode `0x28`).
-- **The layout** is decoded on disk: the 16-byte key, the two value forms (the 2,080-byte (`0x820`) long form, 2,724
-  rows, and the 32-byte compact form, 28 rows on three volumes), the `TotalRefCount = Σ(entry & 0x1FFF)` invariant at
-  value+0x18 (2,724 of 2,724 long rows), the `u16[1024]` array at 0x1C..0x81B, and the positions of the bit fields,
-  over the 47 corpus volumes whose table has rows.
+- **The layout** is decoded on disk: the 16-byte key, the two value forms (the 2,080-byte (`0x820`) long form and the 32-byte compact
+  form), the `TotalRefCount = Σ(entry & 0x1FFF)` invariant at value+0x18 (on every long row), the `u16[1024]` array
+  at 0x1C..0x81B, and the positions of the bit fields, over every test volume whose table has rows.
 - **The count** — its width (`0x1FFF`) and meaning (references beyond the first; none for a hard link or a snapshot)
-  — is read in the driver (26100.8115; the mask again on 26100.9444) and measured on one populated volume: block-clone
-  pairs read 1 and triples 2 on 2,239 of 2,257 clusters, the hard-linked file 0 on 24 of 24. The two flag meanings
+  — is read in the driver (Windows 11 24H2; the mask read twice) and measured on one populated volume: block-clone
+  pairs read 1 and triples 2 on almost every cluster measured, and a hard-linked file 0. The two flag meanings
   are one driver reading.
 - **The checkpoint flags** `0x010`, `0x020` and `0x100` are each set or tested by their own function (read twice,
-  26100.8115 and 26100.9444); the composite `0x07b2` is measured on the dedup-enabled volumes only.
-- **The dedup index's** `MSB+`-like pages are 70 on one corpus volume and 768 on another; `extract` equals those
-  clusters on 838 of 838.
+  Windows 11 24H2); the composite `0x07b2` is measured on the dedup-enabled volumes only.
+- **The dedup index's** `MSB+`-like pages are measured on two volumes, and `extract` gives those clusters' bytes
+  as stored.
 
 See [how this was verified](../methodology.md) to
 trace these statements to the exact images and measurements in `analysis/`.

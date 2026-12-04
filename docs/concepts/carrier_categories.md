@@ -234,10 +234,10 @@ Use NTFS expectations as questions to check, not as a model for the parser. The
   NextFileId own-row population is gated at version < 0x30b.
 - **File Name:** hard links need the boot-sector flags' bit 0x20, set on volumes formatted at 3.7 or later and
   clear on 3.4 volumes; an upgrade does not set it, so a volume upgraded from 3.4 has none. Case-sensitive
-  directories are not supported by the v3.4 driver (17134 has no `RefsSetCaseSensitiveInfo`); they are observed on
+  directories are not supported by the v3.4 driver (Windows 10 1803 has no `RefsSetCaseSensitiveInfo`); they are observed on
   3.14 volumes only.
-- **Application:** the redo-opcode set grows across versions — v3.4 (17134) dispatches **29 opcode values
-  (0x00–0x1C)**, 27 to a handler (26 distinct functions; 0x12 and 0x15 call none); v3.14 (26100) dispatches **44
+- **Application:** the redo-opcode set grows across versions — v3.4 (Windows 10 1803) dispatches **29 opcode values
+  (0x00–0x1C)**, 27 to a handler (26 distinct functions; 0x12 and 0x15 call none); v3.14 (Windows 11 24H2) dispatches **44
   values (0x00–0x2B)**, 41 to a handler (about 39 distinct functions), 0x12 and 0x15 to none and 0x17 to an error;
   the Insider builds read dispatch up to 0x2C or 0x2D. Never hardcode an old opcode map.
 
@@ -246,8 +246,8 @@ Use NTFS expectations as questions to check, not as a model for the parser. The
 The commands map onto these categories as follows (representative invocations):
 
 ```sh
-refsanalysis.py <image> chkp                          # File System: CHKP + 13 roots (boot/supb for VBR/SUPB)
-refsanalysis.py <image> containers                    # File System: Container Table / translation
+forefst.py <image> structure chkp                     # File System: CHKP + 13 roots (boot/supb for VBR/SUPB)
+forefst.py <image> structure containers -v            # File System: Container Table / translation
 forefst.py <image> snapshots --show              # Application/Content: prior-version bytes (--extract DIR writes them)
 forefst.py <image> deleted                       # File Name: node-slack deleted-name recovery (--full = complete)
 forefst.py <image> mlog                               # Application: redo records
@@ -282,9 +282,8 @@ The category-to-structure mapping is grounded in the same evidence as the struct
 
 The three-state recovery taxonomy is a model, not a corpus measurement.
 
-The counts behind the text: the two checkpoint copies decode to the same root list on 25 of the 26 volumes of the
-first blind audit; the prior-state sample is one 2 GiB volume across a 266-transaction gap, where 9 of 18 modified
-extent-backed files kept their old data fully intact and 13 of 21 old metadata pages were still valid.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) to trace these statements to the exact images and
 measurements in `analysis/`.

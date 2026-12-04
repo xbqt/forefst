@@ -129,13 +129,11 @@ takes a whole cluster (4,096 bytes on the volumes measured).
 
 Type 0x100 and the `$EFS` stream name are read in the driver (the `$EFS` string literal and the
 decompiled code); the value layout, the DDF/FEK offsets, and the *no `$CBW4` / no `EFSS` / no DRF* facts are decoded
-on disk across the corpus EFS records (value sizes 676 and 732), as are the three-stream shape and the size of the
+on disk across the EFS records measured, as are the three-stream shape and the size of the
 `$EFS` stream. The page is documented against the project's claim register. See
 [how this was verified](../methodology.md).
 
-The measurements behind the text:
-
-- 7 `$EFS` entries across 110 images; 4 on `win11refs4gattributestest2`.
-- The ciphertext to the end of the allocation: 13 of 13 files smaller than a cluster on the lab volume.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: GN_EFS_SA_001, MD_ATTR_RA_009, MD_DISK_RA_006, MD_EFS_RA_003, MD_EFS_RA_004, MD_EFS_RA_005, MD_EFS_RA_006 -->

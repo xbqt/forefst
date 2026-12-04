@@ -6,7 +6,12 @@ A file's or directory's metadata in ReFS is a set of typed attributes. This page
 - which NTFS attribute names have no ReFS attribute behind them;
 - which attributes matter most forensically.
 
+> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
+
 Most attributes have a detailed byte-level page linked from the catalog below.
+
+Every attribute's fields, one line each with a link to its page, are in one table on the site:
+[All fields](https://xbpt.gitlab.io/forefst/fields/?fam=attributes), with the attributes selected.
 
 ## 1. What a ReFS attribute is
 

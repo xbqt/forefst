@@ -13,15 +13,17 @@ A backup copy is kept at the end of the volume:
   I/O error.
 
 A sector 0 that reads is used whatever it holds, and one that fails the boot-sector tests fails the mount; no driver
-code compares the two copies (read on 17134, 26100.9444 and Insider 29574).
+code compares the two copies (read in Windows 10 1803 and Windows 11 24H2; an Insider build the same).
 
 ## Field layout
+
+**Boot sector** (512 bytes):
 
 <!-- site: hexfig "vbr_win11refstestmftecmd" -->
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 3 | Jump instruction | `00 00 00` -- no x86 jump, also on the corpus's Insider 29574 boot volume |
+| 0x00 | 3 | Jump instruction | `00 00 00` -- no x86 jump, also on a volume an Insider build boots from |
 | 0x03 | 8 | File system name | ASCII `"ReFS\0\0\0\0"` |
 | 0x0B | 5 | Reserved | All zeros |
 | 0x10 | 4 | FSRS identifier | ASCII `"FSRS"` signature (`0x46535253`) |
@@ -32,7 +34,8 @@ code compares the two copies (read on 17134, 26100.9444 and Insider 29574).
 | 0x24 | 4 | Sectors per cluster (u32) | **1, 8 or 128** on the volumes measured; the cluster size is the **product** of `0x20` and `0x24` ([4Kn volumes](#4kn-volumes)) |
 | 0x28 | 1 | Major version (u8) | 3 on all covered volumes |
 | 0x29 | 1 | Minor version (u8) | 4–14 -- see Version values below |
-| 0x2A | 2 | Checksum algorithm selector (u16) | See Checksum algorithm selector below |
+| 0x2A | 1 | Checksum algorithm selector (u8) | See Checksum algorithm selector below |
+| 0x2B | 1 | Not decoded | No reader or writer was found in the Windows 11 24H2 driver's boot-sector code |
 | 0x2C | 4 | Volume flags (u32) | See Volume flags below |
 | 0x30 | 8 | Reserved | All zeros |
 | 0x38 | 8 | Volume serial number (u64) | Unique per volume, set at format (`refsutil fixboot` zeroes it: [Cautions](#cautions)) |
@@ -54,6 +57,10 @@ counts. The three geometries measured:
 
 The tools look for the GPT at byte 512 **and**, failing that, at 4096.
 
+On a 4Kn volume the bytes after the length the boot sector declares at `0x14` (0x200 as formatted) are outside its
+checksum: the driver does not check or interpret them, and writes the sector whole when it rewrites the boot sector;
+they can hold unrelated data (not decoded).
+
 ## Derived values
 
 - **Cluster size** = `bytes_per_sector * sectors_per_cluster`
@@ -73,31 +80,33 @@ the 64 MiB default ([Cautions](#cautions)).
 | 03 07 | 3 | 7 | Win11 21H2 |
 | 03 09 | 3 | 9 | Win11 22H2 |
 | 03 0A | 3 | 10 | Win11 23H2 |
-| 03 0E | 3 | 14 | Win11 24H2 / Insider 29574 |
+| 03 0E | 3 | 14 | Win11 24H2 (and an Insider build) |
 
 **Warning:** The version field records the volume's upgrades, not the original format version. On the two upgrades
 measured (from 3.4 and from 3.9), a Windows 11 mount rewrote the version to 3.14.
 
 ## Checksum algorithm selector (offset 0x2A)
 
+The selector is one byte; its values below are written as bytes.
+
 | Value | Algorithm | Where it is found | Page reference size |
 |-------|-----------|-------------------|---------------------|
-| 0x0000 | not read: the volume uses CRC64 | the volumes formatted at 3.4, 3.7 or 3.9, those upgraded from them, and a boot sector `refsutil fixboot` rewrote; their flags at 0x2C lack 0x40, so the driver does not read 0x2A, and their page references carry CRC64 | 0x68 (104 bytes) on 3.4 to 3.9; 0x30 once upgraded to 3.14 |
-| 0x0002 | CRC-64/NVME (reflected poly 0x9A6C9329AC4BC9B5, **not** ECMA-182) | the volumes formatted at 3.10 or later (flags 0x40 set) | 0x30 (48 bytes) |
-| 0x0004 | SHA-256 | volumes formatted with SHA-256 (flags 0x40 set) | 0x48 (72 bytes) |
-| 0x0005 | XXH64 (the driver's list; seen on no volume measured, not computed by the tools) | — | — |
+| 0x00 | not read: the volume uses CRC64 | the volumes formatted at 3.4, 3.7 or 3.9, those upgraded from them, and a boot sector `refsutil fixboot` rewrote; their flags at 0x2C lack 0x40, so the driver does not read 0x2A, and their page references carry CRC64 | 0x68 (104 bytes) on 3.4 to 3.9; 0x30 once upgraded to 3.14 |
+| 0x02 | CRC-64/NVME (reflected poly 0x9A6C9329AC4BC9B5, **not** ECMA-182) | the volumes formatted at 3.10 or later (flags 0x40 set) | 0x30 (48 bytes) |
+| 0x04 | SHA-256 | volumes formatted with SHA-256 (flags 0x40 set) | 0x48 (72 bytes) |
+| 0x05 | XXH64 (the driver's list; seen on no volume measured, not computed by the tools) | — | — |
 
-This field is set at format time, and an upgrade does not change it (the two upgrades measured). No 26100.9444
-boot-sector write path assigns it; `refsutil fixboot` rewrites it.
+This field is set at format time, and an upgrade does not change it (the two upgrades measured). No boot-sector write path
+read in Windows 11 24H2 assigns it; `refsutil fixboot` rewrites it.
 
-refs.sys 26100 and Insider read it only when the flags at 0x2C carry 0x40, and use CRC64 otherwise; 17134 never reads
-it. An upgraded volume (v3.4 to v3.14) keeps `0x0000` here, and the driver uses CRC64 because its flags lack 0x40.
+Windows 11 24H2 and Insider read it only when the flags at 0x2C carry 0x40, and use CRC64 otherwise; Windows 10 1803 never reads
+it. An upgraded volume (v3.4 to v3.14) keeps `0x00` here, and the driver uses CRC64 because its flags lack 0x40.
 
-A value of 0x0000 therefore does not mean a volume without checksums: the page references of every such volume
+A value of 0x00 therefore does not mean a volume without checksums: the page references of every such volume
 measured carry CRC64.
 
 The authority for the on-disk [page reference](page_references.md) format is the **checkpoint's** page-reference size
-at CHKP+0x5C: an upgraded volume still reads `0x0000` here while its checkpoint has moved to the 48-byte CRC64
+at CHKP+0x5C: an upgraded volume still reads `0x00` here while its checkpoint has moved to the 48-byte CRC64
 reference.
 
 ## Volume flags (offset 0x2C)
@@ -105,15 +114,15 @@ reference.
 | Bit | Mask | Meaning | First version |
 |-----|------|---------|---------------|
 | 0 | 0x01 | Break on corruption: set or cleared at run time by `RefsSetBreakOnCorrupt` | — |
-| 1 | 0x02 | Mount marker: set by a writable mount | v3.4 |
-| 2 | 0x04 | Schema set: with it the 17134 driver mounts the volume with the schema set 0x180 / 0x1A0 / 0x190 (file, data stream, directory), without it with an older set (0x110 / 0x120 / 0x170); 26100.9444 refuses a volume below 3.6 without it. Set at format time; on every volume measured whose flags were not edited by hand | v3.4 |
+| 1 | 0x02 | Mount marker: set by a writable mount. It decides break-on-corruption at mount: with bit 0 clear it turns it off, with both clear the driver keeps its own setting; a mount that finds bit 1 clear sets it, and bit 0 too when the driver's setting is on | v3.4 |
+| 2 | 0x04 | Schema set: with it the driver of Windows 10 1803 mounts the volume with the schema set 0x180 / 0x1A0 / 0x190 (file, data stream, directory), without it with an older set (0x110 / 0x120 / 0x170); the Windows 11 24H2 driver refuses a volume below 3.6 without it (as read). Set at format time; on every volume measured whose flags were not edited by hand | v3.4 |
 | 4 | 0x10 | Salvage: set at run time by `MsKmeUpdateBootSector` | — |
 | 5 | 0x20 | **Hard-link support**: the driver allows hard links on the volume exactly when this bit is set (see below) | v3.7 |
-| 6 | 0x40 | Native v3.10+ format: refs.sys 26100 and Insider read the checksum selector 0x2A only when it is set | v3.10 |
+| 6 | 0x40 | Native v3.10+ format: the drivers of Windows 11 24H2 read the checksum selector 0x2A only when it is set (Insider builds too) | v3.10 |
 | 7 | 0x80 | Upgrade requested: set by `RefsMarkVolumeForUpgrade`, cleared when the next writable mount upgrades the version (`RefsUpgradeVersionInBootSector`); not on any volume measured | — |
 
-The run-time writers of 0x01 and 0x10 are read on 17134 and 26100.9444, those of 0x80 on 26100.9444 (17134 has
-none). The format bits 0x20 and 0x40 kept their values across the two upgrades measured (3.4 to 3.14 and 3.9 to
+The run-time writers of 0x01 and 0x10 are read in Windows 10 1803 and Windows 11 24H2, that of 0x80 in Windows 11
+24H2 (Windows 10 1803 has none). The format bits 0x20 and 0x40 kept their values across the two upgrades measured (3.4 to 3.14 and 3.9 to
 3.14).
 
 Observed composite values:
@@ -123,7 +132,7 @@ Observed composite values:
 
 ### Bit 0x20 is what the driver tests for hard-link support
 
-`RefsHardlinksSupported` (win11 refs.sys 10.0.26100.8115, `14008f034`) is a single comparison:
+`RefsHardlinksSupported` (read in Windows 11 24H2) is a single comparison:
 
 ```c
 return *(short *)(VCB + 0x2acc) == 0x39;
@@ -176,20 +185,20 @@ compare checksum with stored value at VBR[0x16]
 ## Version-specific notes
 
 - **v3.10+**: Extended GUID at 0x48 is populated. On earlier versions this field is all-zero.
-- **Upgraded volumes**: VBR 0x2A stays 0x0000, the flags keep their format value (0x06 on the volume upgraded
+- **Upgraded volumes**: VBR 0x2A stays 0x00, the flags keep their format value (0x06 on the volume upgraded
   from 3.4, 0x26 on the one upgraded from 3.9), and the Extended GUID stays all-zero. Their flags lack 0x40, so
-  `InitializeVcbFromBootSector` (26100 and Insider) does not read 0x2A and gives the volume CRC64; it also extracts
+  `InitializeVcbFromBootSector` (Windows 11 24H2 and Insider) does not read 0x2A and gives the volume CRC64; it also extracts
   the geometry from the boot sector.
-- **Insider boot volume**: the test corpus's Insider 29574 boot volume (the C: drive that machine booted from) also
-  holds `00 00 00` at 0x00: the boot does not go through a jump in the VBR.
+- **Insider boot volume** (Insider builds are development builds): the Insider boot volume measured (the C: drive
+  the machine booted from) also holds `00 00 00` at 0x00: the boot does not go through a jump in the VBR.
 
 ## Cautions
 
 - `refsutil fixboot` rewrites the boot sector. On the one image measured it zeroes the container size (+0x40), the
   volume serial (+0x38), the checksum selector (+0x2A) and the Extended GUID (+0x48), sets the volume flags (+0x2C) to
   0x04 (they were 0x66), and recomputes the checksum, so the copy it writes passes. When it mounts the volume refs.sys
-  puts 64 MiB in its copy of the container size, and a writable mount writes that back to the boot sector (read on
-  26100.8115/.9549, 26100.9444 and 17134).
+  puts 64 MiB in its copy of the container size, and a writable mount writes that back to the boot sector (read in
+  Windows 10 1803 and Windows 11 24H2).
 - The VBR version field reflects mount history, not original format version. Cross-check with the
   superblock or checkpoint for provenance.
 
@@ -210,7 +219,8 @@ From a v3.14 image, the VBR at the partition start (byte offset `0x1000000`):
 | `0x03` | `52 65 46 53` | File system name | `ReFS` |
 | `0x10` | `46 53 52 53` | FSRS identifier | `FSRS` |
 | `0x28` | `03 0e` | Major / minor version | **3.14** |
-| `0x2A` | `02 00` | Checksum algorithm selector | `0x0002` (CRC64) |
+| `0x2A` | `02` | Checksum algorithm selector | `0x02` (CRC64) |
+| `0x2B` | `00` | Not decoded | 0 |
 | `0x2C` | `66 00 00 00` | Volume flags | `0x66` |
 | `0x40` | `00 00 00 04` | Bytes per container | `0x04000000` (64 MiB) |
 | `0x48` | `00 b2 8e 59 …` | Extended GUID | populated (native v3.10+ format) |
@@ -239,18 +249,8 @@ The field values, the format-time fields kept across the upgrades measured, and 
 measured on the disk across the corpus. So are the custom CRC64 polynomial (not ECMA-182; the checksums recomputed
 from the bytes) and the BitLocker `-FVE-FS-` marker replacing the signature at `+0x03`.
 
-The counts behind the text:
-
-- VBR size `0x0200` on 124 of 124 volumes;
-- the 4Kn volumes are `lab314_4kn` and `lab314_4kn_step2` (626 of 626 files verified against the operator's SHA-256
-  inventory); the three cluster geometries were measured on `lab314_4kn` (4096 x 1), `lab314_main` (512 x 8) and
-  `lab314_64k` (512 x 128);
-- flag 0x04 on 122 of 122 volumes of the regression corpus whose flags were not edited by hand (2026-11-21; the two
-  without it are the two images whose flags were edited by hand);
-- the hard-link flag against the presence of hard links (a type-0x40 backing whose link count, `$SI+0x70`, is 2 or more),
-  over the 124 ReFS volumes of the regression corpus (2026-11-21): on the 123 with an intact VBR, 74 with the bit set
-  and hard links, 37 with the bit set and none, 12 with the bit clear and none; the one volume with hard links and
-  the bit clear (17 linked files) is `win11refs2tmillionsofactions_aftersalvage_fixboottest.raw`.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

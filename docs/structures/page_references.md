@@ -9,11 +9,11 @@ The page reference exists in three sizes, which differ only in what follows the 
 
 - a B+-tree node's inner rows hold 48-byte (CRC64) or 72-byte (SHA-256) references;
 - a checkpoint stores its root references at the size it declares at `CHKP+0x5C`: from 3.10, 48 bytes, or 72 on a
-  SHA-256 volume; 104 bytes on a volume formatted at ReFS 3.4 to 3.9.
+  SHA-256 volume; 104 bytes while the volume is at ReFS 3.4 to 3.9.
 
 Reading one at the wrong size misaligns every field that follows.
 
-## 48 bytes (0x30), CRC64: every inner B+-tree row, and a checkpoint's root references from ReFS 3.10
+## 48 bytes (0x30), CRC64 (format 3.4 and later): every inner B+-tree row, and a checkpoint's root references from ReFS 3.10
 
 <!-- site: hexfig "page_ref_crc64_win11refstestmftecmd" -->
 
@@ -49,7 +49,7 @@ Reading one at the wrong size misaligns every field that follows.
 
 **Total**: 72 bytes (0x48)
 
-## 104 bytes (0x68): a checkpoint's root references on a volume formatted at ReFS 3.4 to 3.9
+## 104 bytes (0x68): a checkpoint's root references (ReFS 3.4 to 3.9)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -69,7 +69,7 @@ Reading one at the wrong size misaligns every field that follows.
 On every corpus volume formatted at 3.4, 3.7 or 3.9, every root reference in the checkpoint in use is CRC64 with
 its digest at 0x28 matching the root page, and bytes 0x30–0x67 are zero.
 
-The Windows 10 driver (build 17134) writes the 104-byte size as a constant and copies each root reference at that
+The Windows 10 1803 driver writes the 104-byte size as a constant and copies each root reference at that
 size, whatever the digest length; no driver of ReFS 3.7 or 3.9 was read. The inner B+-tree rows on these volumes are
 48-byte references (above).
 
@@ -136,7 +136,7 @@ Readers most often get the upgraded volume wrong. A volume created at 3.4 and up
 VBR 0x2A (it kept its value across both upgrades in the corpus) while its checkpoint has moved to the 48-byte CRC64
 reference.
 
-The Windows 11 driver reads 0x2A only when the boot sector's flags at 0x2C carry 0x40, and uses CRC64 otherwise (17134
+The Windows 11 driver reads 0x2A only when the boot sector's flags at 0x2C carry 0x40, and uses CRC64 otherwise (Windows 10 1803
 never reads it). The volumes formatted at 3.4 to 3.9, those upgraded from them, and a boot sector that
 `refsutil fixboot` rewrote all lack 0x40.
 
@@ -185,7 +185,7 @@ decompiled driver. The CRC64 is **CRC-64/NVME** (reflected poly 0x9A6C9329AC4BC9
 On the Windows 10 driver a page read from disk is checked through the metadata checksum table, indexed by the
 reference's type, whose CRC64 entry recomputes and compares; `CmsChecksumNone`, whose check always succeeds, is the
 type-0 entry of the stream checksum table. That was read in the decompiled driver and again in its instructions; no
-test with a corrupted metadata page on that driver is held. The 26100 builds verify through `CmsChecksumBase` /
+test with a corrupted metadata page on that driver is held. The Windows 11 24H2 verify through `CmsChecksumBase` /
 `CmsSimpleChecksum`.
 
 The 104-byte root references are measured on the corpus volumes formatted at 3.4 to 3.9 and read in the Windows 10
@@ -193,12 +193,8 @@ driver's checkpoint writer. What the digest covers — the whole page, all slots
 from the bytes across the corpus; that reproduction is independent of the driver-code reading about when
 verification happens.
 
-The counts behind the text:
-
-- the 104-byte root references: 156 of 156 verify, on the 12 corpus volumes formatted at 3.4 (9), 3.7 (1) and 3.9 (2);
-- the Object-Table page references measured are 34,311, on 89 volumes; the digest of the row the reader uses matches
-  on 33,883 of 33,883; of the remaining references (all superseded rows) 408 still match and 20 do not; duplicate rows
-  occur on 4 of the 89 images.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

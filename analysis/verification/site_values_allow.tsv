@@ -1,0 +1,11 @@
+page	kind	fragment	reason
+examples/identify_native_vs_upgraded.md	build	summary++ [...] Image: win10to11refs4g.raw	verbatim output of refsanalysis 1.14.0 (`summary++`), whose checksum line names the builds it read; a tool output is shown as the tool prints it
+structures/upcase_table.md	n_of_m	385 rows on 4 KiB clusters (384 of 341 bytes, then one of 128)	the table's own B+-tree encoding (rows of 341 bytes), the same on every volume: a property of the structure, not a count of test volumes
+tools/forefst.md	n_of_m	`In image holes: 1 of the 15 pages this checksum walk reached`	the text `integrity` prints, quoted as the command prints it (an output line, not a count of test volumes)
+tools/metadata_bundles.md	n_of_m	would be written from ranges this bundle does not carry, which read back as zeros	the note `extract` prints from a bundle, quoted as printed (an output sample)
+concepts/deletion_recovery.md	census_count	hold more than 5,000 rows together	a driver threshold (the Trash gate's row limit), not a count of test volumes
+structures/trash_table.md	census_count	its single-table sets hold more than 5,000 rows together	a driver threshold (the Trash gate's row limit), not a count of test volumes
+structures/trash_table.md	census_count	single-table stream sets holding more than 5,000 rows together	a driver threshold (the Trash gate's row limit), not a count of test volumes
+concepts/forensic_analysis_workflow.md	census_count	up to 300,000 pages unless `--max-pages`	the tool's own default page cap, not a count of test volumes
+structures/mlog.md	census_count	262,144 records of 4 KiB in a 1 GiB log	arithmetic of the log's size (1 GiB / 4 KiB), not a count of test volumes
+structures/upcase_table.md	census_count	the data rows concatenate to the same 65,536 entries	the upcase array's size (65,536 UTF-16 code points), the same on every volume

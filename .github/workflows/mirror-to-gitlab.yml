@@ -1,6 +1,5 @@
 # Mirrors this repository to its GitLab project so GitLab Pages rebuilds the documentation site on
-# every push to main. It pushes a clean, LFS-free source snapshot (the large sample disk images the
-# site does not use are dropped) so the GitLab pipeline builds without fetching LFS objects.
+# every push to main. It pushes a clean source snapshot (one commit of the current tree).
 
 name: Mirror to GitLab (forefst site)
 
@@ -14,14 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build an LFS-free source snapshot for GitLab
+      - name: Build a source snapshot for GitLab
         run: |
-          # The repo LFS-tracks large lab disk images (analysis/samples/disks/*.raw.zst) the site does
-          # NOT use. GitLab's pre-receive hook rejects any push whose LFS objects are absent, so instead
-          # of mirroring the whole repo we push ONE clean snapshot: drop those images and strip all LFS
-          # tracking, so the pushed commit references no LFS objects at all. (The images stay on GitHub.)
-          rm -rf analysis/samples/disks
-          find . -path ./.git -prune -o -name .gitattributes -print0 | xargs -0 -r sed -i '/filter=lfs/d'
+          # ONE clean commit of the current tree. The sample disk images are on Zenodo, not in the
+          # repository; an image archive left in a checkout is dropped, since the site does not use it.
+          rm -f analysis/samples/disks/*/*.raw.zst
           git config user.email "mirror@github-actions"
           git config user.name  "GitHub mirror"
           git checkout -q --orphan gitlab-deploy

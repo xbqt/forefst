@@ -29,7 +29,7 @@ volume is at: the Windows release that formatted it, or the one that upgraded it
 | 3.9 | Win11 22H2 | 2022 | +Candidate Table |
 | 3.10 | Win11 23H2 | 2023 | Compact page references, checksum selector in the boot sector, native-format marker |
 | 3.14 | Win11 24H2 | 2024 | Indirect root list, rollback-protection fields |
-| 3.14 | Insider (29574 and later) | Pre-release | Same format; boot volume, TPM attestation |
+| 3.14 | Insider builds | Pre-release | Same format; boot volume, TPM attestation |
 
 The version field alone is not enough. A v3.4 volume that has been mounted on Windows 11
 reports version 0x030E (v3.14) in the VBR but retains v3.4-era structures internally — see
@@ -38,9 +38,9 @@ the two apart.
 
 ### The driver builds read
 
-The `refs.sys` builds read for this reference are those of Windows 10 1803 (17134, format 3.4), eight builds of
-the Windows 11 26100 line (26100.8115 to 26100.9974, format 3.14) and three Insider builds (29574, 29659 and 29683). The
-formats 3.7, 3.9 and 3.10 are read on disk only: the drivers of their Windows releases are not held.
+The `refs.sys` builds read for this reference are those of Windows 10 1803 (format 3.4), several updates of
+Windows 11 24H2 (format 3.14) and three Insider builds. The formats 3.7, 3.9 and 3.10 are read mostly on disk: the
+drivers of Windows 11 21H2, 22H2 and 23H2 were read for a few questions only.
 
 - The list, with how each build was read and the volumes each is known to have written:
   [Driver builds analysed](../methodology/driver_builds.md).
@@ -110,7 +110,7 @@ schemas appear.
 | Schemas 0x1E0, 0x1F0, 0x200 | the tables of a file's record, of a directory's own row and of a data stream from format 3.11 |
 | CHKP flag 0x0200 | Indirect root list mode |
 | CHKP flag 0x0400 | The record carries the rollback-protection fields (+0x9C / +0xA0); set on a volume of version 3.13 or later |
-| Rollback protection | `CmsRollbackProtection` — present in the 26100 and Insider drivers, absent from 17134 |
+| Rollback protection | `CmsRollbackProtection` — present in the Windows 11 24H2 and Insider drivers, absent from Windows 10 1803 |
 | SHA-256 option | VBR 0x2A = 0x04, page reference size 72 bytes (0x48) — every SHA-256 volume measured is v3.14 |
 | Removed | Legacy schemas 0xe070, 0xe0e0; legacy object-table schemas 0x004, 0x006 |
 
@@ -135,9 +135,9 @@ schema table than its predecessors even though it gained three new table schemas
 
 ### Insider-only features
 
-Windows Server Insider builds (29574 and later) can install on and boot from a ReFS volume, as Microsoft announced
+Windows Server Insider builds can install on and boot from a ReFS volume, as Microsoft announced
 in February 2026 ([Announcing ReFS Boot for Windows Server Insiders](https://techcommunity.microsoft.com/blog/windowsservernewsandbestpractices/announcing-refs-boot-for-windows-server-insiders/4496592)). The test corpus holds one such boot
-volume, the C: drive of a Windows Server Insider 29574 machine. The Insider drivers also add a volume attestation by
+volume, the C: drive of a machine that runs a Windows Server Insider build. The Insider drivers also add a volume attestation by
 TPM or certificate.
 
 | Feature | Details |
@@ -231,7 +231,7 @@ any natively formatted version. A schema-table count above 31 is therefore a str
 
 The heat engine table (OID 0x30) is the version-gated entry to watch in the
 [Object Table](../structures/object_table.md): it is absent on v3.4–v3.9 and appears at v3.10; on an upgraded volume
-the first mount by a 26100 or Insider driver creates it (no 3.10 driver is held). It holds the heat engine's I/O metrics in 10-minute generations,
+the first mount by a Windows 11 24H2 or Insider driver creates it (no 3.10 driver is held). It holds the heat engine's I/O metrics in 10-minute generations,
 which makes its presence a version marker and its generation times a record of when the volume had I/O.
 
 | Version | System OIDs | Notes |
@@ -261,7 +261,7 @@ marker, and every version-detection routine relies on this difference.
 | VBR checksum (0x16) | Old | Recalculated |
 | CHKP flags | 0x002 | 0x602 |
 | Schema Table | 27 entries | 29+ entries (union) |
-| Virtual clock | its value before the mount | + the checkpoints written during the upgrade (41 and 35 on the two upgrades measured) |
+| Virtual clock | its value before the mount | + the checkpoints written during the upgrade (a few dozen on the upgrades measured) |
 
 The table shows the 3.4 volume's values; the 3.9 volume's version went from 3.9 to 3.14 in the same way.
 
@@ -269,7 +269,7 @@ The table shows the 3.4 volume's values; the 3.9 volume's version went from 3.9 
 
 These are set at format time and kept their values across the two upgrades measured:
 
-- no boot-sector write path of refs.sys 26100.9444 assigns 0x2A or 0x48 (`refsutil fixboot` rewrites both);
+- no boot-sector write path read in Windows 11 24H2 assigns 0x2A or 0x48 (`refsutil fixboot` rewrites both);
 - of the flags at 0x2C only the bits 0x20 and 0x40 come from the format, the driver setting the others at run time.
 
 They are the basis of upgrade detection, because they keep the original format's identity after the version field
@@ -289,7 +289,7 @@ rewrote it).
 ### Capability differences
 
 The format a volume was created at decides a capability: refs.sys supports hard links on a volume exactly when its
-boot-sector flags (`+0x2C`) carry bit 0x20 (26100.9444 and .8115; 17134 has no such switch). On the corpus that format-time bit is set on every volume natively
+boot-sector flags (`+0x2C`) carry bit 0x20 (read in Windows 11 24H2; Windows 10 1803 has no such switch). On the corpus that format-time bit is set on every volume natively
 formatted at 3.7 or later (except one whose boot sector `refsutil fixboot` rewrote) and clear on 3.4 volumes, and the
 upgrades measured did not set it.
 
@@ -333,18 +333,17 @@ unlink and rename depend on the format was not read in the driver.)
   the version corpus and in the driver.
 - **The CHKP flag composites** (0x002 / 0x082 / 0x682 / 0x602 / 0x2682) and the native-format-marker behaviour are
   measured on disk and corroborated by the checkpoint code path.
-- **The schema version-gating matrix** and the per-version entry counts are measured on disk: the v3.4 = 27 / v3.7 =
-  30 / v3.9 = 31 / v3.10 = 30 / v3.14 = 29 / Insider = 30 counts include the legacy 0x004 / 0x006 object-table schemas
-  (these counts are format-deterministic, but the v3.7/v3.9/v3.10 figures each rest on only 1–2 images).
-- **The heat engine table** (OID 0x30) as a v3.10+ marker is measured on disk (present on all 112 corpus volumes of
-  3.10 and later, absent on the 12 of 3.4–3.9) and read in the driver.
+- **The schema version-gating matrix** and the per-version entry counts are measured on disk: the per-version counts include the legacy 0x004 / 0x006 object-table schemas (the counts are format-deterministic, but
+  those of 3.7, 3.9 and 3.10 rest on few volumes).
+- **The heat engine table** (OID 0x30) as a v3.10+ marker is measured on disk (present on every volume of
+  3.10 and later measured, absent on 3.4–3.9) and read in the driver.
 - **The version-specific driver subsystems** named here: `CmsVolumeHeatEngine` and `CmsRollbackProtection` are in the
-  26100 and Insider drivers and not in 17134; `CmsVolumeAttestation` is in the Insider driver only.
+  Windows 11 24H2 and Insider drivers and not in Windows 10 1803; `CmsVolumeAttestation` is in the Insider driver only.
 - **The upgrade**: the virtual-clock advance (+41 checkpoints on one measured upgrade, +35 on the other) and the union
   schema set are measured on disk.
-- **The root offsets**: on the 12 corpus volumes formatted at 3.4, 3.7 or 3.9 (direct mode), all 156 root references
-  read through the 13 offsets verify against their root pages; flag 0x0200 is set on the 206 checkpoint copies of
-  volumes at 3.11 or later and on none of the 28 copies of 3.4–3.10 volumes.
+- **The root offsets**: on the volumes formatted at 3.4, 3.7 or 3.9 (direct mode), every root reference read through
+  the 13 offsets verifies against its root page; flag 0x0200 is set on every checkpoint copy of a volume at 3.11 or later
+  and on none of 3.4–3.10.
 
 See [how this was verified](../methodology.md) to trace these to the exact images and measurements
 in `analysis/`.

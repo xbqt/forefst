@@ -1,5 +1,51 @@
 # Changelog
 
+## v1.14.2 — 2026-12-04 — refsanalysis's structure views in forefst, the byte audit's corrections, and the sample images on Zenodo
+
+**Everything here is relative to v1.14.1.**
+
+### Fixed
+
+- `extract` takes a bare id (`extract 0x819:0xd`), as `details` does; 1.14.1 read it as a file name and a stream.
+- **A gap inside the MLog** (blocks without a record between its oldest and newest record) is a finding (exit 2) of
+  `mlog`, `timeline` and `summary --mlog`, and `mlog --stats` gives the count; 1.14.1 checked only the newest records.
+- The pages that give `refsanalysis.py` commands say it runs only with forefst 1.14.0.
+- *$DATA*: the stream flags' low 16 bits can read 0 in a copy of the row left unlisted in a page.
+- The sub-record header's data-area size is the size of the content after the header: the value of a reparse point,
+  an EA and several 3.4 rows can be longer, with zero bytes after the content. On a 3.4 *$OBJ_LINK* value, +0x08 is a
+  2-byte content offset followed by 2 bytes that read 1.
+- The 72-byte index entry's +0x44 is the reparse tag, as in the 84-byte form; the 3.4 *$OBJ_LINK* key is 14 bytes and
+  the heat engine table's root data 512 bytes.
+- `structure boot`: the checksum selector (+0x2A) is one byte, as refs.sys reads it; a row shows +0x2B, not decoded,
+  with a notice when it is not 0.
+- `structure boot -v`: the texts of flags 0x02, 0x04 (the schema set) and 0x40 say what refs.sys does with them.
+- `structure boot --verify`: the three checks refs.sys does not make (the jump, +0x0B, `FSRS`) say so.
+- An implausible boot-sector version: the text says refs.sys 26100 refuses it at mount and Insider builds accept 3.15.
+- `structure chkp`: the page-header version is the byte +0x04; +0x05..+0x07 show as reserved.
+- `integrity`: a page whose volume signature is 0 is a mismatch, a page-header version other than 2 a warning, and
+  an MLog block is no longer given the page header's tests.
+- `reparse --index`: a directory's row (a junction, a directory symbolic link) is named `<oid>:0x0`, as `files` names
+  the directory, with no HomeOID / FileID; the index's second copy (OID 0x541) is read when the first cannot be, and the outputs say so.
+- The Object Table row is read through its own offsets, as refs.sys reads it (no output change on the test volumes).
+- Deleted files: an extent map whose index words hold key distances is read when no other reading finds one (such a
+  remnant becomes carvable), and the salvage scan no longer misses a row a valid node header lists.
+
+### New
+
+- `structure boot|supb|chkp|containers`: refsanalysis 1.14.0's views of the boot sector, the superblock, the checkpoint
+  and the Container Table, in forefst (`refsanalysis IMG chkp` is `forefst IMG structure chkp`). The superblock's +0x68
+  is labelled its generation (refsanalysis: "Superblock version"), and its self-descriptor length by its size.
+- `summary` and `fastsummary`: the volume information's flags word (+0x84), and on an upgraded volume the checksum
+  type its upgrade wrote (+0xB0).
+- `structure containers -v`: the flag 0x2000 is named "none allocated" in the Type column.
+
+### Changed
+
+- The four sample disk images are no longer in the repository: they are in the Zenodo record *ReFS test disk images*
+  (DOI 10.5281/zenodo.24747110), pack `refs-main`, with 33 more test images in two other packs.
+- `timeline --id` help: an MLog row is listed under the table its log payload changed.
+- Known issues: a log block that reads as zeros in the image counts as a block without a record.
+
 ## v1.14.1 — 2026-11-28 — an MLog row dated by a file's content, one id for one object, and the pages split
 
 **Everything here is relative to v1.14.0.** It fixes the two findings and answers the four observations of the

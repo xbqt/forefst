@@ -43,17 +43,17 @@ translator, the global roots, the object map, the version and the checkpoint lis
    read only when its `+0x68` is higher. Reading a backup is a finding. The copies are compared on what they share
    (`_supb_payload` masks what each holds for itself: its own LCN, its self-checksum, the header clocks of its
    write), so copies that differ only there are redundancy, not divergence.
-4. **The checkpoint** (`checkpoint_select`): the driver's rule, read on 17134, 26100.8115, .8521, .8972, .9444,
-   .9549 and Insider 29574 (`ReadLatestCheckpoint` with `ChooseCheckpointRecord`):
+4. **The checkpoint** (`checkpoint_select`): the driver's rule, read in Windows 10 1803, Windows 11 24H2
+   and Insider builds (`ReadLatestCheckpoint` with `ChooseCheckpointRecord`):
    - the copies are read in superblock slot order, a copy that fails validation is skipped, and a later copy replaces
      the chosen one only when its clock at `+0x60` is strictly greater; on a tie slot 0 stays chosen;
    - validation is the copy's own self-checksum, a root list that parses, and the record tests of the builds whose
-     tests apply (an offset plus a length is summed as each build sums it, `_chkp_sum`: wrapping at 32 bits on 17134
-     and 26100.x, read on .8115 and .9711; in 64 bits on Insider 29574);
+     tests apply (an offset plus a length is summed as each build sums it, `_chkp_sum`: wrapping at 32 bits in Windows 10 1803
+     and Windows 11 24H2; in 64 bits in Insider builds);
    - roots 0xC, 7 and 8 are checked against the digests each copy records; a failure does not change the choice (the
-     copy is read if it can be), and the output says what the 26100 driver's strict first pass would do.
+     copy is read if it can be), and the output says what the Windows 11 24H2 driver's strict first pass would do.
 
-   Every caller (`summary`, `deleted`, refsanalysis `chkp`, ...) gets its copy from this one function.
+   Every caller (`summary`, `deleted`, `structure chkp`, ...) gets its copy from this one function.
 5. **The Container Table** (`container_table_copy`, `container_table_read`): root 7, or root 8 when root 7 fails, as
    the driver reads it; each row is checked once here for every reader, and overlapping or inconsistent rows are
    conditions of the view.
@@ -61,7 +61,8 @@ translator, the global roots, the object map, the version and the checkpoint lis
    page cannot be read or does not match the digest the checkpoint copy in use records for it (a root whose address the
    Container Table cannot translate is not read, and is said to be unverifiable, named by its VLCN); then object id to root
    LCNs, with each object's root-page digest recorded, so that every later read of an object's root page is checked
-   against it.
+   against it. A row is read through its own offsets, as refs.sys reads it (`object_row_block`): the LSN and the root
+   reference at the offset the row's `+0x08` gives, the digest at the reference descriptor's offset byte.
 7. **The checkpoint's other roots** (`_chkp_other_root_findings`): roots 1-4, 6 and 9-11, and root 5 when root 0 is
    read, each against the digest the checkpoint copy in use records for it (`_chkp_root_failures`, the test steps
    4-6 make of roots 0xC, 7, 8 and the two pairs). A page that does not match, or that cannot be verified (no
@@ -91,6 +92,12 @@ one of two levels: `view` (said through `_view_conditions`) or `redundancy`, a c
 redundancy conditions and exit 2; the other commands keep their exit code, except one that reads that copy too:
 `deleted`'s checkpoint comparison reads the other checkpoint copy, and states that copy's conditions
 (`_copy_redundancy_conditions`).
+
+`structure` shows the structures this chain reads, one per view: `cmd_structure` takes the view from
+`STRUCTURE_VIEWS`, checks the image (`_st_validate_image`) and runs `_st_cmd_boot`, `_st_cmd_supb`, `_st_cmd_chkp` or
+`_st_cmd_containers`. These are refsanalysis 1.14.0's views, their code kept as it was with each name prefixed `_st_`
+but for two labels (the superblock's +0x68 is its generation; its self-descriptor length is given by its size);
+they read through the functions above (`parse_vbr`, `parse_supb`, `checkpoint_select`, `container_table_read`).
 
 ## Addresses: container translation (`Translator`)
 
@@ -207,7 +214,7 @@ payload can hold more than one merged block.
 
 An LSN is a generation (high 32 bits) and a block offset (low 32 bits). The generation goes up by one when the
 offset wraps to the start of the data area, and when a log is begun to follow an earlier one, keeping the offset
-(`MlLogOpenLog`, read on 26100.9818).
+(`MlLogOpenLog`, read on Windows 11 24H2).
 
 `mlog_tail_check` compares the tail of this log (its newest record plus that record's length) with the log end of the
 control area: the forward distance between their offsets, modulo the area's blocks, is the number of 4 KiB log blocks
@@ -216,8 +223,8 @@ overwritten that record's block.
 
 When the area holds no record of the log and the log end says records were written (past block 1 of the first
 generation), there is nothing to count from: that is a finding of its own, the records below the log end missing and
-their number not known. Every ReFS volume of the corpus holds records of its
-own log, the fewest 56, so no volume of the corpus is in that state. `_mlog_missing_why` words what the image says of the
+their number not known. Every test volume holds records of its
+own log, so none is in that state. `_mlog_missing_why` words what the image says of the
 blocks (written, an image hole, a range a bundle does not carry) for both statements.
 
 A record names the table it changes by its key path, whose first component is the table's object id; its `+0x18` and
@@ -319,13 +326,13 @@ live stream's clusters, by holder), with each run cut at container boundaries by
 
 | Tool function | Driver behaviour it follows | Read on |
 |---|---|---|
-| `checkpoint_select` | `ReadLatestCheckpoint`, `ChooseCheckpointRecord<0>`: slot order, skip a failing copy, switch only on a strictly greater `+0x60` | 17134, 26100.8115, .8521, .8972, .9444, .9549, Insider 29574 |
-| `parse_supb` | `CmsVolume::ReadSuperBlock`, `ChooseSuperBlock`: the first valid copy, replaced only by a later one with a strictly higher `+0x68` when the chosen copy is not the primary | 17134, 26100.8115, .9444, .9549, Insider 29574 |
+| `checkpoint_select` | `ReadLatestCheckpoint`, `ChooseCheckpointRecord<0>`: slot order, skip a failing copy, switch only on a strictly greater `+0x60` | Windows 10 1803, Windows 11 24H2, an Insider build |
+| `parse_supb` | `CmsVolume::ReadSuperBlock`, `ChooseSuperBlock`: the first valid copy, replaced only by a later one with a strictly higher `+0x68` when the chosen copy is not the primary | Windows 10 1803, Windows 11 24H2, an Insider build |
 | `Translator` | `GetContainerIdFromRealRange`, `IsValidContainerLcn` | — |
-| `_system_table_copy` | `MsCreateDurableFailoverTableObject`: both object records of a pair looked up, neither copy a primary | 26100.8115 |
+| `_system_table_copy` | `MsCreateDurableFailoverTableObject`: both object records of a pair looked up, neither copy a primary | Windows 11 24H2 |
 | `iter_redo_blocks` and the record budget | `CmsRestarter::ForEachBlockInMergedBlock`, `CmsRestarter::ForEachRedoInBlock` | — |
-| the opcode tables | `PerformRedo`'s dispatch | 17134, 26100.x, Insider |
-| `mlog_tail_check` | `MlLogOpenLog` (a log begun after another), the wrap of the data area | 26100.9818 |
+| the opcode tables | `PerformRedo`'s dispatch | Windows 10 1803, Windows 11 24H2, Insider builds |
+| `mlog_tail_check` | `MlLogOpenLog` (a log begun after another), the wrap of the data area | Windows 11 24H2 |
 | `_parse_si_full` (`$SI+0x70`, the link count) | `RefsConvertToStandardInfoLinkCount` | — |
 
 Each rule is a row of the project's claim register, with its static and on-disk evidence and, where the table says
@@ -346,6 +353,21 @@ command on every corpus image:
   repository) and the development tools are run on the public samples; every output change since the last tag must
   be announced by a row of `output_changes.tsv` that points to its changelog or migration entry, and every row
   must match a change.
+
+## Changes in 1.14.2 that change how a result is reached
+
+| What | Where | Why |
+|---|---|---|
+| `extract`'s target read as an id when it reads as one, as `details`' since 1.14.1 | `_ID_TARGET` (the pattern), `cmd_extract` | `extract 0x819:0xd` was read as `name:stream`, and answered that no file `0x819` exists |
+| Blocks without a record inside the volume's log are a finding; `mlog --stats` counts them | `mlog_interior_check`, `MLogSplit.own` | `mlog_tail_check` covers the newest record to the log end only: with most of its blocks zeroed below the newest record a log read clean |
+| The boot sector's checksum selector is the byte `+0x2a` | `volume_checksum_type`, `parse_vbr`, `_st_cmd_boot` | refs.sys reads the byte; the tool read a u16 with `+0x2b` |
+| The checkpoint's page-header version is the byte `+0x04` | `_st_cmd_chkp` | refs.sys tests the byte; the tool showed a u32 |
+| A page's volume signature of 0 is a mismatch; its version byte is tested; an MLog block gets none of the page header's tests and is counted apart | `_check_page` (`_PAGE_HEADER_SIGS`) | refs.sys requires the signature it computes, never 0, and the version 2; an MLog block has another header (`+0x04` the signature, `+0x0c` 0x1000) |
+| An Object Table row read through its own offsets | `object_row_block` (for `build_object_map`, `verify_page_references`) | refs.sys locates the LSN and the reference by the row's `+0x08` and the digest by the descriptor's offset byte; the tool read fixed offsets (the same on every test volume) |
+| The reparse index read as the pair it is; a directory's row named `<oid>:0x0` | `reparse_index_walk` (for `_parse_reparse_index`, `walk_directory_tree`, the summaries' count), `_parse_reparse_index`, `cmd_reparse` (its title and total line name the copy read), `cmd_fastsummary` (the summaries' count names the copy) | refs.sys enumerates `0x540` unless it fails, then `0x541`; a directory's file reference is {0, its own OID} |
+| `$VOLUME_INFORMATION`'s `+0x84` and `+0xb0` decoded | `volume_information_fields` | for `summary`'s Volume Detail: the flags word, and the checksum type an upgrade writes |
+| A remnant's extent node whose header does not validate and whose `+0x0d` carries bit 0x8: its index words read as (row offset, key distance), a row kept when its file VCN is the distance plus the node's `+0x18`; run last, only where no other reading gave a map | `_parse_inline_holder_extents(..., distances=True)`, called at the end of `_decode_holder_extents` | the upper half of such a node's index word is the key's distance from the node's base, not 0xffff, so the 0xffff scan found no row |
+| The salvage row scan also takes the rows a valid leaf header lists | `parse_resident_btree_rows(..., salvage=True)` | the backward scan stops at the first index word whose upper half is not 0xffff, and a zero entry word at the end stopped it before listed rows |
 
 ## Changes in 1.14.1 that change how a result is reached
 

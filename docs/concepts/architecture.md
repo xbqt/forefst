@@ -18,7 +18,7 @@ both.
 ## Two layers, one narrow interface
 
 The function names follow the split between the layers. Functions named `Refs*` implement filesystem semantics and reach
-the B+-trees through the storage engine's row API: no `Refs*` function of 17134 or 26100.9444 was found handling a
+the B+-trees through the storage engine's row API: no `Refs*` function of Windows 10 1803 or Windows 11 24H2 was found handling a
 B+-tree page directly. Functions named `Cms*` / `Ms*` implement the storage engine, but the split is not absolute in
 that direction: the engine collates file names case-insensitively with the volume's upcase table
 (`CmsRulesUNICODE_STRING::CompareKeys`), which is file semantics. The rest crosses the boundary through a small, stable
@@ -78,7 +78,7 @@ tables themselves, by kind and by the format that wrote them: **12 object-table 
 
 A new attribute is a new key type in a B+-tree row, and code that never queries for it does not see it. This is how
 ReFS adds attributes without changing the row format. (An older driver still refuses a newer format version at mount:
-17134 mounts no volume above 3.4.) The full set is catalogued on the [attributes reference](../attributes/README.md).
+Windows 10 1803 mounts no volume above 3.4.) The full set is catalogued on the [attributes reference](../attributes/README.md).
 
 Between versions the upper layer also changed *style*. v3.4 is purely procedural: a large flat set of free
 `Refs*` functions and no named C++ classes. v3.14 reorganised the same work into C++ idioms, introducing
@@ -117,7 +117,7 @@ path tells you which function to look at first when tracing any operation.
 and wrap the work in a `__try`/`__except` guard so that a fault is caught by `RefsExceptionFilter` instead
 of becoming a kernel bugcheck. A handful of dedicated `RefsFsd*` handlers sit in the driver's
 `MajorFunction[]` array; the less common IRP codes are routed internally by `RefsFsdDispatchSwitch`. v3.14
-adds two handlers the v3.4 (17134) driver lacks — `IRP_MJ_QUERY_EA` and `IRP_MJ_SET_EA` — for the WSL
+adds two handlers the v3.4 (Windows 10 1803) driver lacks — `IRP_MJ_QUERY_EA` and `IRP_MJ_SET_EA` — for the WSL
 [Extended Attribute](../attributes/EA_INFORMATION.md) support.
 
 **Tier 2 — `RefsCommon*` functions.** The actual filesystem logic, and the largest functions in the driver
@@ -133,7 +133,7 @@ transactions, and checkpoint commits. Tier 3 *is* the lower (Minstore) layer; ti
 
 A single `CreateFile` makes all three tiers visible at once, and shows the upper layer building the rows
 that the lower layer ultimately stores and commits. The tree is read from the Windows 11 driver `refs.sys`
-10.0.26100.9818 (the latest build read with Microsoft's symbols): each line is a call that the function above it
+Windows 11 24H2 (the latest build read with Microsoft's symbols): each line is a call that the function above it
 makes in that build's code. The calls are not shown in the order they run, and only those that matter here are shown.
 
 ```text
@@ -254,16 +254,16 @@ the two metrics measure different things and must not be confused. The
 
 - **PDB symbols and decompilation** across the v3.4, v3.14 and Insider builds confirm the two-layer model, the
   namespace partition, the Minstore API method ownership and the three-tier dispatch path.
-- **The file-creation and file-move call trees** are read on 26100.9818, every line a call that build's decompiled
+- **The file-creation and file-move call trees** are read on Windows 11 24H2, every line a call that build's decompiled
   code makes (Microsoft's symbols); the create's entry, `RefsFsdCreate` calling `RefsCommonCreate`, is the same on
-  Insider 29574.
+  an Insider build.
 - **Catalog-verified** class and method ownership: `FindRow`/`InsertRow`/`DeleteRow`/`UpdateRow` belong to `CmsTable`
   (no `ModifyRow` in any build), checkpoint ops live on `CmsVolume` with no `CmsVolumeCheckpoint`, and log I/O is
   `CmsLogRedoQueue`/`CmsTxMemLog` with no `CmsLogFile`.
 - **On disk:** the B+-tree storage model and container translation are confirmed across the corpus.
 - **The object-table schema growth** (12 → 16, 18 distinct) is confirmed both in the driver and on disk — the driver's
   schema roster and the schema-table row counts measured across the disk corpus.
-- **The function-body sizes** compared are 17134 against 26100.8115: `RefsCommonSetInformation` 4,365 → 5,039 bytes,
+- **The function-body sizes** compared are Windows 10 1803 against Windows 11 24H2: `RefsCommonSetInformation` 4,365 → 5,039 bytes,
   `RefsCommonWrite` 14,068 → 12,543 bytes.
 
 See [how this was verified](../methodology.md) to trace these to the exact images and measurements in `analysis/`.

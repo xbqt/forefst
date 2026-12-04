@@ -346,23 +346,22 @@ TimeSource, Source, OID, Name, PathToday, Event). Read it against the volume's c
 Each fact on this page carries its own evidence; there is no single proof of a "five-source model".
 
 - The `$SI` MACB layout and the `$SI+0x40` LastUsn / `$SI+0x48` UsnJournalId reading are disk-proven: the
-  per-file→journal link was confirmed by matching every LastUsn still inside the journal (13,550 of 13,550 on the
-  real Windows volume of the corpus) to a `$J` record that names the file.
+  per-file→journal link was confirmed by matching every LastUsn still inside the journal (on a real Windows installation's
+  volume) to a `$J` record that names the file.
 - The CHKP virtual clock counts checkpoints, not a wall clock; the higher clock selects the newer of two validating
-  checkpoint copies (driver and disk). Values read: 29–63 on the nine volumes formatted by Windows 10; 27, then 68
-  across one in-place upgrade (+41 checkpoints); 57–534 on the lab volumes; 662 and 293 after the "millions of
-  actions" workloads; 617 on the public sample after four 1,000-action replays.
+  checkpoint copies (driver and disk). The clock grows with the volume's activity: tens on a volume formatted and lightly used, hundreds after long
+  workloads, and an in-place upgrade advances it by a few dozen.
 - The MLog has no header timestamp; the only times are FILETIME values embedded in `_SmsRedoRecord` value data,
   dispatched by `CmsLogRedoQueue::PerformRedo`, with the time-bearing opcodes (`0x01`/`0x03`/`0x04`) stable across
-  v3.4 and v3.14. On the four public samples, 71.5 % to 97.3 % of the rows of `mlog --csv` carry a time. On the
-  public sample (cleanly taken offline) the log area is 7.4 % used and still holds all 28,940 transactions since the
+  v3.4 and v3.14. On the four public samples most of the rows of `mlog --csv` carry a time. On the
+  public sample (cleanly taken offline) the log area is far from full and still holds every transaction since the
   volume's first mount.
 - The per-name copies of a hard-linked file are index-entry caches of the file's record, and both directions are
   disk-proven: two names of one file carried different Created values, and reading the stale name erased the
   difference. A directory listing alone did not refresh a stale name; an open, a 1-byte read and a close through it
   did. Across the corpus the names' Changed times diverge routinely; on Created no routine case was found (the
   disagreeing files the journal still covered carried a basic-information change).
-- The File ID was unchanged across 1,858 real cross-directory moves.
+- The File ID was unchanged across every real cross-directory move measured.
 
 Each is a registered finding.
 

@@ -24,7 +24,7 @@ the bytes are still there:
 
 ReFS does not scrub a deleted file. The cleanup path (`RefsCommonCleanup` → `RefsDeleteFile` / `DeleteFileOnDisk`,
 and `DeleteDirectoryOnDisk` for directories) removes the directory row with `MsDeleteRow`. What happens to the
-object then depends on a gate (the Windows 11 driver, refs.sys 26100 and Insider):
+object then depends on a gate (the Windows 11 24H2 driver; Insider builds the same):
 
 - it **reparents the object to the [Trash Table](../structures/trash_table.md)** (OID 0x0D, schema 0xe0d0) via
   `MsReparentFileToTrash` and `CmsTrashTable::AddFileTable` only when `RefsCheckDataSetsForDeletion` finds that one
@@ -56,8 +56,8 @@ choosing individual scans:
 
 - **`deleted`** — *recovery* (the default, quick). Runs the Trash table, the checkpoint differential, and the
   B+-tree node-slack scan over the **live pages only** (the pages the tree walk already reads). It recovers the
-  common in-tree deletions in seconds on a small volume and in minutes on a large one (209 s on the 60 GiB Windows
-  Insider boot volume of the corpus).
+  common in-tree deletions in seconds on a small volume and in minutes on a large one (a few minutes on a 60 GiB Windows
+  system volume).
 - **`deleted --full`** — *complete*. Everything in recovery, plus a scan of **every cluster on the volume** for
   **orphan pages** (pages no live tree references, which hold earlier versions of live files as well as deleted
   objects), and it carves extent-backed content on export.
@@ -74,9 +74,9 @@ sequential read speed — not the number of files on it. The table gives the cos
 
 | Option | Cost | What it reads |
 |--------|------|---------------|
-| `deleted` (default), `--trash`, `--no-slack`, `--orphans`, `--search`, `--csv`/`--json` | **Fast** — seconds on small volumes; 209 s on the 60 GiB Insider boot volume | Only pages the tree walk already touches |
+| `deleted` (default), `--trash`, `--no-slack`, `--orphans`, `--search`, `--csv`/`--json` | **Fast** — seconds on small volumes; a few minutes on a 60 GiB system volume | Only pages the tree walk already touches |
 | `--carve` (on export) | **Moderate** | The data extents of each recovered extent-backed file — cost follows how much deleted data you reconstruct |
-| `--full`, `--scan-pages` | **Slow**, with the volume's size — measured on this project's host: at most 6.4 s on the 101 ReFS volumes up to 8 GiB measured, 134 s and 250 s on the two 60 GiB ones, **25.5 min on a 2 TiB volume** (about 1.44 GB/s); about 3.2 h projected for 15 TiB | Every cluster on the volume, looking for orphan `MSB+` pages |
+| `--full`, `--scan-pages` | **Slow**, with the volume's size — measured on this project's host: seconds on volumes up to 8 GiB, a few minutes on 60 GiB ones, **25.5 min on a 2 TiB volume** (about 1.44 GB/s); about 3.2 h projected for 15 TiB | Every cluster on the volume, looking for orphan `MSB+` pages |
 | `--full` on a multi-TB volume | **Very slow** — projected at about 3.2 h for 15 TiB from a run stopped at 30 % (1.43 GB/s) | As above; progress is printed as it runs |
 | `--max-scan N` | Turns a slow scan back into a fast one | Stops after N clusters — see the warning below |
 
@@ -122,7 +122,7 @@ A difference needs a capture between two checkpoint writes that changed a root t
 trees object by object (by ObjectRef), at any depth: the objects removed, renamed or moved, and added. Compare the
 **decoded** root page-references, not the raw checkpoint bytes: the copies differ in 11 to 15 bytes even when their
 trees are identical — the virtual clock (+0x10, +0x60), the allocator clock (+0x68, by 1), the page's own LCN
-(+0x20) and the self-descriptor's LCN (measured on 18 volumes). (This limit is canonical on
+(+0x20) and the self-descriptor's LCN. (This limit is canonical on
 [Copy-on-Write § the checkpoint-comparison limit](copy_on_write.md).)
 
 ## Method 3 — Orphan-object scan (opt-in, low confidence)
@@ -175,6 +175,9 @@ entry's filename and the fields its entry carries ([MACB timestamps](../concepts
 attributes) survive in the **node slack**: the page bytes no longer referenced by the live offset array, until a later
 copy-on-write rewrite reuses the space. This is reachable by **no other method** — the orphan scan
 (Method 3) follows only a page's *live* offset array and never sees these rows.
+
+A node's free area can hold the bytes of rows the node no longer lists, including a page reference whose digest is
+all zeros; such bytes are a remnant, and a zero digest in bytes that no listed row reaches is not damage.
 
 The procedure walks every live and orphan `MSB+` page (index and leaf alike) for type-0x30 row headers
 ([directory-entry keys](../structures/directory_entries.md): `key_off == 0x10`, key type 0x30, in-bounds, decodable
@@ -328,9 +331,9 @@ recovery categories follow:
 
 A gap-analysis run on one modestly active 2 GiB volume illustrates this. The fractions below are
 measured on a single volume (small denominators); they are not general survival rates. Across a window of
-266 transactions, of the extent-backed files that had been modified, **about half still had their old
-data fully intact**, roughly **6%** of old clusters carried a Block Refcount count of 2 or more, and
-about **62%** of old metadata pages remained valid (the table is in the Evidence section).
+a few hundred transactions, of the extent-backed files that had been modified, **about half still had their old
+data fully intact**, a small share of old clusters carried a Block Refcount count of 2 or more, and
+**most** old metadata pages remained valid (the table is kept in the project's records).
 
 ## Gaps in the OID sequence
 
@@ -346,7 +349,7 @@ is not measured). Files carry no OID of their own, so a deleted *file* leaves no
 deleted **objects**, i.e. directories and system tables.
 
 **OID density** (present OIDs ÷ range) gives a lower bound on a volume's deletion history: a freshly formatted volume
-is essentially 100% dense, while a worked volume falls to roughly 55–79%. Here ReFS has a forensic advantage over
+is essentially 100% dense, while a worked volume falls well below it. Here ReFS has a forensic advantage over
 NTFS: NTFS reuses its MFT records, so their deletion evidence is lost over time — see
 [NTFS vs ReFS](ntfs_comparison.md) for the full contrast.
 
@@ -390,7 +393,7 @@ edges as `(parent OID, child OID)` pairs. When a directory is deleted its edge i
 table — but, exactly like a directory-entry row, the edge's **body survives in the table's page slack** until a
 CoW rewrite. Recovering those slack edges yields an **OID-exact ancestry chain** for a deleted directory
 (`parent → grandparent → … → root`), which is far more reliable than reconstructing a path from slack *names*:
-the 26100 and Insider drivers, which keep the OID counter on the volume, do not reuse an object ID, so an OID edge
+the Windows 11 24H2 and Insider drivers, which keep the OID counter on the volume, do not reuse an object ID, so an OID edge
 is unambiguous even when rename/move churn left several conflicting names for the same directory (on a volume the
 Windows 10 1803 driver writes, a deleted directory whose OID was above every live one can have its OID issued again
 after a remount, and the 3.7 to 3.10 drivers were not read; see
@@ -451,7 +454,7 @@ for the file given a stream snapshot; the other five objects deleted in place). 
 on the images named in Method 2. Method 5 — `CmsBPlusTable::DeleteFromIndex` removing only the offset-array entry and
 leaving the row body in slack — is E2 for the deletion mechanism and RD for the recovery (0 false positives on the
 baseline). Its refinements are RD-verified across the corpus (both v3.4 and v3.14): the **identity-based** status (the
-identity the row records decides; a name and a creation time are a candidate only — measured on 13 corpus volumes, and
+identity the row records decides; a name and a creation time are a candidate only — measured on test volumes, and
 the journal link of embedded rows checked against the public sample's workload log with 0 contradictions); the
 **two-mode subset** invariant (recovery-mode results are always a subset of `--full` — 0 violations across the whole
 corpus); the **type-0x40 backing carve** (the deleted extent map recovered from slack reconstructs byte-for-byte
@@ -459,34 +462,12 @@ identically to the live extract path — validated on live files, and on deleted
 `GFSAREPLAY` content signature at their original clusters); and the **deleted-directory grouping** under
 `$DELETED/DIR_OID_0x<oid>/` (present on 30 of the corpus's ReFS images; the name-candidate ambiguity is corroborated
 against the fsactivity generation logs, which record the `RENAME_DIR` events that leave multiple names per OID in
-slack). The survival metrics and recovery categories are RD on a 266-transaction gap analysis. OID monotonicity,
-no-reuse, and the 55–79% worked-volume density are RD. The `$R`/`$I` structure (the 188-byte inline `$I` is one
+slack). The survival metrics and recovery categories are RD on a gap analysis over a few hundred transactions. OID
+monotonicity, no-reuse, and the density of worked volumes are RD. The `$R`/`$I` structure (the 188-byte inline `$I` is one
 volume's example), and `Remove-Item` bypassing the bin under USN reason `0x80000200`, are registered findings too.
 
-The counts behind the text:
-
-- the checkpoint copies decode to the same root list on 25 of the 26 volumes of the first blind audit;
-- on the public sample, 137 of the 1,630 rows `deleted --full` prints sit in a page of a directory under a top folder
-  that never held that name; 571 of the 636 embedded remnants with a `LastUsn` point to a record of the same name, and
-  64 of those name another FileRef than the page's owner would give;
-- 359 remnants on 13 corpus volumes carry a live file's name and creation time and another object's identity;
-- the Version words: on 124 corpus images, 101,362 of the 132,352 entries whose file is live are copies of the
-  current entry;
-- a size of 0 with an exact-cover map: 554 remnant rows on the two captures of the Insider system volume (`winsider`,
-  `winsiderv2`), the live file's map on 173 of the still-present ones;
-- a live file's map: of the 48,729 such maps on 124 corpus images, 33,024 are the live file's clusters at the same
-  offsets, 1,114 lie in other live files' extents, 601 in none and 152 are mixed; the carve plan refuses the other
-  13,838;
-- the gap analysis (one 2 GiB volume, a window of 266 transactions):
-
-| Metric | Value |
-|--------|-------|
-| Modified user objects | 39 |
-| Modified system objects | 7 |
-| Extent-backed files analysed | 18 |
-| Files with old data fully intact | 9/18 (50%) |
-| Old clusters with a Block Refcount count `>= 2` | 76/1,181 (6.4%) |
-| Old metadata pages still valid | 13/21 (61.9%) |
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) to trace these statements to
 the exact images and measurements in `analysis/`.

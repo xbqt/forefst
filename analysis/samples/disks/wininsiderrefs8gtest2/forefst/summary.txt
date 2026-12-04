@@ -74,6 +74,7 @@ Volume Detail
   Driver version:     3.15
   Volume created:     2026-05-19T19:56:46.8989928Z
   Last mount (rw):    2026-05-19T19:56:47.3896445Z
+  Volume info flags:  0x0
   Volume state:       NATIVE ReFS 3.14
       • driver ReFS 3.15 is newer than the format-time ReFS 3.14
         (natively formatted — not an upgrade)

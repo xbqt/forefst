@@ -7,6 +7,7 @@
       {{ $active := false }}
       {{ if .PageRef }}
         {{ if eq .PageRef "/" }}{{ if $.IsHome }}{{ $active = true }}{{ end }}
+        {{ else if and .Page (eq .Page.RelPermalink $cur) }}{{ $active = true }}{{/* 1.14.2: a page of its own (All fields, Glossary, About) */}}
         {{ else if eq (trim .PageRef "/") $sec }}{{ $active = true }}
         {{ else if hasPrefix $cur (printf "%s/" (trim .PageRef "/") | absURL | replaceRE "https?://[^/]+" "") }}{{ end }}
       {{ end }}

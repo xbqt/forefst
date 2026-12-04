@@ -1,7 +1,7 @@
 <!-- Generated from the project's working errata, which are not in this repository. Do not edit this copy by hand: every change is made in the working errata. -->
 # Post-Thesis Errata
 
-These are the corrections made to this project's ReFS reference, numbered E1 to E182. The first ones
+These are the corrections made to this project's ReFS reference, numbered E1 to E216. The first ones
 correct the master's thesis the project started from; the later ones correct the reference pages, the
 claim register (`reference_table.csv`, next to this file) and the tools. An erratum wins over the text it
 corrects, and a later erratum over an earlier one it supersedes.
@@ -889,6 +889,7 @@ Batches: E1-E8 verified 2026-06-02, E9-E12 verified 2026-06-03, E13-E17 verified
 | **Tier interaction (§B.2 "Three-Tier Interaction" confirmed by measurement)** | **v3.4: the tiers partition** — Medium ∩ Container = **0** on all 9 v3.4 volumes, and the live metadata clusters Medium does not span are covered by Container (e.g. `win10refs2tspecials`: 976 Medium + 244 Container, 0 unaccounted). **v3.7+: Medium contains Container** — Medium ∩ Container = the *entire* Container span on **86/86** v3.7+ volumes. So the tiers must never be summed on v3.7+; Medium alone is the authority there, and on v3.4 the tiers are unioned. |
 | **Coverage gap** | The allocator's virtual space covers only what the **Container Table maps**; the physical tail beyond the last container belongs to no tier. Measured as **exactly 48 MiB on 90/95 images** — every version (3.4→6.66), both cluster sizes (12,288 × 4 KiB = 768 × 64 KiB), every volume size (2 GB → 16 TB) — and it is a **tail**, `[last mapped cluster … volume end)`, not a prefix. It is the partial trailing container ReFS never creates. A real Windows volume can leave much more (`winsider`: 924 containers of a possible 956, 2,087 MiB unmapped). Report it as *outside the allocator*, never as free. |
 | **Update (2026-11-18, E162)** | The coverage-gap row does not hold: the allocator covers the whole volume (its summary equals the volume's length on 117 of 117 corpus volumes), and the 48 MiB is the image's bytes after the volume. |
+| **Update (2026-11-30, 1.14.2 step 9)** | The free-count rule counts the bitmap's first `range_length` bits only: the bits after the length can be set (a region made allocated is filled whole; the Small allocator's row 0x24 of every volume, master §B.2, decision item A2). Master §B.2's "authoritative free count" line and `docs/concepts/allocation_space_mgmt.md` :55-58, :207 say so (`analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 8) |
 | **Root index is not the tier** | Same defect class as **#337** / `_select_ct_root` / `_select_ot_root`: on the four `win11refs2tmillionsofactions*` volumes **root 12 carries table 0x0B (the Container Table), not the Small allocator 0x22**, and roots 4 and 6 are empty. Worse, an ID-correct root is not sufficient — on those same volumes root 1's page *does* claim 0x21 yet its subtree descends into pages belonging to tables **0x05** and **0x20** (stale/crossed pointers on a damaged volume): **1,368 of 7,063 rows** reached from the tier roots came from a foreign page. Every row must be accepted only if the page it sits on claims the tier's own table id. On the 91 undamaged images this rejects nothing. |
 | **Evidence** | **Static (E2), two independent driver generations.** v3.14 `CmsAllocator::BPlusRowToRegionEx` (win11 @`140092a60`): reads `u64@0x00`/`u64@0x08` as start/length, `(u32)u16@0x10` as free (no sentinel handling), `u16@0x12` as flags, and `u16@0x16` into `region+0x18` **expanding 0xFFFF to `range_length`**; sets the bitmap pointer to `value + (u8)value[0x14]` **only when `flags & 1`**; and tests `(u8)value[0x15] > 1` to set an internal flag. v3.14 write side `CmsAllocator::PersistRegion` (@`140018…`): writes `value+0x16 = 0xFFFF` **iff** `region+0x18 == range_length`, else the low 16 bits. v3.4 `CmsGlobalAllocator::CopyBPlusRowToFv` (win10 @`1c0054f50`) independently confirms all three: `flags & 1` gates the bitmap, `(u8)value[0x14]` is the bitmap offset, and the copy length is `range_length >> 3` — the variable bitmap size. Summary: `CmsAllocator::LoadAllocatorSummary` (win11 @`14003ef8c`) copies 3 × 0x80 bytes from `_SmsIndexRoot + u16@+0x04`. **Raw disk (RD), all 95 ReFS images of the 99-image corpus, 7,063 rows (5,695 from pages claiming the tier's own id):** row size matches the driver's formula on **4,634/4,634** bitmap rows; `bitmap_offset` is 24 exactly when `flags&1` and 0 otherwise, **5,695/5,695**; `free == range_length − popcount` on **4,634/4,634**; compact discriminator resolves **1,061/1,061**; persisted summary agrees with the recomputed rows on **268 of 281** tier-instances, and **all 13 disagreements are explained** — 9 are v3.4 Medium (the summary spans the whole mapped volume while Medium's rows do not, and the **free counts still match exactly**) and 4 are the damaged `millionsofactions` family. **Adversarial:** every live metadata cluster on every image is marked **allocated** — **0** live-but-free clusters across 95 images / 281,289 live clusters (the clusters fed to that test are the physical ones the page walk returns, which is why it passed and is what first indicated the physical addressing above). Extended to live **file data**: 100 % allocated on every healthy image tested (`winsider` 131,385 / 131,385). Probes: `analysis/tools/analysis_scripts/allocator_probe.py`, `allocator_validate.py`, `allocator_summary_check.py`. |
 | **forefst impact** | **None yet — no tool currently decodes the allocator.** `summary` computes a container-level `containers_free` / `free_space_est` (forefst.py ~:4065) that it deliberately does **not** display, calling a container-level figure misleading (:4228). This erratum is what a real capacity figure must be built on. |
@@ -2615,6 +2616,14 @@ of each of the four pairs hold the same rows.
 the same creation (`FS_OTBL_RA_004`, `_005`): read twice. Disk: 117/117
 (`analysis/reports/v1.13.2/fixes/CB_evidence/pairs_census.jsonl`). Evidence: KNOWLEDGE_INTAKE A123.
 
+**Update (2026-11-30, 1.14.2, decision item R4; RUNNING_LOG N716).** "Which copy the driver reads first was not read" is
+answered for the reparse index: every insert and delete runs on 0x540 then 0x541, the enumeration reads 0x540 unless it
+fails, and a failed copy is rebuilt from the other when the volume allows (26100.9818 refs.decomp.c :58255-58333,
+:58761-58817; 17134 :60053-60075, :60638-60679; read twice: the second reading and the lead,
+`analysis/reports/v1.14.2/consolidation/LEAD_READINGS.md` R4). "Neither copy a primary" stays true: both copies are
+written and either serves. The disk count is re-measured: 0x540 = 0x541 on 120 of 120 verified volumes; 0x8 = 0x7,
+0xA = 0x9 and 0x500 = 0x501 on 124 of 124 (2026-11-29, `analysis/reports/v1.14.2/census/system_tables_census.py`).
+
 <a id="e130"></a>
 ## E130 (1.14.0, the conformance batch, open question Q33; filed 2026-11-05) — the word at value+0x80 of the OID 0x520 children is the object's file id, not a "degenerate flag"
 
@@ -4149,8 +4158,10 @@ files, the master names `lab314_main/t18_sparse.bin`.
   independent second reading, `DATA50/FINDINGS.md` section 2.4). The same writes on 26100.8115 and Insider 29574.
 - On the corpus (124 ReFS volumes, every `$DATA` row of every file record): 166,950 current streams of 3.7-3.14 and 144
   snapshot versions; bit 31 set on exactly the 130 records (25 images) whose file carries the sparse attribute; bit 30
-  on exactly the 33 (12 images) whose file carries the encrypted attribute; bit 29 and every other high bit on none. The low 16 bits are 1 on every record, snapshot versions included. The writers read set byte 0 to 1 at creation
-  and none changes it: the low bits are not decoded, and "version count" is withdrawn (the June 2026 census's 16 values
+  on exactly the 33 (12 images) whose file carries the encrypted attribute; bit 29 and every other high bit on none. The low 16 bits are 1 on every record the volume's tree reaches, snapshot versions included (amended 2026-11-28, the
+  auditor's check of 1.14.1, reproduced in `analysis/reports/v1.14.2/postpub_1141/`: a copy of the row left unlisted in a
+  page can read 0 -- on the four public samples, each page read once, 2,078 of 4,239 unlisted copies, 2,069 with both
+  size fields zero; every listed row, 3,933, reads 1 -- the counts as **E215** corrects them). `RefsCreateDataStream` sets byte 0 to 1 and no writer read changes it later: the low bits are not decoded, and "version count" is withdrawn (the June 2026 census's 16 values
   other than 1 are not found again; its script was not kept).
 - 3.4: the 17134 driver keeps the word first (`RefsChangeStreamSparsenessAndBlob` rewrites 0x2C bytes from D, the flags at
   D+2, :172946; `MsFindEmbeddedDataWithRoot` :17386): +0x28 reads 0x00000001 on all 2,638 records of the 3.4 form (8
@@ -4164,3 +4175,748 @@ files, the master names `lab314_main/t18_sparse.bin`.
 corpus.lst ReFS volumes; on the four `win11refs2tmillionsofactions` images 6 metadata pages are holes in the image file
 and their records are not counted. No tool reads the field. **Corrects** master §C.6; register MD_DATA_RA_011;
 `docs/attributes/DATA.md`, `docs/structures/extent_descriptors.md`; the retired readings are 7j rows.
+
+<a id="e183"></a>
+## E183 (1.14.2; filed 2026-11-28; RUNNING_LOG N700; the bootstrap byte audit, the superblock: `analysis/reports/v1.14.2/audit_supb/AUDIT_SUPB.md`, `WORKING.md`, `supb_census.py`, `supb_corpus.jsonl`, `supb_corpus_summary.txt`) — the superblock's self-descriptor length (+0x7C) follows the format the volume was created at, not its version
+
+**What was said.** Master §A.3, SUPB+0x7C: "0x68 (v3.4), 0x30 (v3.14 CRC64), 0x48 (SHA-256)"; `docs/structures/supb.md`
+the same. Register FS_SUPB_006 (format 3.4): "Offset=0xD0 length=0x30 (48 bytes for CRC64 mode)".
+
+**What is true.** On the 372 copies of the 124 corpus.lst ReFS volumes, read raw (2026-11-28):
+- 0x68 (104) on every copy of the 16 volumes formatted at 3.4, 3.7 or 3.9 (48 copies), the four of them upgraded to
+  3.14 included (three from 3.4: `win10to11refs4g`, `win10to11refs4g_afterwin11mount`, `labM_after_rebuilt`; one from
+  3.9: `win1122h2test_afteropenedwithinsider`);
+- 0x30 (48) on every copy of the 104 volumes formatted at 3.10 or later without SHA-256 (312 copies; the three
+  hand-edited version volumes and the `fixboot` copy, all formatted at 3.14, among them);
+- 0x48 (72) on every copy of the 4 SHA-256 volumes (12 copies).
+
+So the four upgraded 3.14 volumes carry 0x68, and no volume formatted at 3.4 carries 0x30. The three values are the page-reference
+sizes of §D.1. The offset +0x78 is 0xD0 on 372 of 372 (unchanged). The driver reads the pair as the descriptor's place
+and size for the self-checksum (`ValidateSuperBlock`, the 11 builds with symbols); the writer at format is not in the
+driver (refsutil's `CreateSuperBlock` is not decompiled).
+
+**Also recorded (no statement corrected).** Master §A.3 gains two rows, both not decoded, NOT_TESTED: 0x80-0xBF and the
+bytes after the self-descriptor to the cluster's end -- 0 on 372 of 372 copies; no read or write at a fixed offset in the
+8 superblock functions on the 11 builds with symbols (every normalised form scanned, `WORKING.md`); carried by the
+whole-cluster copies and covered by the self-checksum.
+
+**Scope.** Disk: the 124 corpus.lst ReFS volumes (formats 3.4, 3.7, 3.9, 3.10, 3.14); static: 17134, 26100.8115-.9818,
+Insider 29574 / 29659 / 29683. **Corrects** master §A.3 (+0x7C; its status kept: the values were right, their scope by
+version was not); register FS_SUPB_006 (`raw_analysis_notes`, `verified_on`, `format_verified`); `docs/structures/supb.md`.
+**Tool.** forefst 1.14.2 `structure supb` labels the length by its size, no longer by a version.
+
+<a id="e184"></a>
+## E184 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the boot sector, decision item 2.1: `analysis/reports/v1.14.2/audit_vbr/AUDIT_VBR.md`, `audit_vbr_second_reading/INDEPENDENT_READING_VBR.md`, `vbr_census.py`, `vbr_corpus.jsonl`) — the checksum algorithm selector (+0x2A) is one byte, and +0x2B is a byte of its own
+
+**What was said.** Master §A.1 row 0x2A: "2 | Checksum algorithm selector | u16"; Subtable A.1b gave the values as u16
+(0x0000, 0x0002, 0x0004, 0x0005). `docs/structures/vbr.md` :35 "Checksum algorithm selector (u16)" and the example
+cell `02 00 ... 0x0002 (CRC64)`. forefst read `le16(bs, 0x2A)` (`parse_vbr`, `volume_checksum_type`, the `structure
+boot` field table).
+
+**What is true.** The driver reads one byte: `InitializeVcbFromBootSector` `bVar6 = *(byte *)(param_3 + 0x2a)`
+(26100.9818 :61; Insider 29574 :61, 29683 :61), read twice on 26100.9818 and Insider 29574 (the lead; the independent
+reading), 29683 the lead's reading. No reader or writer of
++0x2B was found in the 21 boot-sector functions (26100.9818, every function holding a `_REFS_BOOT_SECTOR *` in the
+driver export). On disk +0x2B = 0 on the 124 corpus.lst ReFS volumes (2026-11-28), so no value read so far changes: a
+u16 read and a byte read agree on the corpus. They would differ on a boot sector with a non-zero +0x2B, which refs.sys
+decodes by its low byte.
+
+**Scope.** Static: 26100.9818, Insider 29574 / 29683 (17134 does not read +0x2A, E141). Disk: 124 volumes. **Corrects**
+master §A.1 row 0x2A (a row 0x2B added, NOT_TESTED) and Subtable A.1b (the values as bytes); `docs/structures/vbr.md`;
+the register is unchanged (FS_VBR_012 already reads "0x2A=checksum algo selector, 0x2B=reserved"). The value written as
+a u16 elsewhere (`0x0002`, about twenty lines of the docs) is the same byte value; it is kept where it reads as a value.
+**Tool.** forefst 1.14.2 reads the byte (item 2.8) and shows +0x2B in `structure boot`, with a notice when it is not 0.
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 10).** `docs/structures/vbr.md` :36 and `docs/tools/known_issues.md` say that no reader or writer of +0x2B was *found* (the 21 boot-sector functions of 26100.9818), not that none exists; the tool's notice keeps decision 2.8's accepted wording.
+
+<a id="e185"></a>
+## E185 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the boot sector, decision item 2.3: `analysis/reports/v1.14.2/audit_vbr/AUDIT_VBR.md` proposal 3, `audit_vbr_second_reading/INDEPENDENT_READING_VBR.md` :401-407) — the boot sector's version ceiling differs by driver: Insider builds accept minor 15
+
+**What was said.** Master §A.1 (Validity): "the version test is in `RefsMountVolume`, read once: major 3 and minor <= 14,
+17134: minor <= 4" -- 14 as the bound of every driver from 26100 on.
+
+**What is true.** `RefsMountVolume` refuses a boot sector whose major is not 3 or whose minor is above the driver's
+bound: 4 on 17134, 14 (0xE) on 26100.9818, 15 (0xF) on Insider 29574 (a single test `major != 3 || minor > 0xf`), and
+15 on Insider 29659 / 29683 (the lead's reading). Read twice on 17134, 26100.9818 and Insider 29574. No corpus volume
+tests the bound: the one boot sector reading 3.15 is a hand-edited 3.14 volume (E96: 3.15 is the Insider drivers'
+stamp, not a format).
+
+**Scope.** Static only. **Corrects** master §A.1 (Validity). `docs/structures/vbr.md` :156 ("a version above the
+driver's maximum fails the mount") stays true. **Tool.** forefst 1.14.2's implausible-version message adds that 26100
+refuses such a boot sector and Insider builds accept minor 15 (item 2.11).
+
+<a id="e186"></a>
+## E186 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the common page header, decision item 3.1: `analysis/reports/v1.14.2/audit_page_header/`, `audit_page_header_second_reading/`, `census/page_header/ph_corpus_summary.txt`) — the page header's +0x04 is a version byte, and +0x05..+0x07 are reserved
+
+**What was said.** Master §A.2 row 0x04: "4 | Page header version | u32 | Always 0x00000002". `docs/structures/
+page_header.md` :16 the same. Register GN_PAGE_002: "0x04-0x08: constant 0x2". forefst `structure chkp` reads
+`le32(raw, 0x04)` and shows four bytes.
+
+**What is true.** The driver writes the byte 2 (`FormatPageHeaderInternal` 26100.9818 :39, `FormatSuperPageHeader` :26,
+17134 `FormatPageHeader` :27) and tests a byte (`CheckPage` 26100.9818 :60, 17134 :23 -- the u32 load is cut to its
+low byte; `ValidateSuperBlock`); +0x05..+0x07 are zeroed and never written or read. Read twice (the lead; the
+independent reading). On disk the u32 at +0x04 = 2 on the 163,790 MSB+ pages of the 2026-11-28 census (120 volumes,
+each page once per volume), and on the 2,655 pages below embedded inner nodes measured apart. No value read changes; a
+page with a non-zero +0x05..+0x07 (none on the corpus) would read as an unknown version to a u32 reader, where refs.sys
+accepts it.
+
+**Scope.** Static: 17134, 26100.9818. Disk: 120 volumes. **Corrects** master §A.2 (row 0x04 split: 0x04 u8, 0x05
+reserved); `docs/structures/page_header.md` :16; register GN_PAGE_002 (`description`). **Tool.** forefst 1.14.2
+`structure chkp` shows the byte and a reserved row (the value unchanged: 2).
+
+<a id="e187"></a>
+## E187 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the common page header, decision item 3.2: `analysis/reports/v1.14.2/audit_page_header/`, `audit_page_header_second_reading/`; the auditor's round-1 scope change) — the driver's page-header check is on by default, not gated off
+
+**What was said.** Master §A.2 row 0x20: "`CmsBPlusTable::CheckPage` compares these 0x20 bytes with the page's LCN tuple
+(26100.9444, one reading; it runs only when a global flag is set)". `docs/structures/page_header.md` :70 "(read once on
+26100.9444); that check runs only when a global flag is set" -- which an examiner reads as "off by default".
+
+**What is true.** The flag is set at load: `MsInitializeLibrary` (26100.9818 refs.decomp.c :199631 `_DAT_14022ab45 =
+0x101`; 26100.9444 :199278; Insider 29574 :270475), and `RefsUpdateDynamicRegistrySettings` clears its bit 0 only when
+the registry value `RefsEnableMetadataValidation` says so (26100.9818 :433045-433051; 26100.9444 :430626-430632; 29574
+:534771-534777). `CheckPage` returns at once when the bit is 0 (:51); otherwise it tests +0x00, the byte +0x04, +0x0C
+and the self-address slots +0x20..+0x3F against the page's LCN tuple, on the read path once the page's checksum
+verifies (`MakePageResident`; 17134, 26100.9818, Insider 29574). 17134 has no such flag: its tests always run. A
+failure returns 0xC0000518 (26100.9818, Insider 29574) or 0xC0000470 (17134). So by default a page copied to another
+address (planted, or moved by hand) fails the driver's read. Read twice (17134, 26100.9818, Insider 29574); 26100.9444,
+the build of the old text, read again by the lead after the auditor's review: the same flag, set at load, the same
+tests (its `CheckPage` the code of 26100.8972 to .9818 after masking constants, `driver_export/page_header/CheckPage/
+IDENTITY.tsv`).
+
+**Scope.** Static only (no corpus volume holds a planted page). **Corrects** master §A.2 row 0x20 (its "Driver:"
+sentence); `docs/structures/page_header.md` :70. No tool change.
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 11).** `docs/structures/page_header.md` :71-73 gives the scope by driver: the registry value turns the check off on 26100.x; 17134 always makes it; Insider 29574 in a marked note, as 26100.
+
+<a id="e188"></a>
+## E188 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the node header, decision item 4.4: `analysis/reports/v1.14.2/audit_node_header/` (`KEYBASE_READING.md`), `audit_node_header_blind/BLIND_REDERIVATION.md` :259-274, `consolidation/second_reading_node_root/`, `census/node_flags_census.py`, `census/node_keybase_census.py`, `census/embedded_node_census.py`, `census/embedded_live.py`) — the node header's +0x0D bits: 0x2 is the root page, 0x4 follows the table schema's flag 0x2, 0x8 marks entries that hold key distances
+
+**What was said.** Register GN_IDXH_003: "0x0D-0x0E: flags (0x1 inner, 0x2 root, 0x4 stream)", CONFIRMED, evidence
+level "N/A", format 3.4. Master §A.2a row 0x0D: "bit 0 = keyed/index page (set on internal nodes)" only.
+`docs/structures/btree_node.md` :93: "Prior work also assigns 0x2 = root and 0x4 = stream; only bit 0 has been
+re-measured here, so treat the other two as unconfirmed".
+
+**What is true.**
+- **0x2** is set on every root page and on no other: 89,337 roots and 74,453 other pages, 163,790 of 163,790 walked
+  pages of the 120 verified volumes (2026-11-29); `CheckPage` takes another path when it is set.
+- **0x4** is set when the node is made if the table schema's flag word (the definition's u32 at +0x44, the 0x38-byte
+  descriptor's +0x2C, where `InitializeIndexHeader` reads its flag 0x2) carries 0x2 (two readings). The schemas so
+  flagged are 0x6, 0x120, 0x1A0, 0x200, 0xE010, 0xE050, 0xE080, 0xE0B0, 0xE0F0 (the Schema Table, 3,498 rows on 120
+  volumes); `RegisterSchema` adds 0x2 to every schema flagged 0x4 (the stream callbacks 0x120, 0x1A0, 0x200, 0xE050,
+  0xE0F0: 378 of 378 rows), while 0x6, 0xE010, 0xE080 and 0xE0B0 carry 0x2 alone. On disk the bit is set on every page
+  of 0xE010 (1,401), 0xE080 (120) and 0xE0B0 (660) and on no other page, and on every embedded node of 0x1A0 and 0x200
+  and on no other. So "stream" named one group of the schemas that carry the flag: the register's "0x4 stream" was
+  narrower than the rule.
+- **0x8** says that the node's key-index entries hold each row's key as its distance from +0x18 (E189, E190):
+  `CheckIndexHeaderRecurse` requires, on a table flagged 0x2, that each entry's upper u16 plus +0x18 equal the row's
+  key u64 -- every entry of a leaf, all but the last of an inner node, whose last must hold 0xFFFF (26100.9818 :501-508,
+  :552-573; 26100.8115 :710-721, :742-774; Insider 29574 :357-363, :383-415; the lead and the blind reader, unprimed).
+  The writers (26100.9818, read twice): an insert into an empty node sets +0x18 to the key - 1 and the bit
+  (`UpdateBucketRangeInsert` :11551-11565, `PopulateKeyIndex`); a new first key moves the base down while every key
+  stays below base + 0xFFFE; otherwise the bit is cleared and +0x18 set to 0, the entries keeping their distances
+  (:11633-11634); `RemoveOffsetEntries` clears both when the node empties or an index node drops to one row
+  (:89480-89482); a split or a merge sets them again (`UpdateBucketRangeSplitEx` :223917-223977, `MergeEx`
+  :223889-223914). On disk the test holds on 1,583 of 1,583 pages with the bit (5,139 keyed rows) and on 155,667 of
+  155,667 embedded nodes reached through listed rows (356,900 entries; 12 more nodes, 24 entries, in a free area hold
+  it too); every page with 0x8 also has 0x4.
+
+**Scope.** Static: 26100.8115 / .9818, Insider 29574 (the checker), 26100.9818 (the writers, read twice); not read on
+17134 or the 3.7-3.10 drivers, so on 3.4 volumes 0x8's relation is a disk result. Disk: 120 volumes. **Corrects**
+register GN_IDXH_003 (its meanings, evidence, formats; 0x1 and 0x2 kept CONFIRMED, now with evidence); master §A.2a row
+0x0D; `docs/structures/btree_node.md` :93. No tool change.
+
+<a id="e189"></a>
+## E189 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the node header, decision item 4.5; amends E181: `analysis/reports/v1.14.2/census/node_x18_census.py`, `census/node/x18_corpus_summary.txt`, `census/node_keybase_census.py`, `census/keybase/keybase_corpus_summary.txt`) — the node header's +0x18 is the base of the page's keys, set on inner pages too
+
+**What was said.** Master §A.2a row 0x18 (E181): "`InitializeIndexHeader` stores the u64 its caller passes (26100.9444
+:112486; the callers were not traced). Non-zero on 1,770 of 169,316 pages walked, all leaves of the Block Refcount table
+(0x5) and the allocators 0x20, 0x21, 0x22".
+
+**What is true.** On a node whose +0x0D carries bit 0x8 (E188), +0x18 is the base of the page's keys: each key-index
+entry's upper u16 is its row's key minus +0x18 (5,139 of 5,139 keyed rows). An insert that sets the bit sets +0x18 to
+the first key - 1 (the smallest key - 1 on 1,401 of the 1,583 such pages, lower on 78 after a new first key moved the
+base, 0 on the 104 that hold the key 0); clearing the bit, emptying the node or an index node dropping to one row sets
+it to 0 (`UpdateBucketRangeInsert` 26100.9818 :11633-11634, `RemoveOffsetEntries` :89480-89482). Non-zero on 1,490 of
+163,790 walked pages (2026-11-29): 1,410 leaves **and 80 inner pages** -- the allocators' (schema 0xE010: 949 leaves, 73
+at level 1) and Block Refcount's (0xE0B0: 461 leaves, 6 at level 1, 1 at level 2); 1,479 carry bit 0x8; the other 11
+are allocator leaves on 3.4, 3.9 and 3.10 volumes, a value left without the bit by a driver whose writers were not read
+(their keys do not all lie within 0xFFFF of it). Also on 104 embedded extent-map nodes and on 33 of the 45 pages below
+embedded inner nodes that carry bit 0x8. Without the bit the driver requires +0x18 = 0 only on a volume formatted since
+3.15 (`FormattedSinceVersion(0x30f)`, 26100.9818 :574-577, the version the chosen checkpoint's +0x50 / +0x52 holds), so
+never on the corpus. E181's "all leaves" (a different walk's population, 169,316 pages) does not hold: inner pages of
+the same tables carry it.
+
+**Scope.** Static: 26100.9818 (read twice), 26100.8115 by name; not 17134. Disk: 120 verified volumes. **Amends** E181's
+node-header sentence; **corrects** master §A.2a row 0x18 (its meaning and its population). The docs' "0 on disk"
+(`btree_node.md` :46) is item 4.6, a docs fix.
+
+<a id="e190"></a>
+## E190 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the node header, decision item 4.7 (a); amends E84 (its version boundary, and "what the other values are is not read"): `analysis/reports/v1.14.2/consolidation/second_reading_node_root/COMPARISON.md`, `census/node_inner_last_census.py`, `census/inner_last/`, `census/embedded_child/r3_summary.txt`; the auditor's answer check, section 3.2) — a key-index entry's upper u16 is 0xFFFF or a key distance, and its 0 on an inner node's last entry is a new root's, not a version marker
+
+**What was said.** E84: "The `0` marker is written from **v3.10** onward ...; on **v3.4–v3.9** the same keyless slot
+carries `0xFFFF`". Register GN_TREE_RP_003: a MARKER; "what the other values are is not read"; its disk notes "Version
+split: v3.10/3.14/3.15/6.66 write the 0 marker (879 pages); v3.4/3.7/3.9 never do". Master §C.4a: "`marker == 0` is a
+tendency of the rightmost-child row, not a test for it, and what the other values mean is not read". `docs/structures/
+btree_node.md` :98-121: "It is also a version marker. Volumes from **3.10** onward write the `0` there".
+
+**What is true.** The upper u16 is 0xFFFF, or, on a node whose +0x0D carries bit 0x8, the row key's distance from +0x18
+(E188, E189); an inner node's last entry is then 0xFFFF, and a node that lost the bit can keep distances from its earlier
+base. The 0 on an inner node's last entry is written by `PushIndexRoot` when it makes a new root -- one entry, written
+inline with upper u16 0 (26100.9818 refs.decomp.c :222871; its row flag 0x2, :222852), with no version test -- and the
+key-index maintenance of a table flagged 0x2 later rewrites it 0xFFFF (`PopulateKeyIndex` :222636-222639,
+`UpdateBucketRangeInsert` :11602-11605). Read twice (the lead; an independent second reading). On the corpus (both
+directions, every page walked, every embedded node, every page below an embedded inner node): 0 occurs only on a root
+node and only on volumes at 3.10 or later, volumes upgraded from 3.4 / 3.9 included; but a root does not always hold
+it -- flagged roots on 3.14 hold 0xFFFF (135), roots kept from an older format hold 0xFFFF (52 on the upgraded
+volumes), and embedded roots of schema 0x1E0 on natively formatted 3.14 volumes hold either value (83 with 0xFFFF; the
+path that made them not read). So the value says where the node is and how it was made, not which version wrote it: a
+reader cannot date a page's writer by it. The "other values" of the earlier census are likely the key distances of
+bit-0x8 nodes (that population, every MSB+ page of 25 images, was not re-measured).
+
+**Scope.** Static: 26100.9818 (read twice); 17134's `PushIndexRoot` inserts through the table's insert method, whose
+upper u16 was not traced. Disk: the verified volumes (the table in master §C.4a). **Amends** E84 (the version
+boundary; the census population it held over); **corrects** register GN_TREE_RP_003 (description, static and disk
+notes), master §A.2a row 0x20 and §C.4a (the slot paragraph), `docs/structures/btree_node.md` :98-121 and :212-218 (the
+counts move to the master). No tool change (the tool's fallback readers are decision item 4.8).
+
+<a id="e191"></a>
+## E191 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the node header, decision item 4.7 (b); amends E84's verdict on GN_TREE_RP_002 and E151's "a split by format is not established": `analysis/reports/v1.14.2/census/embedded_node_census.py`, `census/embedded/embedded_corpus_summary.txt`, `census/embedded_child/r3_summary.txt`; the auditor's answer check, section 3.4 point 5) — an extent map's index word is the row's file VCN minus the node's base on a node with bit 0x8
+
+**What was said.** E84 refuted GN_TREE_RP_002 ("a cumulative cluster count in extent nodes, saturating at 0xFFFF") over
+843,408 page-level slots. E151 and master §C.3c: the extent node's index word is "not reliably the row's file VCN ...; a
+split by format is not established". `docs/structures/extent_descriptors.md` :211-215, :398-402 the same.
+
+**What is true.** On an extent-map node (schema 0x200) whose +0x0D carries bit 0x8, the index word is the row's file VCN
+minus the node's base (+0x18) -- the file VCN itself where the base is 0 -- and 0xFFFF without the bit (the key-base
+rule, E188 / E189). On the corpus 155,575 of the 155,679 such nodes have the base 0 (155,563 of the 155,667 reached
+through listed rows, and the 12 in a free area); on the public samples 2,188 of 2,189, the other an inner node with
++0x18 = 0x6FE whose 29 pages below carry their own base. No extent-map node of a 3.4-3.10 volume carries the bit. So
+E84's refutation stands for the page-level slots it measured, and is narrowed to them: on 3.14 extent-map nodes with the
+bit the word is a VCN distance -- not GN_TREE_RP_002's "cumulative count" either, but the distance from the node's
+base. E151's "split by format" is the bit, which only 3.14 volumes' extent maps carry on the corpus.
+
+**Scope.** Disk: the embedded-node census of the 120 verified volumes (classed listed / free-area) and the four public
+samples; static: the key-base writers and checker (E188). **Amends** E84 (its GN_TREE_RP_002 verdict) and E151;
+**corrects** master §C.3c (the index word), register GN_TREE_RP_003 (its opening clause on GN_TREE_RP_002),
+`docs/structures/extent_descriptors.md` :211-215, :398-402. No tool change here (decision item 4.8 (a) is the tool's
+distance-aware fallback reader).
+
+<a id="e192"></a>
+## E192 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the table root descriptor, decision item 5.1: `analysis/reports/v1.14.2/audit_table_root/`, `consolidation/second_reading_root_counts_17134/READING.md`, `consolidation/second_reading_node_root/`, `census/node/node_corpus.jsonl`, `census/embedded_child/r3_summary.txt`) — the table root's +0x18 counts every page below the root, not the leaves
+
+**What was said.** Master §A.2b row 0x18: "**Extent / leaf-page count** ... Number of leaf extents/pages the table
+B+-tree occupies -- 0 for a single-page table, = leaf-page count for multi-level (oid7=10, oid73f=3, oid760=1, ...)";
+§C.0b row 0x18 "Leaf-page count". Register GN_IDXR_003: "Root 0x18-0x20: number of extents"; its notes "desc+0x18 =
+number of leaf extents/pages ... == leaf-page census on every clean multi-level table". `docs/structures/btree_node.md`
+:46 "leaf-page / extent count for the whole table", :132 "the leaf-extent count", :203 "the leaf-page count".
+
+**What is true.** +0x18 is the tree's page count minus one: every page below the root, inner pages included -- 0 for a
+one-page tree, the leaf count on two levels, the leaves and the inner pages on three. On disk = pages - 1 on 89,337 of
+89,337 complete trees of the corpus (2026-11-29); the 76 trees with inner pages below the root are the only ones that
+tell the two readings apart, and every one follows pages - 1 (objects 0x7 and 0x8: 12 pages each; roots 7 and 8: 8 each;
+object 0x763: 3; ...). The master's "oid7=10" was a leaf count: every object 0x7 tree with 10 leaves has three levels and
++0x18 = 11. On the 2,615 embedded descriptors whose pages below were read (all reached through listed rows) +0x18 = the
+pages below on 2,615 of 2,615. On the public samples (the auditor, repeatable): pages - 1 on 711 of 711 trees; the 4
+that separate the readings (roots 7 and 8 of `win11refs2tsnapshots` and `win11refs2tspecials`: 376 pages, 373 leaves)
+read 375. Driver: on 17134 the table object's +0x40, copied with the row count to the state the root is written from
+(`CopyStateToTreeUpdateGenAndAcquireGeometryLock` :82620-82621, `ChecksumWritePlanRoot` :76048), +1 at a split, a root
+push and a merge's new node, -1 at a collapse, a root pop and each node a merge frees -- every node below the root;
+read twice. On 26100.9818 once (the same counter at `this+0x38`; its write back to the root not found).
+
+**Scope.** Disk: 120 verified volumes, the four public samples. Static: 17134 (twice), 26100.9818 (once). **Corrects**
+master §A.2b row 0x18 and §C.0b's label; register GN_IDXR_003 (description, notes); `docs/structures/btree_node.md` :46,
+:132, :203. No tool change: no command prints the field.
+
+<a id="e193"></a>
+## E193 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the table root descriptor, decision item 5.3: `analysis/reports/v1.14.2/census/table_root/`) — the table root's +0x14 is not always 2: it is the checksum type of the reference that reached the page
+
+**What was said.** Master §A.2b row 0x14: "= 2; ... on table-root pages not measured".
+
+**What is true.** On 89,337 of 89,337 root pages of the 120 verified volumes (2026-11-29) the u16 at +0x14 equals the
+checksum type of the page reference that reached the page: 2, and 4 on the SHA-256 volumes. +0x16 is 0 on 88,898, 1 on
+438, 2 on 1. On the public samples (the auditor): 4 on the 145 root pages of `wininsiderrefs8gtest2` (SHA-256), 2 on the
+other 566; = the reference's type byte on 711 of 711.
+
+**Scope.** Disk only (the driver reading, `CreateIndex` requiring the volume's type, is unchanged). **Corrects** master
+§A.2b row 0x14 (the "= 2"). `docs/structures/btree_node.md` :45 already says "2 on most volumes; 4 on a SHA-256 volume".
+
+<a id="e194"></a>
+## E194 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the checkpoint, decision item 6.1 -- the twin of E183: `analysis/reports/v1.14.2/audit_checkpoint/`, `audit_checkpoint_second_reading/`, `census/chkp/chkp_corpus.jsonl`) — the checkpoint's root reference size (+0x5C) follows the format the volume is at, so an upgraded volume differs from its superblock
+
+**What was said.** Master §A.4 row 0x5C: "0x68 (v3.4), 0x30 (CRC64), 0x48 (SHA-256)". Register FS_CHKP_RA_002: "CHKP root
+reference sizes: 0x68(3.4), 0x30(3.14/CRC64), 0x48(3.14/SHA256)". `docs/structures/chkp.md` :29 "0x68 (formats 3.4-3.9),
+0x30 (CRC64), 0x48 (SHA-256)". (FS_CHKP_RA_003 already says an upgrade changes it from 0x68 to 0x30.)
+
+**What is true.** The field is recomputed at every checkpoint from the volume's format
+(`GetCheckpointRecordLcnWithChecksumSize`; two readings): 0x68 (104) while the volume is at 3.4 / 3.7 / 3.9, and from
+3.10 the size of a page reference with its checksum -- 0x30 with CRC64, 0x48 with SHA-256. So a volume upgraded to 3.14
+carries 0x30 in its checkpoint while its superblock's +0x7C keeps 0x68, the size of the format it was created at (E183).
+Disk (248 copies of the 124 corpus.lst ReFS volumes, 2026-11-28): 0x68 on the 24 copies of the 12 volumes at 3.4 / 3.7 /
+3.9; 0x30 on the 8 copies of the 4 upgraded volumes; 0x48 on the 8 SHA-256 copies. Example: `labM_after_rebuilt`
+(upgraded from 3.4): checkpoint +0x5C 0x30, superblock +0x7C 0x68.
+
+**Scope.** Static: 26100.9818 (two readings, :155655-155666), Insider 29574 (the second reading); 17134 open-codes the
+arithmetic. Disk: 124 volumes. **Corrects** master §A.4 row 0x5C (its scope by version); register
+FS_CHKP_RA_002 (`description`, `format_verified`); `docs/structures/chkp.md` :29 (one clause: the superblock / checkpoint
+difference on an upgraded volume). No tool change.
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 13).** Also corrects register GN_PREF_001 (`raw_analysis_notes`, K339): the root reference's size follows the format the volume is at, not the version 3.4 / 3.14.
+
+<a id="e195"></a>
+## E195 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the Container Table, decision item 8.1: `analysis/reports/v1.14.2/audit_container/`, `audit_container_second_reading/`, `census/container/ct_corpus_summary.txt`, `census/container/keys_corpus.jsonl`) — the Container Table row's key is the value's first 16 bytes, stored once, and its second word is two u32 (0, 1)
+
+**What was said.** Master §B.1 key: "0x08 | 8 | Constant tag | u64 | Always 0x0000000100000000"; value: "0x00 | 8 |
+Container ID | Redundant copy of key", "0x08 | 8 | Constant tag | Redundant copy of key". `docs/structures/
+container_table.md` :19, :25-26 the same, and :243 "the value begins immediately after the 16-byte key, so `key_off ==
+value_off == 0x10`" (self-contradictory). Register CT_CTBL_009: "0x10-0x17: Container ID (Lee)", notes "exact offset
+within row value not yet verified".
+
+**What is true.** The key is the value's first 16 bytes, stored once: the row header's key offset = value offset = 0x10,
+key length 16 -- u64 container id, u32 +0x08 = 0, u32 +0x0C = 1; the comparator orders by +0x0C, then the id, then +0x08.
+`PersistNewContainer` points the key and the value at the same bytes (26100.9818 :228691-228694), `AddToIndex` stores a
+key that lies inside the value once (:10357), `CreateNewBaseContainerForCache` writes {id, 0, 1} (:274375-274377),
+`MatchContainerKeys` compares +0x0C first (:14-28); read twice. Disk: key offset = value offset = 0x10 on 731,365 rows of
+root 7 and 731,554 of root 8 (the 120 verified volumes); +0x08 / +0x0C = 0 / 1 on all. The allocator rows share the
+form (key offset = value offset = 0x10 on 5,797 rows of roots 1, 2, 11, 12: decision item P1), so master §B.5's
+"value-overlaps-key ... 0 on every other table" does not hold either (corrected with P1).
+
+**Scope.** Static: 26100.9818 (two readings). Disk: 120 volumes. **Corrects** master §B.1 (the key table: +0x08 split
+into two u32; the value's rows 0x00 / 0x08 are the key); register CT_CTBL_009; `docs/structures/container_table.md` :19,
+:25-26, :243. No tool change (`ct_row` reads the id from the key).
+
+<a id="e196"></a>
+## E196 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the Container Table, decision item 8.2; amends E181's sweep sentence ("Container Table +0x1C / +0x9C ... are what the master says"): `analysis/reports/v1.14.2/census/container/ct_corpus_summary.txt`) — the Container Table row has no padding at +0x9C: it is the high half of range 0's u64 length
+
+**What was said.** Master §B.1: "0x9C | 4 | Padding", overlapping "0x98 | 8 | Range 0: length | u64" (E139). Register
+CT_CTBL_008: "0x98-0xA0: number of clusters (4K, Prade)", INFERRED, its notes still "0x98 holds the CPC trailing copy".
+E181's sweep: "Container Table +0x1C / +0x9C ... are what the master says".
+
+**What is true.** On a 160-byte row the ranges are {u64 start, u64 length} at 0x90 (E139), so +0x98..+0x9F is range 0's
+length and +0x9C its high half; on a 224-byte row the length is at +0xD8. The length = the container's clusters (+0x18)
+on 731,554 of 731,554 rows of the 120 verified volumes (2026-11-28): at +0x98 on the 452,555 160-byte rows, at +0xD8 on
+the 278,999 224-byte rows. E181's sweep was right that +0x9C is 0, not that it is a padding field.
+
+**Scope.** Disk: 120 volumes; static: E139's reading of the ranges. **Corrects** master §B.1 (the 0x9C row removed, the
+0x98 cell); register CT_CTBL_008 (description, notes, status: CONFIRMED on disk); **amends** E181's sweep sentence
+(+0x9C). No docs or tool change.
+
+<a id="e197"></a>
+## E197 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the Container Table, decision item 8.4; amends E139 (its "no evidence named them an integrity checksum buffer"): `analysis/reports/v1.14.2/audit_container/`, `consolidation/second_reading_container_chkp/COMPARISON.md`; the auditor's review, section 3.3) — the Container Table row's 16-byte units are the driver's merged checksums of the container's data, checked when it is rotated; on disk they are not decoded
+
+**What was said.** E139 and master §B.1 row 0x50: "their content is not decoded (the earlier 'integrity checksum buffer'
+had no evidence)". Register CT_CTBL_RA_006: "no reading names them an integrity checksum buffer (E139) ... E1: zero on
+80+ images except 1 container on win10refs2tspecials".
+
+**What is true.** The driver names the buffer: a container's validated ranges' checksums are merged into it
+(`PARITY_ENCODER`), written by `UpdateContainerChecksumsForCheckpoint` when the transaction carries flag 0x400, which
+`CmsVolume::Checkpoint` sets (26100.9818 refs.decomp.c :6375; other setters not traced) -- `SetContainerRangeValid`
+merges into the entry's buffer (:81580-81590) and calls the writer (:81453), which writes 16k bytes at value +0x50
+(:232257-232262); read twice. The content is named by the driver's own symbols (`MergeChecksums` of `CmsCrc32` /
+`CmsCrc64` with `PARITY_ENCODER<FINITE_FIELD | FAST_FINITE_FIELD, word>`, 17134 :231451, :231493). It is read back by
+`RotateContainers`, which copies the row's 16k bytes (:230395-230398) and has `ValidateContainerRotationBuffer` check the
+rotation's data against them (:230478); a mismatch a repair does not cure sets the container's flag 0x0100
+(§B.1a). The reader and the accumulation: the second reading. On disk 0 on 731,552 of 731,554 corpus rows; the two
+non-zero rows (`win10refs110g` container 26 and `win10refs2tspecials` container 195) are on 3.4 volumes, written by a
+path not identified (17134 has the merge but no `UpdateContainerChecksumsForCheckpoint`): their content is not decoded.
+So E139's "no evidence" no longer holds for the driver; its "not decoded" holds for the bytes.
+
+**Scope.** Static: 26100.9818 (the writer twice, the reader once), Insider 29574's call site, 17134's merge. Disk: 120
+volumes. **Amends** E139; **corrects** master §B.1 row 0x50, register CT_CTBL_RA_006 (description; "except 1 container" ->
+2), `docs/structures/container_table.md` :35 and one sentence. No tool change.
+
+<a id="e198"></a>
+## E198 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the Container Table, decision item 8.5: `analysis/reports/v1.14.2/consolidation/second_reading_container_chkp/COMPARISON.md`, `census/container_alloc_census.py`) — Container Table flag 0x0001 is "stationary", set when the driver pre-populates the Small Allocator's containers, not "contains metadata"
+
+**What was said.** Master §B.1a: "0 | 0x0001 | Contains metadata | INFERRED" (from co-occurrence; no driver constant tied).
+
+**What is true.** `PrePopulateSystemAllocator` sets it (`SetContainerStationary`) on a container it pre-populates for
+the allocator of kind 2 -- the one built from checkpoint root 0xC, the Small Allocator (26100.9818 refs.decomp.c
+:209633-209637; `InitializeVolumeAllocator` :207551-207555; read three times); `Extend` also sets the containers of one
+range stationary (`SetContainersInRealRangeStationary` :205338; once). Its readers (read twice): `SetContainerRangeValid`
+makes no checkpoint-clock test for such a container (:81427-81431), `PersistContainerCacheWorker` (:41546-41547), and the
+two delete-queue paths skip re-verification (:63937-63938, :284031-284032). On disk (root 7, the rows whose real range
+the Medium allocator covers) it is set on every container a Small allocator (root 12) row covers (374 of 374) and on 975
+others, so it does not identify the Small allocator's containers: the writer statement holds one way only, and a
+meaning beyond the writer stays INFERRED.
+
+**Scope.** Static: 26100.9818. Disk: 120 volumes. **Corrects** master §B.1a's 0x0001 label (status kept INFERRED);
+`docs/structures/container_table.md` :112-117. The tool's `structure containers` label is decision item 8.5's (1.14.2).
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 3).** `docs/structures/container_table.md`'s 0x0001 row had widened the writer to every system allocator and shared 0x0200's sentence; it names the Small Allocator and the `Extend` path, and says that on disk the bit does not identify the Small allocator's containers. The page's closing sentence separates the writers (each read at least twice, `Extend` once) from the meanings (not read beyond the writers).
+
+<a id="e199"></a>
+## E199 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the Container Table, decision item 8.5: `analysis/reports/v1.14.2/consolidation/second_reading_container_chkp/COMPARISON.md`) — Container Table flag 0x0040 marks a reserved container, not "contains file data"
+
+**What was said.** Master §B.1a: "6 | 0x0040 | Contains file data | INFERRED" (from co-occurrence; no driver constant tied).
+
+**What is true.** `SetContainerReserved` sets 0x0040 while the container is reserved, and 0x0400 too when its param_5 is
+set (read twice). Nothing read ties the bit to file data. Status kept INFERRED (a meaning beyond the setter).
+
+**Scope.** Static: 26100.9818. **Corrects** master §B.1a's 0x0040 label (and adds the 0x0400 row); `docs/structures/
+container_table.md` :112-117.
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 3).** `docs/structures/container_table.md`'s 0x0400 row names its condition (one form of `SetContainerReserved`, master §B.1a row 0x0400), where it said "set with 0x0040 while the container is reserved".
+
+<a id="e200"></a>
+## E200 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the Container Table, decision item 8.5: `analysis/reports/v1.14.2/consolidation/second_reading_container_chkp/COMPARISON.md`, `census/container_alloc_census.py`; the auditor's review, his ctflags test) — Container Table flag 0x0200 is "has global table data", set on the containers the driver pre-populates for the system allocators, not a "specific allocation tier"
+
+**What was said.** Master §B.1a: "9 | 0x0200 | Specific allocation tier | INFERRED" (from co-occurrence).
+
+**What is true.** `PrePopulateSystemAllocator` sets it (`SetContainerHasGlobalTableData`) on a container it pre-populates
+for the system allocators other than the Small Allocator (26100.9818 refs.decomp.c :209633-209637; read three times);
+its readers are 0x0001's (E198). On disk (root 7, the rows whose real range the Medium allocator covers: every row on 3.7
+and later, all but 286 on 3.4) it is set on exactly the containers a Container allocator (root 2) row covers -- 2,405 of
+2,405, and on no other: on disk the bit marks exactly the containers a Container-allocator row covers. A meaning beyond the writer:
+INFERRED (status kept).
+
+**Scope.** Static: 26100.9818. Disk: 120 volumes. **Corrects** master §B.1a's 0x0200 label; `docs/structures/
+container_table.md` :112-117.
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 3).** `docs/structures/container_table.md`'s 0x0200 row names the system allocators other than the Small Allocator, and the on-disk match with the Container tier's rows.
+
+<a id="e201"></a>
+## E201 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the Container Table, decision item 8.7; amends E181's sweep sentence (+0x1C): `analysis/reports/v1.14.2/audit_container/`, `audit_container_blind/`) — the Container Table row's clusters-per-container (+0x18) is a u64 on 17134, and the container size is not invariant
+
+**What was said.** Master §B.1: "0x18 | 4 | Clusters per container (CPC) | u32", "0x1C | 4 | Padding"; §A.1 row 0x40
+"0x04000000 (64 MiB, invariant)". `docs/structures/container_table.md` :29-30 the same. E181's sweep: "Container Table
++0x1C ... what the master says".
+
+**What is true.** 17134 writes and reads +0x18 as a u64 over +0x18..+0x1F (`RealRangeToContainerRange` :32199, the
+u64 store `_Dst[3] = uVar11`; `PinContainerRange` :34363), so +0x1C is the u64's high half on rows a 3.4 driver wrote;
+26100.9818 writes a u32 (`CreateNewBaseContainerForCache` :274401; the other builds not read for it). Read twice (the
+blind reader and the lead). The size is 64 MiB / the cluster size unless a volume flag selects another: 17134
+`UpdateContainerSizeIfNeeded` (:46399-46401) uses 256 MiB under `+0xB5C & 0x800000`. On disk 16,384 (4 KiB) or 1,024
+(64 KiB) on every one of the 731,554 rows, +0x1C 0: no value read changes.
+
+**Scope.** Static: 17134, 26100.9818. Disk: 120 volumes. **Corrects** master §B.1 rows 0x18 / 0x1C and §A.1 row 0x40's
+"invariant"; `docs/structures/container_table.md` :29-30; **amends** E181's sweep sentence (+0x1C). No tool change
+(the tool's u32 read gives the same value).
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` findings 1, 2).** Also corrects the pages that still called the size invariant or fixed: `docs/concepts/cluster_page_size.md` :40-42, `concepts/virtual_addressing.md` :33, :88-89, `concepts/bootstrap_chain.md` :177, `glossary.md` :72, `examples/decode_vbr_by_hand.md` :145; and register FS_VBR_011 (`static_analysis_notes`, `raw_analysis_notes`; K337, K338).
+
+<a id="e202"></a>
+## E202 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the bootstrap byte audit, the Container Table, decision item 8.8: `analysis/reports/v1.14.2/audit_container/WORKING.md` :74-76, `consolidation/second_reading_container_chkp/`) — the Container Table row's +0x10 is a byte, copied from the container manager, and +0x11..+0x13 are reserved
+
+**What was said.** Master §B.1: "0x10 | 4 | Format version | u32 | Always 1". (`docs/structures/container_table.md` :27
+already: "0x10 | 1 | Version byte | 1 on every corpus row".)
+
+**What is true.** `RealRangeToContainerRange` copies the container manager's first byte, which its constructor sets to 1
+(26100.9818 :41389, 17134 :32198; the constructor's `*this = (CmsVolumeContainer)0x1;` :225668); read twice. A row made by
+the other creation path (`CreateNewBaseContainerForCache` with `PersistNewContainer`) would carry 0 -- its container
+object's row region is zeroed and no write of this byte follows (two readings; a search of 26100.9818 for another write
+of the row's +0x10 found none) -- and no corpus row does: which path made the corpus's rows is not decided. Disk: 1 on
+all 731,554 rows, +0x11..+0x13 0.
+
+**Scope.** Static: 26100.9818, 17134. Disk: 120 volumes. **Corrects** master §B.1 row 0x10 (u8, a reserved row added).
+The docs already say so.
+
+<a id="e203"></a>
+## E203 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, the Object Table, decision item O1: `analysis/reports/v1.14.2/audit_object_table/`, `audit_object_table_second_reading/`, `census/object_table_census.py`) — the Object Table value's +0x08 is the offset of the {LSN, root reference} block, not a "key offset"
+
+**What was said.** Master §B.3 compact value: "0x08 | 4 | Key offset | u32 | 0x18". `docs/structures/object_table.md` :28
+"Key offset (u32) | 0x18 on every row measured". Register FS_OTBL_RA_002 / FS_OTBL_002: "key_off=0x18".
+
+**What is true.** +0x08 is the offset inside the value of the object's LSN (at it) and of its root reference (at it +
+8): every reader uses it so (`GetObjectRecordOfIdentifier` 26100.9818 export :101-122; 17134 `GetDurableLsnFromRow`
+:12-18), and no reader compares it with anything; read twice. Disk: 0x18 on 87,780 of 87,780 rows of the 120 verified
+volumes (2026-11-29). No value read changes.
+
+**Scope.** Static: 26100.9818, 17134. Disk: 120 volumes. **Corrects** master §B.3 row 0x08; `docs/structures/
+object_table.md` :28; register FS_OTBL_RA_002 (`description`), FS_OTBL_002 (`raw_analysis_notes`). forefst 1.14.2 reads
+the LSN and the reference at the offset +0x08 gives (decision item O9; 1.14.1 read the fixed +0x18).
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 17).** +0x08 is named "LSN block offset" in the master (§B.3 row 0x08) and `docs/structures/object_table.md` :29, so that "LSN offset" names only the LSN's low half (+0x18, E104), as `docs/structures/mlog.md` uses it; the register reads "+0x08 the LSN block offset" and `lsn_low@u32[6]` (FS_OTBL_RA_002 `description`, FS_OTBL_002 `raw_analysis_notes`; K340, K341). The page's +0x14 is named "Payload length", as the master names it.
+
+<a id="e204"></a>
+## E204 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, the Object Table, decision item O2: `analysis/reports/v1.14.2/audit_object_table/`, `audit_object_table_blind/`, `census/object_table_census.py`) — the Object Table value's +0x0C has no reader: "value offset" had no evidence
+
+**What was said.** Master §B.3 compact value: "0x0C | 4 | Value offset | u32 | 0x30". `docs/structures/object_table.md`
+:29 the same; the register "val_off=0x30".
+
+**What is true.** Every writer writes 0x30 there, whatever the digest length (`ConstructObjectRecord` 26100.9818 export
+:51; 17134 `FormatObjectRecord` :30), and no reader was found (17134, 26100.9818, Insider 29574); read twice, and the blind
+reader, who also ruled out every size or offset reading of 0x30 on its rows (the LSN + reference would be 0x38 / 0x50, the
+reference 0x48 on SHA-256). Disk: 0x30 on 87,780 of 87,780 rows; on the SHA-256 public sample the reference is 0x48 bytes
+and +0x10 is 0x68, and +0x0C is still 0x30 (132 of 132: the auditor). The field is not decoded.
+
+**Scope.** Static: three builds. Disk: 120 volumes, the four public samples. **Corrects** master §B.3 row 0x0C (the
+label had no evidence); `docs/structures/object_table.md` :29; the register's label (FS_OTBL_RA_002, FS_OTBL_002).
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 10).** `docs/structures/object_table.md` :30 says that no reader was found, as the master does.
+
+<a id="e205"></a>
+## E205 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, the Object Table, decision items O3 and O8: `analysis/reports/v1.14.2/audit_object_table/`, `census/object_table_census.py`) — the Object Table value's +0x00 is a format byte (2), and the register's row count did not state its population
+
+**What was said.** Master §B.3: "0x00 | 4 | Record format | u32 | 2 on every row measured (FS_OTBL_RA_002: 34,603 rows,
+114 images)". Register FS_OTBL_RA_002: "8xu32 (format=2, ...)"; "All-disk verified 2026-07-06: 34603 OT rows across 114
+ReFS images".
+
+**What is true.** The writer zeroes +0x00..+0x17 and writes the byte 2 at +0x00 (26100.9818 `ConstructObjectRecord`
+:46-49; 17134 `FormatObjectRecord` :23-28); no reader; read twice. +0x01..+0x03 are 0 on every row. The count (O8): every
+leaf row of root 0, the Object Table, on the 120 verified volumes is 87,780 (2026-11-29; root 5, its copy, holds the same
+rows on 120 of 120); the 4 damaged captures of `win11refs2tmillionsofactions` are counted apart (1,228 rows by the
+tool's reader, 428 by the raw census, which follows verified references only). The
+register's 34,603 did not state its population, so the two are not compared row for row; the docs' 89,231 rows on 113
+volumes were taken with the tool's reader over an image list that was not kept, and the same reader today agrees with
+the raw census on each verified volume (`census/o8_tool_walk_count.py`).
+
+**Scope.** Static: 26100.9818, 17134. Disk: 120 volumes. **Corrects** master §B.3 row 0x00 (u8, a reserved row added; its
+count); register FS_OTBL_RA_002 (`description`, `raw_analysis_notes`), FS_OTBL_002 (`raw_analysis_notes`); the docs line
+keeps the rule (the four header words are constant) without a count.
+
+<a id="e206"></a>
+## E206 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, the Schema Table, decision item S1: `analysis/reports/v1.14.2/audit_schema/`, `audit_schema_second_reading/`, `census/schema/sc_corpus_summary.txt`; `consolidation/LEAD_READINGS.md` S1) — a schema definition is not byte-identical across versions: its page-size slots follow the cluster size, and seven slots follow the driver that wrote the row
+
+**What was said.** Master §B.4: "Per-table-type definition; **byte-identical across versions** for a given schema id".
+`docs/structures/schema_table.md` :20 the same.
+
+**What is true.** A definition is the same for a schema id on volumes of one cluster size and one format era.
+u32[15] (+0x3C) is the page size -- 0x4000 on 4 KiB-cluster volumes, 0x10000 on 64 KiB ones -- computed when the schema
+is registered (`RegisterSchema` 26100.9818 export :56-61, :96-104: an input of 2 becomes the larger of the cluster and the
+page size, an input of 8 a quarter of u32[15]); no slot is computed from the version; read twice. u32[16] (+0x40) is a
+quarter of it (0x1000 / 0x4000) on 34 schema ids and 0xFFFFFFFF on 0x4 and 0xE070. Seven slots on six schemas follow the
+driver that first wrote the row: 0x150 u32[14], 0xE060 u32[12], 0xE080 u32[17], 0xE090 u32[12] and u32[14], 0xE110
+u32[17], 0xE120 u32[17]. Disk: 3,498 rows of the 120 verified volumes (2026-11-29): u32[15] varies by cluster size on 36
+schema ids, u32[16] on 34. Public samples (the auditor): 0x10000 / 0x4000 on the 64 KiB sample, 0x4000 / 0x1000 on the
+three others (117 rows).
+
+**Scope.** Static: 26100.9818 (twice). Disk: 120 volumes. **Corrects** master §B.4; `docs/structures/schema_table.md`
+:20.
+
+<a id="e207"></a>
+## E207 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, the Schema Table, decision item S2: `analysis/reports/v1.14.2/audit_schema/`, `consolidation/LEAD_READINGS.md` S2) — the schema definition's u32[1] is the offset of its 0x38-byte descriptor, not a "key-descriptor size"
+
+**What was said.** Master §B.4: "`u32[1]`=0x18 (key-descriptor size, constant), `u32[6]`=0x38 (value-descriptor size,
+constant)". `docs/structures/schema_table.md` :25 "Key-descriptor size".
+
+**What is true.** The definition is a 0x18-byte head (u32[0] = 0x50, u32[1] = 0x18, u32[2..5] = 0) and a 0x38-byte
+descriptor at + u32[1]: u32[1] is the descriptor's offset (`RegisterSchema` 26100.9818 export :53-90, `CommitSchema`;
+the lead and the second reading). u32[6] = 0x38 is the descriptor's size by the lead's reading -- the driver requires
+0x38 (an equality, export :65, with a feature on), which fits "size", but the code does not tell a size from a tag, and
+the blind reader left "size" or "fixed tag" open: that reservation stays. The descriptor's other slots: u32[7] the
+key-rules selector (E50), u32[8] the value a new table root's +0x06 takes, u32[9] / u32[10] the schema id (written at
+registration, read twice; u32[10] = the key on 3,498 of 3,498 rows), u32[12] / u32[13] sizes, u32[15] / u32[16] (E206),
+u32[17] flags, u32[18] = 1 with a feature.
+
+**Scope.** Static: 26100.9818. Disk: 120 volumes. **Corrects** the u32[1] label in master §B.4 and
+`docs/structures/schema_table.md` :25 (u32[6]'s "value-descriptor size" kept as one reading, with the reservation).
+
+<a id="e208"></a>
+## E208 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, decision item P1 (with 8.1, A1 and B3); amends E50 (its Evidence: "value-overlaps-key on 238/238 PCT rows and **0** elsewhere"): `analysis/reports/v1.14.2/census/container/ct_corpus_summary.txt`, `census/allocator/al_corpus2_summary.txt`, `census/block_refcount/br_corpus_summary.txt`, `census/parent_child/pc_corpus.jsonl`) — key and value share their bytes on several tables, not on the Parent-Child Table alone
+
+**What was said.** Master §B.5: "The PCT is unique on disk: value-overlaps-key on 238/238 PCT rows and **0** on every
+other table". E50's Evidence the same. Register FS_PCTB_RA_001's raw_analysis_notes: "value-overlaps-key 238/238 PCT
+rows, 0 on all other tables".
+
+**What is true.** On the 120 verified volumes (2026-11-29) the row header's key offset = value offset (0x10) on every
+row of the Parent-Child Table (85,845 rows), the Container Table (731,554; E195), the allocators (5,797 rows of roots 1,
+2, 12, 11) and Block Refcount (2,752; E210). Those are the tables measured, not a complete list: `$OBJ_LINK` rows
+overlap in part (`Key[8:] = Value[0:]`, master §C). E50's main points stand: u32[7] is the key-rules selector, the
+overlap is a caller-side same-buffer construction, and directories (schema 0x130, u32[7] = 0x9) do not overlap.
+
+**Scope.** Disk: 120 volumes. **Amends** E50's Evidence; **corrects** master §B.5 and register FS_PCTB_RA_001
+(`raw_analysis_notes`; its description, "Value overlaps key", stays true).
+
+<a id="e209"></a>
+## E209 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, Block Refcount, decision item B1; amends E150's row for +0x81C: `analysis/reports/v1.14.2/audit_block_refcount/AUDIT_BLOCK_REFCOUNT.md` :27-28, `audit_block_refcount_blind/`, `audit_refcount_pct_second_reading/`) — a Block Refcount long row's last 4 bytes (+0x81C) are not a field: no line writes them
+
+**What was said.** Master §B.6: "0x81C | 4 | Not decoded | u32 | 0 on 2,500 of the 2,724 long rows; on the other 224 ...
+high half 0xFFFF" and "+ 4-byte trailing @ 0x81C". `docs/structures/block_refcount.md` :32 "Not padding: zero on most
+rows, structured content on the rest", :37-38 "Their meaning is undetermined". Register CT_BKRC_RA_003 "a 4-byte field at
+0x81C..0x81F"; CT_BKRC_RA_001 "+ 4B trailing".
+
+**What is true.** The long value is built in a stack buffer of 1,026 u16 (`PersistCacheEntry` refs.decomp.c :235103
+`ushort local_84c[1026]`), of which `Get` writes the 0x800 bytes of the 1,024 entries (:234175, :234178); the 4 bytes
+after them are written by no line on 26100 / Insider (17134 zero-fills them), and nothing reads them (17134, 26100.9818,
+Insider 29574): two readings and the blind reader, who also noted that 0xFFFF9000 cannot be a count. On disk 0 on 2,500 of
+the 2,724 long rows; the other 224 (9 volumes, all 3.14) hold one of 20 values with high half 0xFFFF -- what the stack
+held (inferred). On the public samples (the auditor) 0xFFFF90B4 on 4 rows of `wininsiderrefs8gtest2`, 0 on the 103 others.
+
+**Scope.** Static: three builds. Disk: 47 volumes with rows. **Corrects** master §B.6 (the row and the layout sentence);
+`docs/structures/block_refcount.md` :32, :37-38 (a sentence for examiners: these bytes are not data); register
+CT_BKRC_RA_003, CT_BKRC_RA_001. No tool change (no tool reads them).
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 4).** The same holds for +0x11..+0x13 (master §B.6 row 0x10): written by no line on 26100 / Insider, zero-filled by 17134's memset 0x20-byte header (`analysis/reports/v1.14.2/audit_block_refcount/AUDIT_BLOCK_REFCOUNT.md` :12, `audit_refcount_pct_second_reading/INDEPENDENT_READING_RC_PCT.md` :125-127). `docs/structures/block_refcount.md` :28, :32, :37-38, :44, :130 and `concepts/deduplication.md` :49-50 give the scope by driver; they said "never written" of every driver.
+
+<a id="e210"></a>
+## E210 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, Block Refcount, decision item B3 (with 8.1 and P1): `analysis/reports/v1.14.2/census/block_refcount/br_corpus_summary.txt`, `audit_block_refcount/`) — a Block Refcount row's key is the value's first 16 bytes, not a "redundant" copy of it
+
+**What was said.** Master §B.6: "0x00 | Start LCN (redundant) | = key", "0x08 | Cluster count (redundant) | = key".
+`docs/structures/block_refcount.md` :26-27 "Redundant copy of key". Register CT_BKRC_RA_001 "StartLCN(redundant),
+BlockCount(redundant)"; CT_BKRC_RA_003's notes "key StartLCN/BlockCount mirrored at value +0x00/+0x08".
+
+**What is true.** The row header's key offset = value offset = 0x10 on 2,752 of 2,752 rows: the 16 bytes are stored
+once, and one pointer serves as key and value (refs.decomp.c :235196-235197; two readings). The same holds on the
+Container Table (E195), the allocators and the Parent-Child Table (E208).
+
+**Scope.** Static: 26100.9818. Disk: 47 volumes. **Corrects** master §B.6 (value rows 0x00 / 0x08);
+`docs/structures/block_refcount.md` :26-27; register CT_BKRC_RA_001, CT_BKRC_RA_003 (`raw_analysis_notes`).
+
+<a id="e211"></a>
+## E211 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, Block Refcount, decision item B4: `analysis/reports/v1.14.2/census/block_refcount_form_census.py`, `census/block_refcount/brform_review.jsonl`; `consolidation/LEAD_READINGS.md` B4) — a compact Block Refcount row's cluster count is a multiple of 0x400, not always 0x400
+
+**What was said.** Master §B.6 key: "Range length in clusters = **0x400 = 1,024** ... disk: key+0x08 = 0x400 on all measured
+rows"; value: "= key (**0x400 = 1,024**)". `docs/structures/block_refcount.md` :27 the same. Register CT_BKRC_RA_002:
+"block_count(u64 always 0x400)".
+
+**What is true.** 0x400 on 2,724 of 2,724 long rows; on the 28 compact rows 0x400 on 21 and a multiple of 0x400 on 7
+(0x800 on 3, 0xC00 on 2, 0x1000 on 2; the 3 volumes that hold the 7). A compact row is the result of merging equal
+neighbours (`OptimizeTablePage` refs.decomp.c :235003-235015) or the remainder of a 0x400 cut (`PersistCacheEntry`
+:235165-235181): read twice (the second reading; the lead). So: 0x400 on a long row, a multiple of 0x400 on a compact
+one. (The docs already give the compact range: "a compact row covers 1,024 to 4,096 on the corpus".)
+
+**Scope.** Static: 26100.9818. Disk: 47 volumes. **Corrects** master §B.6 (the key's row 0x08 and the value's);
+`docs/structures/block_refcount.md` :27; register CT_BKRC_RA_002 (`description`).
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` findings 5, 6).** Also corrects `docs/concepts/deduplication.md` :43-44 ("a compact row can carry 0x800") and open question Q22's State ("block_count 0x400").
+
+<a id="e212"></a>
+## E212 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, the reparse index, decision item R1: `analysis/reports/v1.14.2/audit_reparse_index/`, `audit_reparse_index_blind/`, `audit_reparse_index_second_reading/`) — the reparse index key's first 4 bytes are read as two u16 by the table's comparator, and bit 15 of the second selects how the table sorts
+
+**What was said.** Master §C.8: "0x00 | 4 | Marker `0x80000001` | Single-instance embedded-subrecord marker. (A u16/u16
+split reads `0x0001`/`0x8000` in LE — coincidental, not two fields.)". Register FS_REPS_RA_001: "the
+key_type=0x0001/key_flags=0x8000 split is just a coincidental LE re-read of this u32". `docs/structures/
+reparse_points.md` :21 "Instance marker (u32) | 0x80000001 (single-instance)".
+
+**What is true.** Every writer writes the one u32 0x80000001, but the table's comparator -- key rules 9, `KEY_PAIR`, on
+every build read -- reads it as two u16: +0x00 (1) is compared first, and bit 15 of +0x02 (0x8000) selects the binary
+comparison of the key's u32 words from +0x04 (a clear bit would select an upcased UTF-16 comparison); the other 15 bits
+are written 0 and never read, and no reader returns these 4 bytes (`CmsRulesKEY_PAIR::CompareKeys` 26100.9818
+refs.decomp.c :45415-45420, :45425, :45499-45535; 17134 refs_win10.decomp.c :111838-111845; key rules 9 = KEY_PAIR on
+17134 -- `AddKeyRules(9, ...)` :115769-115773 --, 26100.9818 -- the .rdata table, read from the binary -- and Insider
+29574). Two readings and the blind reader. Disk: +0x02 bit 15 on 8,126 of 8,126 rows. The two bytes the record called
+coincidental are the ones the driver uses to choose how the table sorts.
+
+**Scope.** Static: three builds. Disk: 120 volumes. **Corrects** master §C.8 (the 0x00 row); `docs/structures/
+reparse_points.md` :21; register FS_REPS_RA_001 (`description`). No tool output (the tool checks the u32 only). For the
+per-object audit, no claim now: the directory tables' file-id rows use the same form (0x80000020), so the "markers"
+0x80000001 / 0x80000002 may be key types with this flag.
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` finding 14).** `docs/structures/reparse_points.md` :21 names the field "Marker (read as 2 x u16)", as the master does, not "key type fields": R1's reservation leaves the key-type reading open.
+
+<a id="e213"></a>
+## E213 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, the reparse index, decision item R2 -- narrower than its evidence; E67, about files, untouched: `analysis/reports/v1.14.2/census/reparse_index_dir_census.py`, `consolidation/LEAD_READINGS.md` R2) — a reparse index row of a directory (a junction, a directory symlink) names the directory itself: {0, its own OID}, not "the directory it was created in"
+
+**What was said.** Master §C.8: +0x08 "Small on disk (2..32 observed)"; +0x10 "FileRef word1 = **home (creation)
+directory OID** ... ReFS files have no own OID, so this is a directory's OID, not a per-file OID". `docs/structures/
+reparse_points.md` :23-24 ("The OID of the directory the reparse file was created in"), :84; `attributes/REPARSE.md`
+:25-26, :41-42, :51 -- each gives every key the creation-directory reading. Register FS_REPS_RA_001 ("small 2..32").
+
+**What is true.** +0x08..+0x17 are the reparse-bearing object's 16-byte file reference (copied from the FCB, 26100.9818
+refs.decomp.c :500181-500182; FileInternalInformation returns its packed 64-bit form, `RefsPackFileId`; the USN v3 record
+carries the 16 bytes): for a file, its id in its home directory and that directory's OID (E67); for a directory -- a
+junction, a directory symlink -- 0 and its own OID. A directory opened by its id gets an FCB whose reference is {0, the
+id} (`RefsExecuteUnderOpenedDirectoryById` :174386-174389), the form the USN reader takes as a directory (`RefsReadUsnWorker`
+:420657-420665): the blind reader, the lead at the source (2026-11-29); the second reading sees the case (+0xF8 = 0,
++0x100 non-zero) without naming it. Disk (it reads 0x540): +0x08 = 0 on 269 of 0x540's 4,063 rows, on 15 volumes
+(0xA0000003 161, 0xA000000C 108; winsider 78, winsiderv2 167); on 269 of 269 the tag's 4 bytes occur in the value of the
+object's own row (key type 0x10) at +0x10, and on 0 of the 3,794 other rows. So an examiner who read a junction's own
+OID as "the directory it was created in" misread it.
+
+**Scope.** Static: 26100.9818. Disk: 120 volumes. **Corrects** master §C.8 (rows 0x08, 0x10 and the reference
+sentence); register FS_REPS_RA_001; `docs/structures/reparse_points.md` :23-24, :84; `attributes/REPARSE.md` :25-26,
+:41-42, :51; `concepts/file_ids.md` :165-166 is scoped to a file and stays true. **Tool.** forefst 1.14.2 `reparse
+--index` prints a directory's row as `OID:0x0`, as `files` does (decision item R8 (a)).
+
+**Step 9 (2026-11-30, before release; `analysis/reports/v1.14.2/STEP9_CONSISTENCY_REVIEW.md` findings 14, 15).** `docs/structures/reparse_points.md` :24's disk statement is scoped to a file's row (a directory's row holds its own OID). forefst 1.14.2's `reparse --index` header and total line name the OID the rows were read from (0x541 when R8 (b)'s fallback is used).
+
+<a id="e214"></a>
+## E214 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the 1.14.2 audit of the global tables, the reparse index, decision item R5: `analysis/reports/v1.14.2/audit_reparse_index_second_reading/`, `consolidation/LEAD_READINGS.md` R5) — duplicate reparse-index inserts and tag changes differ by build: on Insider builds a tag change re-keys the row
+
+**What was said.** Master §C.8: "Inserted once by `RefsCreateReparsePointInternal` ... An in-place tag change is rejected
+(`STATUS_IO_REPARSE_TAG_MISMATCH`), so the row is create/delete only"; and +0x10's "(the row is create/delete-only, not
+re-homed on a move)". Register FS_REPS_RA_001: "ONE row per reparse-bearing OBJECT (FCB), inserted by ..., deleted by
+...".
+
+**What is true.** A duplicate insert does nothing on 17134 (`AddToIndex` returns 0x40000000 without inserting when the
+lookup finds the key, refs_win10.decomp.c :71198-71206; the caller raises only on a negative status) and is deleted and
+inserted again on 26100 / Insider (26100.9818 `RefsCreateReparsePointInternal` :51-62); both read twice. A tag change is
+refused (0xC0000277) on 17134 and 26100.8115-.9818 (`RefsSetReparsePointInternal` was not located on 26100.9974). On the
+Insider builds 29574, 29659 and 29683 a caller that passes the expected old tag has the old row deleted and the new one
+inserted (29574 `RefsSetReparsePointInternal` :471-473, its conditions :397, :503-506, :495-498, read twice; 29683
+:451-453, :483, the lead; 29659 the delete-then-create at :474-477, its condition read once). So "create/delete only"
+holds on 17134 and 26100.8115-.9818, not on the Insider builds. No corpus case can show either.
+
+**Scope.** Static only. **Corrects** master §C.8 (the bullet and +0x10's parenthesis); register FS_REPS_RA_001
+(`description`). Insider information stays a separate note in the docs.
+
+<a id="e215"></a>
+## E215 (1.14.2; filed 2026-11-30; RUNNING_LOG N716; the auditor's F11, decision item DA1; amends E182's 2026-11-28 amendment: `analysis/reports/v1.14.2/postpub_1141/data50_rawscan_v2.py`, `data50_rawscan_v2.jsonl`) — E182's counts on the four public samples came from a scan that read 176 pages twice
+
+**What was said.** E182's amendment (2026-11-28), master §C.6 row 0x50, register MD_DATA_RA_011, `docs/attributes/
+DATA.md` :203: "on the four public samples 2,559 of 4,720 unlisted copies, 2,550 with both size fields zero; every listed
+row, 4,314, reads 1".
+
+**What is true.** On our copy of `wininsiderrefs8gtest2` (64 KiB clusters) the first scan (`postpub_1141/data50_rawscan.py`)
+read 176 of its 191 MSB+ pages twice: each data extent of the image file was started at the start of its cluster, so a
+page holding a hole was met again from its next data extent (367 page reads, 191 pages); on the three 4 KiB samples no page
+was met twice. On the auditor's copy the same script reads each page once: the double read depends on where the image
+file's holes fall, not only on the cluster size. Read once each (every cluster-aligned MSB+ page of the image file, holes
+skipped, whether or not a tree reaches it; a copy is the extent-form `$DATA` value by its signature, listed when it lies
+in a row its page's key index lists): every listed row (3,933) reads 1; of the 4,239 unlisted copies, 2,161 read 1 and
+2,078 read 0, 2,069 of these with both size fields zero -- the auditor's figures on every count (8,180 matches, 8
+fragments). Per sample, listed / unlisted 0 (sizes zero) / unlisted 1: `win11refstestmftecmd` 1,516 / 611 (608) / 1,000;
+`win11refs2tspecials` 1,243 / 631 (625) / 831; `win11refs2tsnapshots` 730 / 266 (266) / 330; `wininsiderrefs8gtest2` 444 /
+570 (570) / 0. The conclusion is unchanged: every listed row reads 1; 0 only in unlisted copies, nearly all with no size.
+
+**Scope.** Disk: the four public samples. **Amends** E182's 2026-11-28 amendment (its counts, corrected in place with a
+pointer here); **corrects** master §C.6 row 0x50, register MD_DATA_RA_011 (`raw_analysis_notes`), `docs/attributes/
+DATA.md` :203 (the docs keep the rule without counts) and the plan's line. No tool change.
+
+<a id="e216"></a>
+## E216 (1.14.2; filed 2026-12-03; the auditor's final-delta check, F14 and section 6: `analysis/reports/v1.14.2/postverdict/final_delta_readings/` `PREDICTION.md`, `REPORT.md`, `subrecord_census.py`, `corpus_summary.txt`; extends E153's scope) — the sub-record header's data-area size is the content's size on every type, the value can end with zero padding after it, and the 3.4 object link's +0x08 is 0x0001000C
+
+**What was said.** `docs/attributes/REPARSE_POINT.md`, `OBJ_LINK.md` (the 3.4 value), `NAMED_DATA.md`, `SNAPSHOT.md`,
+`DATA.md`, `I30_INDEX.md` and `docs/structures/directory_entries.md` (the ADS / snapshot sub-record header): the 12-byte
+sub-record header's +0x04 is "value length − 12" -- the rule E153 corrected in master §C.2c on 16 EA values, never swept
+to the pages. `OBJ_LINK.md` (the 3.4 value): "+0x08, 4 bytes, Content offset, 0x0C"; master §C.2c row 0x08 "Always
+0x0C". Master §C.3 row 0x44 and the 1.14.2 page table: the 72-byte form's +0x44 not read (E181's census read the 84-byte
+form only, as its amendment of 2026-11-21 says); the master §C.3 note "the trailing padding region is absent in the
+v3.4 layout"; master §C.2b's "All sub-record value formats are identical across v3.4 through Insider".
+
+**What is true.**
+- **+0x04 is the size of the content that follows the header**, on every shared-header type. Corpus (124 volumes,
+  verified references, embedded child pages included): no row's content runs past its value; the reparse buffer's
+  size (8 + ReparseDataLength) on 4,091 of 4,091 reparse rows; the EA chain's length, counted entry by entry, on 48,377
+  of 48,377 `$EA` rows. The value is longer than 12 + the content on 2,176 reparse rows (by 1, 2, 4, 6 or 7), 28,157 `$EA` rows
+  (by 4), 282 of the 382 3.4 object links (by 2, 4 or 6), every 3.4 `$I30` value (395, by 8) and 12 of 200 3.4
+  named-stream rows (by 8); the bytes after the content are zero on 31,022 of 31,022 of these rows. Equal on every
+  inline `$DATA`, `$EA_INFORMATION`, 0xF0, `$EFS` row, every 140-byte `$I30` value and every named-stream row with a 3.7 key.
+- **Why:** `RefsAllocAndFormatResidentAttribute` allocates 12 + the content rounded up to 8 bytes, zeroes it, and
+  stores the unrounded content size at +0x04 and 0x0C at +0x08 as a u16 (26100.9444 :188787, 22621 :120426; 17134 :512-536
+  adds the attribute name's length rounded up to 8, :528, which is the 3.4 `$I30` value's 8 extra bytes: "$I30" is 8
+  bytes).
+  On the corpus every 0xC0, 0xD0, 0xE0, 0xF0, `$EFS` and 3.4 object-link value is exactly 12 + its content rounded up
+  to 8; inline `$DATA` and the 3.7-form named-stream rows (written elsewhere) end with their content.
+- **The 3.4 object link's +0x08 reads 0x0001000C** on 382 of 382 rows (the 9 volumes of 3.4 and the 3.4 rows kept by
+  upgraded volumes): u16 0x000C, then the byte +0x0A = 1, which the 17134 builder sets when its caller passes a
+  non-zero sixth argument (`RefsAllocAndFormatResidentAttribute` :536; `RefsAddNameToParent` :242844 passes the
+  value pointer; 22621's builder has the same branch, 26100.9444's none). Every other shared-header row (757,007) has +0x08 = 0x0C. Its key is 14 bytes on 382 of 382: the
+  u64 value length, then the attribute key 17134's `RefsInitializeAttributeRowKey` builds for an attribute without a
+  name -- the u16 type 0x38, a u16 0, and a zero u16 in place of the name (:17287-17288, :17313-17314; with a name the key is the
+  type, 0 and the name: the 3.4 `$I30` key's 20 bytes).
+- **Rows the 26100 writer of a 0x38 row wrote exist** (found by the review of this erratum; `final_delta_readings/c6/`,
+  `objlink_marker_rows.txt`): the census above counted the marker-less 0x38 rows only. On the three volumes upgraded from
+  3.4 (`win10to11refs4g` and its second capture, `labM_after_rebuilt`), 30 type-0x38 rows carry the single-instance
+  marker 0x80000001 in their key: 17 (12 distinct) have +0x08 = 0x0C (+0x0A 0) and the block between the parent
+  reference and the name zero but the name length at +0x54 (+0x5A and +0x5C too, 0x30 and 2 on the 17134 rows) -- the form `RefsBackpointerValueFromFileName` writes (E179), on the directories created
+  after the upgrade (`$RECYCLE.BIN`, the BitLocker recovery folders); 13 keep a 3.4 value (+0x08 0x0001000C, times and
+  attributes) under a key that gained the marker. E179's "no row it wrote was identified on the corpus" is withdrawn.
+- **The 72-byte index entry's +0x44 is the reparse tag**, as on the 84-byte form (its first reading): non-zero exactly
+  when the attributes carry 0x400, and then equal to `$SI+0x54` of the object's own record on 355 of 355 entries -- 165
+  distinct entries on two volumes: 70 on the 3.7 volume, 95 on the 3.9 volume, counted on its two captures and on its
+  capture upgraded to 3.14 (all 0xA000000C; no 3.4 entry carries 0x400, so the 3.4 form rests on the driver alone). 17134 `RefsUpdateDirectoryLink` (:175029)
+  and 22000 / 22621 `RefsAddFileNameIndexEntry` (22621 :192963) write the 72 bytes from the block 26100.9444 writes
+  into the 84-byte form (+0x44 from the field `RefsComputeStandardInformationFromFcb` stores at `$SI+0x54`, :158681);
+  that the older FCB's +0xA4 holds the tag is by the layouts' correspondence, not read.
+- **The heat engine table's root data is 512 bytes**, u32 +0x00 = 0, on 112 of 112 volumes listing object 0x30: the
+  root-data size schema 0xE130's definition gives (u32[13] = 0x200 on the 112, `census/schema/sc_corpus.jsonl`; master
+  §A.2b, §B.4: the descriptor's +0x00 = u32[13] + 0x28).
+
+**Scope.** Disk: the 124 corpus.lst volumes (2026-12-03, two runs, identical counts). Static: 17134, 22000, 22621,
+26100.9444, one reading each by the lead. **Corrects** master §C.2c rows 0x04 and 0x08, §C.3 row 0x44 (and the
+note on the 72-byte form), §C.2b (the cross-version sentence), §C.0b (the 3.4 form), §N (root data); the seven pages
+named, `docs/attributes/EA_INFORMATION.md` (the EA value's length), `docs/concepts/attributes.md` and
+`docs/structures/directory_entries.md` (which rows open with the header; +0x08 / +0x0A),
+`docs/structures/system_oids.md` (root data size); `docs/attributes/OBJ_LINK.md` (the Windows 11 rows, the key's
+marker); register MD_ATTR_RA_009; **amends** E179 (its last point). The tools are unaffected (they read the reparse buffer by its own length and the EA chain to the value's end).

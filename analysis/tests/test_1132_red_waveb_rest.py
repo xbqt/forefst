@@ -855,20 +855,28 @@ def _vbr_version(rel):
 _CONTRA_SENT = {}
 
 
-def _contra_sentences(rel):
+# refsanalysis runs on the forefst it is pinned to (decision 54: `refsanalysis_forefst/`, forefst 1.14.0), so its
+# sentences are that forefst's: 1.14.2's item 2.11 changed the dev forefst's (refs.sys 26100 refuses such a boot sector
+# at mount, Insider builds accept 3.15). In the published layout (no pin) refsanalysis refuses the newer forefst.
+FOREFST_PIN = os.path.join(REPO, "refsanalysis_forefst", "forefst.py")
+
+
+def _contra_sentences(rel, src=None):
     """The shared sentences (forefst `summary --json` `version_contradiction`), checked against the boot sector read
-    here: it declares 6.66 or 3.15 while $VOLUME_INFORMATION says 3.14."""
-    if rel not in _CONTRA_SENT:
+    here: it declares 6.66 or 3.15 while $VOLUME_INFORMATION says 3.14. `src`: the forefst whose sentences they are
+    (the dev one by default; the pinned one for a refsanalysis command)."""
+    src = src or FOREFST
+    if (rel, src) not in _CONTRA_SENT:
         maj, mn = _vbr_version(rel)
         _fx((maj, mn) in ((6, 66), (3, 15)), "%s: the boot sector declares %d.%d" % (rel, maj, mn))
-        rc, out, err = _crun(FOREFST, rel, "summary", "--json")
+        rc, out, err = _crun(src, rel, "summary", "--json")
         sents = jget(_json(out, "summary --json"), "version_contradiction") or []
         # K29 (wave C step C1, N437): the version form `ReFS 6.66` (it was `v6.66`), either read
         _fx(rc == 2 and len(sents) == 2 and any(re.search(r"declares (?:v|ReFS )%d\.%d\b" % (maj, mn), s)
                                                 for s in sents),
             "%s: summary --json's version_contradiction %r (rc %d)" % (rel, sents, rc))
-        _CONTRA_SENT[rel] = (maj, mn, [_ws(s) for s in sents])
-    return _CONTRA_SENT[rel]
+        _CONTRA_SENT[(rel, src)] = (maj, mn, [_ws(s) for s in sents])
+    return _CONTRA_SENT[(rel, src)]
 
 
 _N265_SET = {"fd-integrity": (FOREFST, ("integrity",)), "fd-integrity-checksums": (FOREFST, ("integrity", "--checksums")),
@@ -890,8 +898,9 @@ def _says_all(tool_args_out, sents):
 @pytest.mark.parametrize("cmd", sorted(_N265_SET))
 @pytest.mark.parametrize("rel", CONTRA, ids=CONTRA_IDS)
 def test_n265_the_command_set_states_the_contradiction_and_exits_2(rel, cmd):
-    maj, mn, sents = _contra_sentences(rel)
     tool, args = _N265_SET[cmd]
+    src = FOREFST_PIN if tool == REFSANALYSIS and os.path.exists(FOREFST_PIN) else FOREFST     # the forefst it runs on
+    maj, mn, sents = _contra_sentences(rel, src)
     rc, out, err = _crun(tool, rel, *args)
     missing = _says_all((args, out + ("\n" + err if "--json" not in args else "")), sents)
     assert not missing, "%s does not state %r" % (cmd, missing) + _ctx(rc, out, err)

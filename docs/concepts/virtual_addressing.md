@@ -30,7 +30,7 @@ is the only structure that holds the second mapping.
 
 ## The translation arithmetic
 
-The volume is divided into fixed **64 MiB containers**. A VLCN is a container number in its high
+The volume is divided into **64 MiB containers**. A VLCN is a container number in its high
 bits and an offset *within* that container in its low bits, so the translation is a shift, a mask, and
 one table lookup:
 
@@ -56,7 +56,7 @@ in-container offset even though the shift discards 15. This `+1` is exactly what
 `GetContainerIdFromRealRange`:
 
 ```c
-// GetContainerIdFromRealRange (refs.sys 26100.8115)
+// GetContainerIdFromRealRange (refs.sys, Windows 11 24H2)
 lVar1 = RealRangeToContainerRange((CmsVolumeContainer *)local_18, param_1, &local_18, param_3, 0, 0);
 if (-1 < lVar1) {
     // container_index = real_lcn >> (log2(CPC) + 1)
@@ -65,7 +65,7 @@ if (-1 < lVar1) {
 return lVar1;
 ```
 
-`+0x50` is where the volume structure holds `log2(CPC)` on the 26100 and Insider builds read (on 17134 it is
+`+0x50` is where the volume structure holds `log2(CPC)` on the Windows 11 24H2 and Insider builds read (on Windows 10 1803 it is
 `+0x4C`, and `+0x50` holds CPC itself); the `+ 1U` is the adjustment.
 
 ## Why a virtual layer at all
@@ -74,7 +74,7 @@ The indirection is what lets ReFS move data on disk without rewriting metadata. 
 point at *virtual* clusters, the file system can relocate a whole container — defragmenting, or moving
 it between [storage tiers](tiering.md) — by changing a single physical-start value in the Container
 Table, with **no edit to any per-file extent table**. The driver has the code for it (a `MoveContainer` redo record,
-container rotation on the 26100 and Insider builds); a container move was not measured on disk here.
+container rotation on the Windows 11 24H2 and Insider builds); a container move was not measured on disk here.
 
 [Copy-on-write](copy_on_write.md) is a separate mechanism: a changed page is written to new clusters and the
 reference to it is rewritten.
@@ -85,8 +85,9 @@ stable identifier for a file's data.
 
 ## Containers
 
-A container is a fixed **64 MiB** region; the size is `bytes_per_container` at
-[VBR](../structures/vbr.md) offset 0x40 (`0x04000000`, invariant across every volume). The volume holds
+A container is a **64 MiB** region; the size is `bytes_per_container` at
+[VBR](../structures/vbr.md) offset 0x40 (`0x04000000` on every volume measured but one `refsutil fixboot` rewrote,
+which holds 0; the Windows 10 driver can select 256 MiB under a volume flag). The volume holds
 one container per 64 MiB:
 
 | Volume size | Cluster size | Containers |
@@ -148,8 +149,8 @@ clusters (11 for 64 KiB) is `CPC.bit_length()`.
 
 The Medium allocator's physical row addresses: its span is exactly the volume's physical cluster range on every
 image measured, and live file-data extents are marked allocated 99–100 % of the time by their translated physical
-cluster against 0–27 % by their VLCN (13,917 extents on 28 images). The hole rule: `flags & 0x20` is a strict superset
-of `VLCN == 0`, with no counterexample, on four volumes (8,864 rows). Container moves and rotation are driver code
+cluster against 0–27 % by their VLCN. The hole rule: `flags & 0x20` is a strict superset of `VLCN == 0`, with no
+counterexample. Container moves and rotation are driver code
 (`MoveContainer`, `RotateContainers`), not measured on disk.
 
 See [how this was verified](../methodology.md) for the method.

@@ -10,7 +10,7 @@ A deleted object is reparented into this table for deferred background cleanup o
   5,000 rows together.
 
 Otherwise `RefsDeleteAllMinstoreStreams` and `RefsDeleteObject` delete it in place, in the same transaction (the
-Windows 11 driver, refs.sys 26100 and Insider; the ReFS 3.4 driver reparents through another routine, whose
+Windows 11 driver, Windows 11 24H2 and Insider; the ReFS 3.4 driver reparents through another routine, whose
 condition is not read).
 
 On a lab volume that deleted six objects together -- a 1 MiB file, a 100 B file, a file with three small named
@@ -30,6 +30,8 @@ key reads `<+0x08>:<+0x00>`: `0x70b:0x2` for a file, `0x705:0x0` for a directory
 record as its directory held it: on the removed rows the corpus holds (three files, below), the file's record, with
 its timestamps and attributes.
 
+**Key** (16 bytes):
+
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 8 | Ordinal | A file's ordinal in its directory (its FileRef's second half); 0 for a directory |
@@ -44,9 +46,9 @@ driver sends only files through the Trash.
 
 A delete that goes through the Trash (above) moves through three stages, the last of which runs in the background:
 
-1. **`RefsDeleteFile` → `DeleteFileOnDisk`** (`DeleteDirectoryOnDisk` for a directory): removes the name from its parent directory B+-tree (through `RefsRemoveLink` when the file's record is split, 26100.8115) and decides whether the object goes through the Trash (`RefsCheckDataSetsForDeletion`).
+1. **`RefsDeleteFile` → `DeleteFileOnDisk`** (`DeleteDirectoryOnDisk` for a directory): removes the name from its parent directory B+-tree (through `RefsRemoveLink` when the file's record is split, Windows 11 24H2) and decides whether the object goes through the Trash (`RefsCheckDataSetsForDeletion`).
 2. **`MsReparentFileToTrash` → `CmsTrashTable::AddFileTable`**: Moves the object's table under the Trash Table (OID 0x0D) for deferred cleanup, keyed by the object's reference (above). Data extents and metadata remain intact at this stage.
-3. **Background `TrashCleanerWorkItemMethod` → `CmsTrashTable::DeleteFileTable`**: Frees data extents and removes the file table. Runs in a background work item, queued when the transaction that moved the table into the Trash commits, and at mount for the rows left in the table (17134, 26100.9444).
+3. **Background `TrashCleanerWorkItemMethod` → `CmsTrashTable::DeleteFileTable`**: Frees data extents and removes the file table. Runs in a background work item, queued when the transaction that moved the table into the Trash commits, and at mount for the rows left in the table (Windows 10 1803, Windows 11 24H2).
 
 ## Deletes that do not use the Trash
 
@@ -107,9 +109,9 @@ settle it.
 The OID 0x0D / schema 0xe0d0 identity and the deletion pipeline are confirmed by the decompiled driver:
 `CmsTrashTable::InitializeTable` sets the OID to 0x0D and schema to 0xe0d0, and the `RefsDeleteFile → DeleteFileOnDisk →
 MsReparentFileToTrash → CmsTrashTable::AddFileTable → TrashCleanerWorkItemMethod → CmsTrashTable::DeleteFileTable`
-chain is decompiled end to end, with the gate that decides whether it runs (`RefsCheckDataSetsForDeletion`: 26100.9444
-read twice, 26100.8115 and Insider 29574 once; 17134 reparents through `MsReparentChildTableToTrash`, its condition
-not read). The key was read twice in the driver, on different builds, and checked on the three files the corpus logs show going through the Trash; every page of the corpus whose header names the Trash table was read, on the 124 readable corpus volumes (none
+chain is decompiled end to end, with the gate that decides whether it runs (`RefsCheckDataSetsForDeletion`: read three times in Windows 11 24H2
+and once in an Insider build; Windows 10 1803 reparents through `MsReparentChildTableToTrash`, its condition
+not read). The key was read twice in the driver, on different builds, and checked on the three files the corpus logs show going through the Trash; every page whose header names the Trash table was read, on every readable test volume (none
 lists a row; four hold a removed row in their free space). The retention-by-data-run-count claim stays untested for want of a non-empty instance.
 
 See [how this was verified](../methodology.md) to trace these statements to the exact images and measurements in `analysis/`.

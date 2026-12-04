@@ -6,13 +6,29 @@ the exit codes, the machine-output names, and the forms of their values.
 The [changelog](../changelog.md) says why each change was made; this page lists what changed, release by release,
 the breaking changes first.
 
+## 1.14.1 → 1.14.2
+
+What a script that reads the output of 1.14.1 may notice. No column or default changed; the keys below were added,
+and `reparse --index` gives a directory's row other values.
+
+| Command | What changed | What to do |
+|---|---|---|
+| `reparse --index` | A directory's row (a junction, a directory symbolic link) has ObjectRef `<oid>:0x0` and no HomeOID or FileID (JSON null; 1.14.1: `(none)`, the directory's own OID as HomeOID, FileID 0); when OID 0x540 cannot be read the rows are OID 0x541's, with a `Copy:` line and the JSON key `ReparseIndexCopy` | Join the index with `files` on `ObjectRef` |
+| `summary`, `fastsummary` (text and `--json`) | Volume Detail gains `Volume info flags` and, on an upgraded volume, `Upgrade checksum`; JSON `VolumeInfoFlagsHex`, `VolumeInfoChecksumType` | Read the text by its labels |
+| `integrity` | A page whose volume signature is 0, or whose page-header version is not 2, is a warning (exit 2; `Header version not 2`, `PagesVersionBad`); an MLog block met by `--scan-range` is counted under `Log blocks (untested)` (`PagesLogBlocks`), no longer as a signature mismatch | -- |
+| `deleted`, `export deleted --carve` | A deleted file whose extent map's index words hold key distances can move from `metadata only` to `carve`; the salvage scan also takes every row a valid node header lists | -- |
+| `mlog`, `timeline`, `summary --mlog` | Blocks inside the volume's log, between its oldest and its newest record, that hold no record of it are a finding: a statement, and exit 2 (1.14.1: 0) | -- |
+| `mlog --stats` | A new line: `Blocks without a record inside this log (between its oldest and newest record): N` | -- |
+| `extract` | A target that reads as an id (`0x705`, `0x703:0x2e`) is an id, as in `details` (1.14.1 read `0x819:0xd` as a name and a stream, and exited 1) | A name that reads as an id is reached with `--path /0x705` |
+| `structure` | New: `structure boot`, `supb`, `chkp`, `containers`, with refsanalysis 1.14.0's options; stdout is what `refsanalysis IMG boot` (... `chkp`, `containers`) printed, but for two labels: SUPB+0x68 is `Generation` (`supb`), `generation` (`supb -v` values) and `Superblock generation` (`chkp -v`) where refsanalysis said `Superblock version` / `superblock_version`, and `self_desc_length_profile` reads `0x68 (104 bytes: format 3.4/3.7/3.9)`, `0x30 (48 bytes: CRC64 class)` or `0x48 (72 bytes: SHA-256)` where it said `0x68 (ReFS 3.4)`, `0x30 (ReFS 3.14)` or `0x48`; and for the boot sector's checksum selector (`+0x2a`, one byte, and a `+0x2b` row), `boot -v`'s texts of flags 0x02, 0x04 and 0x40, `boot --verify`'s three checks marked `(not a refs.sys test)`, `chkp`'s page-header version (a byte, and a reserved row) and `containers -v`'s Type `none allocated` (flag 0x2000); stderr starts with forefst's opening line | Replace `refsanalysis IMG chkp` by `forefst IMG structure chkp`; a script that keyed on `Superblock version` keys on the generation's label |
+
 ## 1.14.0 → 1.14.1
 
 What a script that reads the output of 1.14.0 may notice. No column, key or default changed.
 
 | Command | What changed | What to do |
 |---|---|---|
-| `mlog --parse`, `mlog --csv`, `timeline` | An MLog row whose only time came from a record that rewrites part of a row (a file's inline bytes, its sizes), or from an inserted row that holds no record, has no time now, or the time of another of its records (232 of 886,813 rows over the test corpus, on five volumes) | Nothing, unless a script keyed on such a row's time |
+| `mlog --parse`, `mlog --csv`, `timeline` | An MLog row whose only time came from a record that rewrites part of a row (a file's inline bytes, its sizes), or from an inserted row that holds no record, has no time now, or the time of another of its records (a few rows, on few volumes) | Nothing, unless a script keyed on such a row's time |
 | `details` | A target that reads as an id (`0x705`, `0x703:0x2e`) is an id; any other target is a path from the root, with or without its leading slash (1.14.0 exited 1 on a FileRef and on a path without the slash). Two error texts changed: `give --id OR --path, not both`, `no object for id <id>` | A name that reads as an id is reached with `--path /0x705` |
 | `usn` | New `--id ID`: only that object's records (the list, the statistics, the exports); stderr says how many records carry it. `--id` with `--info` exits 1 | -- |
 | `mlog` | New `--id ID` (with `--parse`, `--csv` or `--json`): only the payloads whose records name the object; the CSV gains a `MatchedBy` column and the JSON a `MatchedBy` key when `--id` is given; stderr counts the rows kept | -- |
@@ -95,7 +111,7 @@ codes](forefst.md#exit-codes)).
 
 | Tool and command | Condition | 1.13.1 | 1.14.0 |
 |---|---|---|---|
-| forefst `mlog`, `timeline`, `summary --mlog` (its MLog section) | records are missing below the log end the control area recorded | 0 | 2 |
+| forefst `mlog`, `timeline`, `summary --mlog` (its MLog section) | records are missing between the newest record and the log end the control area recorded | 0 | 2 |
 | forefst `usn`, `timeline`, `timestomp` | the change journal was re-created, and no record is missing | 0 | 2 |
 | forefst `usn` | `$J` holds non-zero bytes and no record | 0 | 2 |
 
@@ -1772,5 +1788,4 @@ skip.
 ## Evidence
 
 The key tables of "1.13.1 → 1.14.0" were measured on the four public samples `win11refs2tspecials`,
-`win11refs2tsnapshots`, `wininsiderrefs8gtest2` and `win11refstestmftecmd`, and on the ReFS 3.4 volume
-`win10refs2tspecials`.
+`win11refs2tsnapshots`, `wininsiderrefs8gtest2` and `win11refstestmftecmd`, and on a ReFS 3.4 volume.

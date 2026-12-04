@@ -287,9 +287,15 @@ def test_n305_integrity_and_summary_name_a_fact_once(outs):
         and not s["CheckpointFlags"].startswith("0x"), "the flag decode is text-only"
 
 
+# refsanalysis is pinned to forefst 1.14.0 (decision 54, 2026-11-27): the keys forefst's summary gained after that cannot
+# be refsanalysis's. Named one by one, so a key added later fails here until it is listed (1.14.2: VI5's two words and
+# R8 (b)'s copy key, written only when the second copy was read).
+_AFTER_RA_PIN = {"VolumeInfoFlagsHex", "VolumeInfoChecksumType", "ReparseIndexCopy"}
+
+
 def test_n306_refsanalysis_summary_states_forefst_summarys_facts(outs):
     fs, ra = _doc(outs, "summary-json"), _doc(outs, "ra-summarypp-json")
-    missing = sorted(set(fs) - set(ra) - {"Tool"})
+    missing = sorted(set(fs) - set(ra) - {"Tool"} - _AFTER_RA_PIN)
     assert not missing, "facts forefst summary states that refsanalysis summary does not: %r" % missing
     differ = sorted(k for k in set(fs) & set(ra) if fs[k] != ra[k] and k not in ("Tool", "SummaryMode"))
     assert not differ, "the two summaries differ on %r" % differ[:10]

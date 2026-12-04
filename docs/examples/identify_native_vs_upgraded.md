@@ -5,6 +5,8 @@
 VBR fields an upgrade leaves unchanged — not the version number. `forefst.py <image> summary` states it in one line
 (`Volume state:`); the steps below show what that line rests on and what it cannot tell.
 
+> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
+
 `forefst summary` gives the answer in one line, `Volume state:`. This page shows that line first, then the fields it
 rests on, read by hand.
 
@@ -135,7 +137,7 @@ The checkpoint flags are *runtime* state. To confirm provenance, read the VBR fi
 the two upgrades measured.
 
 The ReFS partition starts at GPT offset `0x1000000` on both images; the VBR is at the start of the partition.
-Fields: `0x28` version (u16), `0x2A` checksum selector (u16), `0x2C` volume flags (u32), `0x48` Extended GUID
+Fields: `0x28` version (u16), `0x2A` checksum selector (u8), `0x2C` volume flags (u32), `0x48` Extended GUID
 (16 bytes).
 
 ```python
@@ -144,10 +146,10 @@ PART = 0x1000000
 IMAGES = [("NATIVE", "win11refsmini.raw"),
           ("UPGRADED", "win10to11refs4g.raw")]
 FIELDS = [("0x28 version", 0x28, "H"),
-          ("0x2A checksum selector", 0x2A, "H"),
+          ("0x2A checksum selector", 0x2A, "B"),
           ("0x2C volume flags", 0x2C, "I")]
-WIDTH = {"H": 4, "I": 8}
-SIZE = {"H": 2, "I": 4}
+WIDTH = {"B": 2, "H": 4, "I": 8}
+SIZE = {"B": 1, "H": 2, "I": 4}
 
 for tag, img in IMAGES:
     with open(img, "rb") as f:
@@ -169,13 +171,13 @@ Its output (run in the folder that holds the two images):
 ```text
 === NATIVE win11refsmini.raw ===
  0x28 version           = 0x0E03 raw=030e
- 0x2A checksum selector = 0x0002 raw=0200
+ 0x2A checksum selector = 0x02 raw=02
  0x2C volume flags      = 0x00000066 raw=66000000
  0x48 extended GUID     = ffc86039e7a4f04981cb4563786e1a86 all-zero? False
 
 === UPGRADED win10to11refs4g.raw ===
  0x28 version           = 0x0E03 raw=030e
- 0x2A checksum selector = 0x0000 raw=0000
+ 0x2A checksum selector = 0x00 raw=00
  0x2C volume flags      = 0x00000006 raw=06000000
  0x48 extended GUID     = 00000000000000000000000000000000 all-zero? True
 ```

@@ -60,6 +60,7 @@ Each command in one line, as `forefst.py --list` prints it; the name leads to it
 | [`export`](forefst.md#export--get-data-out-one-home-for-every-extraction-path) | Get data out — export file\|ads\|reparse\|resident-all\|snapshots\|deleted\|recyclebin\|metadata (screen or -o/auto-dir) |
 | [`dataruns`](forefst.md#dataruns--file-data-extents--data-runs) | File data extents / data-runs per object (-v/--oid/--depth) |
 | [`verify-bundle`](metadata_bundles.md) | Check an `export metadata` bundle is whole (seal, manifest, indexes, rehydration) |
+| [`structure`](forefst.md#structure--one-bootstrap-structure-field-by-field) | One bootstrap structure's view — structure boot\|supb\|chkp\|containers (-v/-vv/--verify/--raw/-H) |
 | **experimental: corroborate before relying on it** | |
 | [`timeline`](forefst.md#timeline--super-timeline-usn--mlog--si-macb) | Super-timeline (experimental) — merge USN + MLog + $SI MACB, sorted by time (--csv/--no-si/--file/--oid/--id/--limit/--source/--depth) |
 | [`timestomp`](forefst.md#timestomp--timestamp-anomaly-detection) | Timestamp-anomaly detection (experimental) — $SI MACB vs USN, flags back-dating (--all/--json/--csv/--min/--margin-days/--depth) |

@@ -149,8 +149,9 @@ ReFS recognition turns on the on-disk format markers the [VBR](../structures/vbr
 - `RefsIsBootSectorOurs` checks the signature, the declared sizes and the boot-sector checksum — it makes no version
   test;
 - `InitializeVcbFromBootSector` extracts the geometry into the VCB;
-- `RefsMountVolume` tests the version (major 3, minor up to 4 on 17134, up to 14 on 26100.9444), which is why a v3.4
-  driver meeting a native v3.14 volume fails to mount it. The on-disk side of what the driver reads at
+- `RefsMountVolume` tests the version (major 3, minor up to 4 on the Windows 10 (1803) driver, up to 14 on the Windows
+  11 24H2 driver; Insider builds, development builds, accept 15), which is why a v3.4 driver meeting a native v3.14
+  volume fails to mount it. The on-disk side of what the driver reads at
 mount is the [bootstrap chain](bootstrap_chain.md), and the format markers that gate recognition are the
 [version-detection](version_detection.md) fields.
 
@@ -248,7 +249,7 @@ v3.14) are catalog-verified; the named IRP handlers `RefsCommonCreate` (`IRP_MJ_
 `RefsCommonCleanup` (`IRP_MJ_CLEANUP`) are catalog-verified; the in-memory control-block hierarchy
 VCB → FCB → SCB → CCB is catalog-verified; and the recognition/mount functions `RefsIsBootSectorOurs`
 (signature, sizes and checksum; no version test) and `InitializeVcbFromBootSector` (geometry into the VCB) are
-catalog-verified boot/mount functions, the version test in `RefsMountVolume` read on 17134 and 26100.9444. The Refs-vs-Minstore namespace partition that makes ReFS a peer driver is in the master
+catalog-verified boot/mount functions, the version test in `RefsMountVolume` read on Windows 10 1803 and Windows 11 24H2. The Refs-vs-Minstore namespace partition that makes ReFS a peer driver is in the master
 reference (driver architecture). Each is a registered finding with its own evidence tier and witness in the claim
 register.
 

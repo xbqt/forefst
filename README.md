@@ -11,7 +11,7 @@ The project consists of:
 
 And if you want a complete introduction to the project: <a href="https://xbpt.gitlab.io/refs/" target="_blank"><strong>xbpt.gitlab.io/refs</strong></a>.
 
-**Known issues in 1.14.1:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [docs/tools/known_issues.md](docs/tools/known_issues.md).
+**Known issues in 1.14.2:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [docs/tools/known_issues.md](docs/tools/known_issues.md).
 
 ## Quick start
 
@@ -60,9 +60,22 @@ forefst/
 └── analysis/                 # lab materials + verification harness (the tools don't depend on it)
     ├── reference_table.csv   #   the live claim register (503 findings)
     ├── lab/                  #   VM setup, disk generation, activity generator + baseline
-    ├── samples/              #   captured tool output + samples/corpus/ + sample disks
+    ├── samples/              #   captured tool output + samples/corpus/ (sample disk images: see Test images)
     └── reports/              #   verification scripts, results, per-claim audit/ harness
 ```
+
+## Test images
+
+39 test images are published on Zenodo: **ReFS test disk images**, DOI
+[10.5281/zenodo.24747110](https://doi.org/10.5281/zenodo.24747110) (CC BY 4.0). They come in three packs that can be
+downloaded alone: `refs-main` (start here: the four samples of `analysis/samples/disks/` and two volumes with
+deletions), `refs-secondary` (ReFS 3.14, and one NTFS volume for comparison) and `refs-secondary-pre314` (ReFS 3.4
+to 3.10 and an upgrade to 3.14). The record's `MANIFEST.tsv` lists every image with its format and what it holds.
+
+> The images are sparse files: most of each image is empty space. Extract them with GNU tar (on macOS `gtar`) onto a
+> file system with sparse files (ext4, XFS, Btrfs, ZFS, APFS; on Windows, inside WSL2), and copy them only with
+> `cp --sparse=always`, `rsync --sparse` or `tar -S`. Otherwise each image takes its full size: 2 TB or 15 TB for the
+> large ones.
 
 ## For NTFS analysts
 

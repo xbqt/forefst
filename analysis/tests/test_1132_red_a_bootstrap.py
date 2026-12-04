@@ -228,9 +228,14 @@ def _syn_log_control():
 
 def _syn_ot_row(oid, lcn, page):
     """An Object Table row: key (0, oid); value with the root page's four LCNs at +0x20 and its CRC64 at +0x48 (length
-    8 at +0x44), the digest real volumes carry."""
+    8 at +0x44), the digest real volumes carry. 1.14.2 (item O9): the row's own offsets as every real row has them --
+    +0x00 the byte 2, +0x08 0x18 (where the LSN and the reference start, which the tool now follows), +0x0C 0x30, +0x10
+    0x50, the descriptor's type (+0x42) 2 and digest offset (+0x43) 8."""
     v = bytearray(0x98)
+    v[0] = 2
+    struct.pack_into("<III", v, 0x08, 0x18, 0x30, 0x50)
     struct.pack_into("<4Q", v, 0x20, lcn, lcn + 1, lcn + 2, lcn + 3)
+    v[0x42], v[0x43] = 2, 8
     struct.pack_into("<I", v, 0x44, 8)
     struct.pack_into("<Q", v, 0x48, F.refs_crc64(page))
     return (struct.pack("<QQ", 0, oid), bytes(v))

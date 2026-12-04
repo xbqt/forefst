@@ -78,6 +78,10 @@ security_descriptor	_parse_security_descriptor	forefstdev/forefst.py	wave E / N3
 @allow	forefstdev/refsanalysis.py	cmd_chkp	read	vclock_body = le64(raw, 0x60)	display: the +0x60 field of the decoded copy in the field table (plan A11: ra:1721)
 @allow	forefstdev/refsanalysis.py	cmd_chkp	read	_vc_sel = le64(raw, 0x60)	K042 check of the decoded copy under --verify: its allocator clock may not be ahead of its virtual clock
 @allow	forefstdev/refsanalysis.py	cmd_chkp	compare	_ac <= _vc_sel	K042 check of the decoded copy under --verify; not a selection
+@allow	forefstdev/forefst.py	_st_cmd_supb	read	"virtual_clock": le64(h, 0x60)	1.14.2 (P1, the `structure` port of refsanalysis 1.14.0's cmd_supb; found by the step-6 gate run, 2026-11-30): display -- the +0x60 clock printed for each listed copy and, on the same line, the page header's +0x10; the copy in use comes from checkpoint_select; this row cannot exempt a comparison
+@allow	forefstdev/forefst.py	_st_cmd_chkp	read	vclock_body = le64(raw, 0x60)	1.14.2 (P1, the port of cmd_chkp): display -- the +0x60 field of the decoded copy in the field table
+@allow	forefstdev/forefst.py	_emit_verify	read	_vc_sel = le64(raw, 0x60)	1.14.2 (P1, the port of cmd_chkp --verify): K042 check of the decoded copy -- its allocator clock may not be ahead of its virtual clock
+@allow	forefstdev/forefst.py	_emit_verify	compare	_ac <= _vc_sel	1.14.2 (P1, the port of cmd_chkp --verify): K042 check of the decoded copy; not a selection
 #
 # Discard allow-list (K7, clause (c)). A command whose return code is dropped, known and owned by a later fix; the
 # row goes when the fix lands (a row that matches nothing fails the lint, so it cannot outlive the site).

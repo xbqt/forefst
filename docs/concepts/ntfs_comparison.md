@@ -129,7 +129,7 @@ ReFS compression is **per-container, not per-file**, under one volume-wide polic
 The forensic consequence is that an NTFS-style per-file compression check finds nothing — a tool must read the policy
 and the containers instead, and standard Windows APIs (including `fsutil`) do not expose them (`refsutil compression
 /q` does). [Compression](compression.md) decodes the parameter record and the algorithm numbers (LZ4 / ZSTD / LZ4QAT
-on the 26100 drivers; 17134 numbers other codecs).
+on the Windows 11 24H2 drivers; Windows 10 1803 numbers other codecs).
 
 ## Snapshots are per-stream, not per-volume
 
@@ -172,8 +172,8 @@ Both file systems keep a file's four times, its attributes and its security id i
 `$STANDARD_INFORMATION`. The two structures are not the same size, and only their first 36 bytes and the USN at
 0x40 have the same layout.
 
-The figures show one file on two volumes of the test corpus that the same workload wrote: an NTFS volume
-(`win11ntfstestmftecmd`) and a ReFS volume (`win11refstestmftecmd`, a public sample). Its Created, Modified and
+The figures show one file on two volumes that the same workload wrote: an NTFS volume and a ReFS volume
+(the public sample `win11refstestmftecmd`). Its Created, Modified and
 Accessed times are the same 8 bytes on both.
 
 <div class="hf-pair">
@@ -309,9 +309,9 @@ services:
 
 On v3.4 through v3.7, OID 0x520 also holds two "degenerate" children with no NTFS analogue — a
 **Security Descriptor Stream** (a file-entry wrapper for OID 0x530) and a **Volume Direct IO File** (a
-DASD placeholder for raw volume I/O). These are backward-compatibility wrappers: a 26100 driver creates them
+DASD placeholder for raw volume I/O). These are backward-compatibility wrappers: a Windows 11 24H2 driver creates them
 (`CreateDownlevelDegenerateMetadataObjects`) at a mount that writes, on a volume of version 3.7 or earlier, and v3.9
-and later volumes do not hold them (what creates them on a volume formatted by 17134 is not read); the standalone OIDs they reference
+and later volumes do not hold them (what creates them on a volume formatted by Windows 10 1803 is not read); the standalone OIDs they reference
 (0x530 for security, 0x540 for reparse) persist on every version. An upgraded v3.4→v3.14 volume keeps the
 original degenerate children, which makes their presence a marker of original-format provenance. The
 full child table is in [System OIDs](../structures/system_oids.md).
@@ -405,13 +405,13 @@ The mechanism-level facts are confirmed in the decompiled driver and corroborate
   3.11) comes from `RefsAddAllocationForResidentWrite` /
   `RefsConvertToNonResident`.
 - The redo-only log model and the per-opcode dispatch are from `CmsLogRedoQueue::PerformRedo` (26 distinct handlers
-  on v3.4 / 17134, ~39 on v3.14 / 26100).
+  on v3.4 / Windows 10 1803, ~39 on v3.14 / Windows 11 24H2).
 - The 128-bit USN V3 record (creation-directory OID + ordinal) is confirmed on disk.
-- The NTFS side is measured on the corpus's two NTFS volumes (`win11ntfstestmftecmd`, `win11ntfs`) with a minimal
-  reader: MFT records of 1,024 bytes, each with valid update-sequence fixups (1,567 and 786 records); MFT entry 9 is
+- The NTFS side is measured on two NTFS volumes with a minimal
+  reader: MFT records of 1,024 bytes, each with valid update-sequence fixups; MFT entry 9 is
   `$Secure`, with the `$SDS` stream and the `$SDH` / `$SII` indexes; a user file's record could hold at most 716 to
-  721 bytes of data inline; the journal's 9,088 records are all `USN_RECORD_V2`, each with a 64-bit reference (a
-  48-bit record number and a 16-bit sequence); 225 and 132 in-use records carry a sequence number above 1 (an NTFS
+  721 bytes of data inline; the journal's records are all `USN_RECORD_V2`, each with a 64-bit reference (a
+  48-bit record number and a 16-bit sequence); hundreds of in-use records carry a sequence number above 1 (an NTFS
   system file's sequence equals its record number; for the others a sequence above 1 means the record number was
   used before). Neither volume holds a compressed file.
 - Security descriptors in OID 0x530 and the `$Extend`-equivalent OID 0x520 children (built by

@@ -37,9 +37,11 @@ value for the life of the volume. Most volumes measured here have 4 KiB clusters
 
 ## CPC: clusters per container
 
-The volume is divided into fixed **64 MiB containers** — `bytes_per_container` at
-[VBR](../structures/vbr.md) offset `0x40` is `0x04000000` and is invariant across every version and
-cluster size. Dividing that by the cluster size gives **CPC**, the clusters-per-container count:
+The volume is divided into **64 MiB containers** — `bytes_per_container` at
+[VBR](../structures/vbr.md) offset `0x40` is `0x04000000` on every volume measured but one whose boot sector
+`refsutil fixboot` rewrote (0, which the driver replaces by 64 MiB at mount), and the Windows 10 driver can select
+another size (256 MiB) under a volume flag. Dividing that by the cluster size gives **CPC**, the
+clusters-per-container count:
 
 ```text
 CPC = bytes_per_container / cluster_size = 64 MiB / cluster_size
@@ -48,7 +50,7 @@ CPC = bytes_per_container / cluster_size = 64 MiB / cluster_size
 ```
 
 CPC is the constant that drives the [virtual addressing](virtual_addressing.md) arithmetic. Because a
-container is always 64 MiB, a larger cluster means fewer clusters per container, which is why CPC drops
+container is 64 MiB (unless a volume flag selects another size: 256 MiB on the Windows 10 driver), a larger cluster means fewer clusters per container, which is why CPC drops
 by a factor of 16 when the cluster size grows by 16. CPC is also stored on disk: every
 [Container Table](../structures/container_table.md) row carries it at value offset `0x18`, so a parser
 can read CPC directly from a container row rather than recomputing it.
@@ -115,7 +117,8 @@ own, and they do **not** stack:
 | 64 KiB | any | 224 | 0xD0 |
 
 The difference is the run of 16-byte units that starts at row offset `0x50`, before the mapping range: 4 units
-(64 bytes) on a 160-byte row, 8 units (128 bytes) on a 224-byte row; their content is not decoded. Because the
+(64 bytes) on a 160-byte row, 8 units (128 bytes) on a 224-byte row: the buffer the driver merges the container's
+checksums into at a checkpoint (the content of a non-zero unit is not decoded). Because the
 physical-start cluster sits after them, its offset moves with the row size — but one parsing rule works for both row
 sizes:
 the physical start is always at `value[len − 16]`, and CPC is always at `value + 0x18`, regardless of
@@ -173,22 +176,22 @@ rule are raw-disk decoded across the corpus, and the 160-vs-224 row sizing — w
 independently forcing 224 and not stacking — is confirmed on disk.
 
 The address-translation shift of 15 (4 KiB) / 11 (64 KiB) is confirmed by decompilation of
-`GetContainerIdFromRealRange` (with `IsValidContainerLcn` guaranteeing the boundary bit; 17134, 26100.8115 to .9444
-and Insider 29574) and on disk.
+`GetContainerIdFromRealRange` (with `IsValidContainerLcn` guaranteeing the boundary bit; Windows 10 1803, Windows 11 24H2
+and an Insider build) and on disk.
 
 The inline ceiling is the driver's format gate (`RefsAddAllocationForResidentWrite`: 2 KiB from format 3.11, the
-128 KiB error branch below it) and the conversion-trigger callers of `RefsConvertToNonResident`, read on 26100.8115
-(the symbol is present in 26100.8521 and Insider 29574 too, and absent from 17134). On disk, over 8,238 named streams on 57 images, no inline stream
-reaches 2,048 bytes and the extent-backed ones of 2 KiB or more start at exactly 2,048; 161 of 161 extent-backed ADS
-of a 2 KiB – 2 MB size sweep were reconstructed byte-exact (a 1,920-byte one inline, a 2,048-byte one
+128 KiB error branch below it) and the conversion-trigger callers of `RefsConvertToNonResident`, read in Windows 11 24H2
+(the symbol is present in Insider builds too, and absent from Windows 10 1803). On disk, no inline named stream measured
+reaches 2,048 bytes and the extent-backed ones of 2 KiB or more start at exactly 2,048; every extent-backed ADS
+of a 2 KiB – 2 MB size sweep was reconstructed byte-exact (a 1,920-byte one inline, a 2,048-byte one
 extent-backed). The 128 KiB branch is not exercised on disk: every named stream found on the format ≤ 3.10 volumes
 is 47 bytes or less.
 
 The single-cluster self-checksum is proven by recomputation across the corpus in
 `ComputeOrVerifySelfChecksumBlock`.
 
-The counts behind the text: the 4Kn volumes are `lab314_4kn` and `lab314_4kn_step2`, 626 of 626 files verified
-against the operator's SHA-256 inventory; 7 of the 124 volumes whose boot sector reads have 64 KiB clusters.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

@@ -2,7 +2,7 @@
 
 A ReFS volume can move its data between a fast tier (NVMe/SSD) and a slow tier (HDD), and can compress, decompress or
 recompress it, with no user action once the feature is set up and no edit to any file's metadata. Two parts of the
-driver decide this (26100.9444):
+driver decide this (Windows 11 24H2):
 
 - the tier moves are decided by `CmsVolumeAnalyzer`, from how full each tier and each container is;
 - the compression decisions are made by the **Heat Engine** (`CmsVolumeHeatEngine`), which counts each container's
@@ -13,13 +13,13 @@ the volume's own maintenance, not by a user, and they can differ between two ima
 file was written.
 
 This page reads the mechanism from the driver: the corpus holds no volume known to sit on tiered storage. The engine's table on the
-volume holds I/O metrics on 96 of the 112 corpus volumes of format 3.10 and later and is empty on the other 16.
+volume holds I/O metrics on most volumes of format 3.10 and later, and can be empty.
 
 ## What the heat engine counts and decides
 
 The Heat Engine lives in the Minstore layer (the `Cms*` namespace — Tier 3 of the
-[three-tier driver dispatch](architecture.md#three-tier-irp-dispatch)). Read on 26100.9444, with the same callers on
-26100.9818 and Insider 29574 / 29683:
+[three-tier driver dispatch](architecture.md#three-tier-irp-dispatch)). Read in Windows 11 24H2, with the same callers in
+Insider builds:
 
 - When a container range is pinned for I/O, `CmsVolumeContainer::PinContainerRange` calls `TrackIo`, which adds, for
   that container in the current generation, the range's length to a counter, 1 to an I/O count, and bits to a
@@ -53,7 +53,7 @@ The Heat Engine lives in the Minstore layer (the `Cms*` namespace — Tier 3 of 
 
 Tier moves are not heat decisions. `CmsVolumeAnalyzer::AnalyzeAndProcessContainerMoves` destages containers from the
 fast or the slow tier when that tier's fill ratio calls for it, choosing among containers by their own fill level
-(eleven fill-percentage buckets); no `CmsVolumeAnalyzer` function reads the heat engine (26100.9444).
+(eleven fill-percentage buckets); no `CmsVolumeAnalyzer` function reads the heat engine (Windows 11 24H2).
 
 The relocation uses the container indirection of
 [virtual addressing](virtual_addressing.md): because file extents
@@ -103,21 +103,21 @@ can report Fast/Slow Tier data while not yet writing any heat schema on disk.
 | `fsutil refsinfo` Fast/Slow Tier Fill % | **v3.7** | `fsutil refsinfo` (behavioral) |
 | `fsutil refsinfo` Fast/Slow Tier Rate | **v3.7** | `fsutil refsinfo` (behavioral) |
 | Heat Engine persistence schema `0xe130` | **v3.10** | schema `0xe130` (driver and disk) |
-| `CmsVolumeHeatEngine` class in driver | v3.14 (Win11 26100) and Insider; absent from 17134 | driver class |
+| `CmsVolumeHeatEngine` class in driver | v3.14 (Windows 11 24H2) and Insider builds; absent from Windows 10 1803 | driver class |
 
 The `fsutil` (behavioral) tier rows are single-mount observations; the **v3.7** first-appearance rests on a single
 v3.7 image, so treat that boundary as indicative rather than firm. The schema/class rows (`0xe130`,
 `CmsVolumeHeatEngine`) are the ones grounded in the driver code and on disk.
 
 In the Win10 v3.4 driver the Heat Engine is effectively absent (2 functions with "heat" in their names and no
-`CmsVolumeHeatEngine` class); 26100.8115 has 83 such functions. The
+`CmsVolumeHeatEngine` class); Windows 11 24H2 has 83 such functions. The
 `CmsVolumeHeatEngine` class is present on both v3.14 (Win11) and Insider — it is *not* an Insider-only subsystem.
 
 ## Tooling
 
 The whole-volume tier state is exposed by Windows on a live mount. On the disk, the `0xe130` rows are the
 [heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30) (OID 0x30), which holds generations on
-96 of the 112 corpus volumes of 3.10 and later; `refsanalysis oid30` lists them,
+most volumes of 3.10 and later; `refsanalysis oid30` lists them (refsanalysis runs only with forefst 1.14.0),
 and forefst does not parse them.
 
 ```sh
@@ -147,11 +147,11 @@ For offline images the parseable signals are the presence of schema `0xe130` in 
 
 ## Evidence
 
-- **The mechanism** is read in the driver's code (26100.9444; the same callers on 26100.9818 and Insider 29574 /
-  29683): `TrackIo` in `PinContainerRange`, the three heat lists enabled by `CmsVolume::Start`, `BuildHeatLists` called
+- **The mechanism** is read in the driver's code (Windows 11 24H2; the same callers in
+  Insider builds): `TrackIo` in `PinContainerRange`, the three heat lists enabled by `CmsVolume::Start`, `BuildHeatLists` called
   only from `CompressVolume`, and the tier moves in `CmsVolumeAnalyzer`, which reads no heat. Functions with "heat" in
-  their names: 2 on 17134, 83 on 26100.8115 (the function catalogue).
-- **The on-disk binding** is confirmed in `CmsVolumeHeatEngine::Initialize` (26100.8115 and Insider), which loads the
+  their names: 2 on Windows 10 1803, 83 on Windows 11 24H2 (the function catalogue).
+- **The on-disk binding** is confirmed in `CmsVolumeHeatEngine::Initialize` (Windows 11 24H2 and Insider), which loads the
   schema ID into a durable-table create call:
 
 ```text
@@ -159,8 +159,8 @@ mov dword [rsp+0x30], 0xe130   ; schema ID for the Heat Engine persistence table
 ```
 
 - **Schema `0xe130`** is also checked on the corpus: it is absent on v3.4/v3.7/v3.9 volumes, present on v3.10 and later,
-  registered in the Schema Table, and the schema of OID 0x30, which holds 4 to 24,222 rows on 96 of the 112 corpus
-  volumes of 3.10 and later and none on the other 16.
+  registered in the Schema Table, and the schema of OID 0x30, which holds rows on most volumes
+  of 3.10 and later and none on some.
 - **The heat-disabled control** is the `$VOLUME_INFORMATION` flag bit `0x200` (`disableheatgathering`), decoded on
   disk.
 - **The heat engine table** (OID 0x30) is read in the heat engine's code and measured on the corpus; the volume

@@ -48,7 +48,7 @@ records still held, never from an undo record.
 
 **3. Some VBR fields keep their format-time value.** Two [Volume Boot Record](../structures/vbr.md) fields are
 format-time: the checksum-algorithm selector (0x2A) and the Extended GUID (0x48). No boot-sector write path of the
-26100.9444 driver assigns them (`refsutil fixboot` rewrites both), and they kept their values across the two
+Windows 11 24H2 driver assigns them (`refsutil fixboot` rewrites both), and they kept their values across the two
 upgrades measured. The volume flags (0x2C)
 are written at run time, but their format bits (0x20, 0x40) kept their values across those upgrades.
 
@@ -105,8 +105,7 @@ migration*: it rewrites the VBR version field (0x28: 0x0304→0x030E) and its ch
 flags from 0x002 to 0x602, advances the version echoes, and advances the checkpoint clock (by 41 and 35 checkpoints on
 the two upgrades measured). **Everything else is carried forward**: on those two upgrades (3.4 → 3.14 and 3.9 →
 3.14), every file and directory present before is present after with the same name, path, object reference, sizes,
-times, attributes and security id, and every file's content is byte-identical (295 and 1,183 entries, 1.8 GB of
-data); the one difference is the Modified, Changed and Accessed times of `System Volume Information` on the first, which
+times, attributes and security id, and every file's content is byte-identical; the one difference is the Modified, Changed and Accessed times of `System Volume Information` on the first, which
 gained new entries after the mount. Neither volume held a [USN journal](../structures/usn_journal.md) or [snapshots](../attributes/SNAPSHOT.md), so
 those two are not measured across an upgrade. That is why the upgrade column of the matrix is almost solid
 "Survives".
@@ -241,8 +240,8 @@ Object-Table entry sizes, and the table schemas that change with the format (the
 v3.4). That a sparse image
 conflates a file's own zeros with an uncaptured region is measured too. Each is a registered finding.
 
-The count behind the text: the checkpoint copies decode to the same root list on 25 of the 26 volumes of the first
-blind audit.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) to trace these statements to the exact images and measurements in
 `analysis/`.

@@ -49,7 +49,7 @@ record
 
 ### Layer 2 — entry header (`record+0x78`)
 
-56 bytes on v3.4–v3.14, **64 bytes on Insider 29574**. Offsets are entry-relative (the record offset
+56 bytes on v3.4–v3.14, **64 bytes on the first Insider build read**. Offsets are entry-relative (the record offset
 in parentheses):
 
 | Offset | Size | Field | Description |
@@ -68,6 +68,8 @@ The redo block starts at `record + 0x78 + payload_offset` = **record+0xB0** (v3.
 type (== 2) is a data record.
 
 ### Layer 3 — redo block `_SmsRedoHeader`
+
+**Header** (8 bytes: the first record follows at 8):
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -99,7 +101,7 @@ table is current, and how the current table carries from one redo block to the n
 
 **The allocator clock at mount.** A redo block whose first record starts a transaction and names table 0x1, 0xB or
 0xE is redone only if that record's `+0x20` is at or above the chosen checkpoint's allocator clock
-(`ShouldPerformRedo`; 17134, 26100, Insider 29574).
+(`ShouldPerformRedo`; Windows 10 1803, Windows 11 24H2, an Insider build).
 
 > **Note (the equally-sized 56-byte structures):** the Layer 2 entry header and the Layer 4
 > `_SmsRedoRecord` are *both* 56 bytes but are distinct. The **entry header carries the per-record
@@ -154,7 +156,7 @@ The MLog is split into a control area and a data area.
 **A record's LSN** is (generation << 32) | the offset of its first 4 KiB block in the data area. The generation goes up
 by one in two cases: at a wrap, where the offset restarts at 0 (`LogCoreWriteDataRecord`; the scan then looks for the
 next record at the next generation's block 0), and when a log is begun to follow an earlier one, which keeps the
-offset (`MlLogOpenLog`; refs.sys 26100.9818). So a generation is not a count of laps: on one sample volume
+offset (`MlLogOpenLog`; Windows 11 24H2). So a generation is not a count of laps: on one sample volume
 generations 1 to 4 lie side by side in a log that never wrapped, the offsets running on at each change.
 
 ## MLog location
@@ -191,8 +193,8 @@ records. On 4 KiB-cluster volumes the two are identical.
 
 ### How refs.sys finds, reads and opens the log
 
-Read on 26100.8115 (`InitializeVolumeRedoLog`, `CmsDurableLog::Start`, `LogCoreReadControlArea`,
-`LogValidateEntryHeader`, `MlLogOpenLog`); 17134, 26100.9444 and Insider 29574 make the same tests unless a build is
+Read on Windows 11 24H2 (`InitializeVolumeRedoLog`, `CmsDurableLog::Start`, `LogCoreReadControlArea`,
+`LogValidateEntryHeader`, `MlLogOpenLog`); Windows 10 1803, Windows 11 24H2 and an Insider build make the same tests unless a build is
 named.
 
 1. **The Logfile Information Table.** refs.sys opens OID 0xA and OID 0x9 as a failover pair: it needs both object
@@ -201,18 +203,19 @@ named.
    [1] its end LCN, [2] its size in clusters, [3] and [4] the two control copies' LCNs. refs.sys
    takes [0], [2], [3] and [4], never [1]: the data area is [start, start + size). It does not start the log without
    that row, with a value shorter than 0x30 bytes, or with a size below 0x50 clusters, and it refuses a size in bytes
-   of 8 KiB or less or not 4 KiB-aligned. On every corpus volume measured: both OIDs, one row 1 with a 4-byte key
-   and a 48-byte value, a size of at least 0x50 clusters, and [1] = [0] + [2].
+   of 8 KiB or less or not 4 KiB-aligned. The table holds two rows: its name (key 0) and the log's
+   location (key 1: a 4-byte key and a 48-byte value); on every volume measured the size is at least 0x50 clusters
+   and [1] = [0] + [2].
 2. **Reading a control copy.** Each copy is read as one 4 KiB log block at the LCN the row gives (an LCN of 0
    included), and its record header is tested before its integrity value: +0x04 equal to the volume's signature,
    +0x0C = 0x1000, +0x54 at least 0x78 and inside both the record's blocks and the 4 KiB read, +0x3C not more than
-   +0x38, and the blocks +0x3C asks for inside the 4 KiB read; the payload length must be 0xE48. 17134 makes neither
-   test against the 4 KiB read; 26100.8972, .9444 and .9549 add one behind a feature switch of the system
+   +0x38, and the blocks +0x3C asks for inside the 4 KiB read; the payload length must be 0xE48. Windows 10 1803 makes neither
+   test against the 4 KiB read; some Windows 11 24H2 updates add one behind a feature switch of the system
    (0x1000 − +0x54 > 0x37). A copy that fails a test, or whose integrity value does not verify, is not used; which of
    the copies that pass is used is under *Control record layout*.
 3. **Opening.** `MlLogOpenLog` opens an existing log only when the copy in use holds log version 1 (+0x40), a data
-   area (+0x08 / +0x10) equal to the table's range, flags bit 0 set, and — on the 26100 and Insider builds, not on
-   17134 — a log start (+0x18) at or before the chosen checkpoint's +0x70. Insider 29574, 29659 and 29683 also require flags bit 0x20
+   area (+0x08 / +0x10) equal to the table's range, flags bit 0 set, and — on the Windows 11 24H2 and Insider builds, not on
+   Windows 10 1803 — a log start (+0x18) at or before the chosen checkpoint's +0x70. Insider builds also require flags bit 0x20
    (HMAC-protected records) when the mounting system asks for it, a setting of that system, not of the volume.
 4. **The log end and the data area.** A record's LSN offset (its low 32 bits) is its 4 KiB block in the data area,
    so a log end (+0x20) whose offset lies past the data area names no block of the log.
@@ -232,7 +235,8 @@ in use, and the log end lies inside the data area.
 The tools also compare the tail of this log — its newest record plus that record's length — with the log end: the
 records in between were allocated and are missing, a finding worded as missing, never as destroyed (a crash can
 leave an allocated record unwritten). The log start does not bound that range, and records written after the
-control area's last write are not covered.
+control area's last write are not covered. Blocks inside the log -- between its oldest record and its newest -- that
+hold no record of it are reported as missing too; `mlog --stats` gives their count.
 
 Only this log instance's records count (its format magic and UUID). With no readable control copy, records with
 another format magic are left out and counted, and an earlier log of the same volume cannot be told from the
@@ -280,7 +284,9 @@ failing record is a finding: the command exits 2.
 The control area holds two copies of one control record, each one 4K log block. Of the copies whose integrity value
 verifies, refs.sys uses the newer (payload +0x00; a tie keeps the first copy), except that a copy with flags bit 1
 set (payload +0x3C) is taken whatever its sequence. A control record has the record header (Layer 1) and the entry
-header (Layer 2) of a data record, with these values:
+header (Layer 2) of a data record, with these values.
+
+**Control record** (each of the two copies; the head of the record, one 4K log block):
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -299,16 +305,18 @@ header (Layer 2) of a data record, with these values:
 | 0x80 | 8 | **Record integrity value** | The record's own XOR fold, at entry header +0x08. Per **record**, not per volume: it changes with the record's content. Only the low 4 bytes are ever used — the upper 4 are zero on every record measured. See *Verifying a record* above. |
 | 0x88-0x97 | 16 | *Zero* | Includes the entry header's previous LSN (0x90) |
 | 0x98 | 4 | Payload length | 0xE48: refs.sys takes no record with another length as a control record |
-| 0xA0 | 4 | Payload offset | From the entry header: 0x38 (v3.4–v3.14) or 0x40 (Insider 29574), so the payload starts at record offset 0xB0 or 0xB8 |
+| 0xA0 | 4 | Payload offset | From the entry header: 0x38 (v3.4–v3.14) or 0x40 (the first Insider build read), so the payload starts at record offset 0xB0 or 0xB8 |
 | 0xA4 | 4 | Entry region size | 0 |
 | 0xA8 | 4 | Record type | 1 = control record |
 
-Measured on the 248 control copies of the 124 ReFS volumes of the test corpus (v3.4 to Insider 29574, 4K and 64K
-clusters): every constant and zero range above holds on each copy, and header +0x20 equals payload +0x38 on each.
+Measured on both control copies of every test volume (v3.4 to Insider builds, 4K and 64K clusters): every constant and
+zero range above holds on each copy, and header +0x20 equals payload +0x38 on each.
 
 The payload is reached by reading the entry-header offset at record+0x54, then the payload offset at
 entry_header+0x28 (`data_off = entry_header_offset + payload_offset`). It is a byte copy of the log's in-memory
 handle:
+
+**Payload** (0xE48 = 3,656 bytes):
 
 | Payload+Offset | Size | Field | Description |
 |----------------|------|-------|-------------|
@@ -316,10 +324,10 @@ handle:
 | +0x08 | 8 | Data area start | In **4K log blocks** from the volume start (= clusters on a 4K volume; 16 per cluster on a 64K volume) |
 | +0x10 | 8 | Data area end | Same unit |
 | +0x18 | 8 | Log start | Where the log starts, as of the last control-area write. It is not the end of the newest record, and replay after an unclean shutdown does not begin here: it begins at the chosen checkpoint's +0x70 |
-| +0x20 | 8 | Log end | The LSN the next record takes, as of the last control-area write (on Insider 29574: the last write that refreshed the staged copy; its two HMAC writers write without refreshing it). A field of its own, advanced when a record is allocated |
+| +0x20 | 8 | Log end | The LSN the next record takes, as of the last control-area write (on the first Insider build read: the last write that refreshed the staged copy; its two HMAC writers write without refreshing it). A field of its own, advanced when a record is allocated |
 | +0x28 | 16 | Log UUID | The log instance's UUID; once the log is open, refs.sys rejects a record whose header UUID (+0x10) differs from it |
 | +0x38 | 4 | Log open count (u32) | 1 when the log is created, +1 each time the log is opened read-write; each record's header +0x20 carries it, so a record names the session that wrote it. It counts opens, not writes (the write sequence is +0x00) |
-| +0x3C | 4 | Log flags (u32) | bit 0 = per-record XOR checksums; bit 1 = the log was re-created from a checkpoint LSN and its end is not yet set (cleared when it is set); bit 5 (0x20, Insider 29574 only) = HMAC-protected records. Bit 0 alone on every control copy measured |
+| +0x3C | 4 | Log flags (u32) | bit 0 = per-record XOR checksums; bit 1 = the log was re-created from a checkpoint LSN and its end is not yet set (cleared when it is set); bit 5 (0x20, on the first Insider build read only) = HMAC-protected records. Bit 0 alone on every control copy measured |
 | +0x40 | 4 | Log version (u32) | refs.sys opens the log only when it is 1 |
 | +0x44 | 8 | Host info (u64, unaligned) | Written when the log start advances: refs.sys stores its checkpoint virtual clock minus 1 |
 | +0x4C–+0xE47 | — | *Zero* | No field is known: refs.sys zeroes +0x4C–+0xE43 at every start advance |
@@ -328,7 +336,7 @@ handle:
 populated only up to payload +0x4C; the rest is zero. The log start and end advance with the log; the format magic,
 the UUIDs, the area length and the data-area bounds stay the same between captures of the same volume. On most
 volumes measured the log start, the log end and the end of the newest record are equal; two v3.14 log instances
-(4K clusters) separate them. The driver readings are those of 17134, 26100 and Insider 29574; no 3.7–3.10 driver was
+(4K clusters) separate them. The driver readings are those of Windows 10 1803, Windows 11 24H2 and an Insider build; no 3.7–3.10 driver was
 read.
 
 ## Redo records
@@ -350,8 +358,8 @@ The `CmsRestarter` class performs:
 1. **Analysis pass**: starts at the chosen checkpoint's log position (CHKP+0x70). It collects the log position of each
    tree-update record (opcode 0x12) older than the checkpoint's allocator clock, the first and last position of the
    committed transactions, and the container ranges committed transactions reserved; it keeps no dirty-page table,
-   and the ranges of an uncommitted last transaction are dropped (17134, 26100.9444). On the 26100 and Insider builds
-   the log is not opened when its start (control payload +0x18) is past that position (17134 does not test it)
+   and the ranges of an uncommitted last transaction are dropped (Windows 10 1803, Windows 11 24H2). In Windows 11 24H2 and Insider builds
+   the log is not opened when its start (control payload +0x18) is past that position (Windows 10 1803 does not test it)
 2. **Redo pass**: replays the committed transactions' records in log order; a redo block whose first record starts
    a transaction on table 0x1, 0xB or 0xE is replayed only when its allocator clock is at or above the checkpoint's
    (see *Layer 4* above)
@@ -388,8 +396,7 @@ operations that the tree listing does not yet show.
 (generation:offset), a checkpoint clock, `LastShutdownWasDirty`, `MountStartTimeUtc` and `VolumeCorrelationId`, which
 equals the volume's GPT partition GUID. On the two lab volumes whose event logs were kept:
 
-- on one, each log session after the format starts at `LogRestartStartLsn`'s generation + 1 and its offset (4 of 4
-  sessions), and the control area's open count less one equals the number of event-4 records for the partition after
+- on one, each log session after the format starts at `LogRestartStartLsn`'s generation + 1 and its offset, and the control area's open count less one equals the number of event-4 records for the partition after
   the format, so an event log and an image can be matched mount by mount;
 - on the other, the one dirty mount held, `LogRestartStartLsn` is the chosen checkpoint's log position, where the
   replay started; the event's checkpoint clock and `LogRestartLastLsn` there are past the values the image holds, so
@@ -433,7 +440,7 @@ above — not page images. Ordinary metadata pages found by a scan outside the d
 
 The four-layer record format was decoded byte-for-byte from `LogCoreWriteDataRecord` (write),
 `LogCoreScanDataRecord` / `LogValidateEntryHeader` (read/validate) and `LogInitializeEntryHeader`,
-cross-confirmed in v3.4 (Win10), v3.14 (Win11) and Insider 29574, and verified on disk across the corpus. The
+cross-confirmed in v3.4 (Win10), v3.14 (Win11) and an Insider build, and verified on disk across the corpus. The
 fixed log-block size (0x1000) is set by `MlLogOpenLog`. The
 64K-cluster 4 KiB-block packing and the compact control header (about 98 % of its 3,656 bytes zero) are decoded
 from the disk. The recovery passes come from the `CmsRestarter` class. The format magic is the volume signature,
@@ -442,21 +449,8 @@ compact control header, the second control entry's LCN and the page's other fiel
 findings, each with its own evidence
 tier and witness in the claim register.
 
-The counts behind the text:
-
-- the record integrity value and the constant 1 at `+0x08`: all 886,932 data records and the 248 control copies of
-  the 124 corpus volumes, no mismatch;
-- the control-copy tests and the copy in use: the same 248 copies; the log end lies at most at 0.61 of the data
-  area, on one Insider volume;
-- the MLog's place: the second control copy's LCN takes eight values on 13 volumes; the data areas quoted are
-  `win10refsmini` (0x10000-0x30000) and the four public samples (`forefst mlog`: 0x8000 on the three v3.14 4 KiB
-  volumes, 0xC00 on the 64 KiB Insider volume); their sizes are 256 MiB, 512 MiB and 1 GiB;
-- the redo-block budget and the commit flag: `lab314_main_step3_dirty`, whose payloads hold 75,693 redo blocks;
-- the generations side by side: `win11refstestmftecmd`, generations 1 to 4 at blocks 0x1-0x5c, 0x5d-0x73,
-  0x74-0x12d1 and 0x12d2-0x12d8;
-- the Logfile Information Table row: 120 corpus volumes measured;
-- rows with a time: 71.5 % to 97.3 % of the `mlog --csv` rows of the four public samples;
-- the event-log match: 4 of 4 sessions.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) to trace these to the exact images and measurements in `analysis/`.
 

@@ -3,6 +3,8 @@
 **Goal:** Read every field of a ReFS Volume Boot Record straight out of a raw hexdump -- no parser -- and derive
 cluster size, container size, version, and checksum mode, then confirm the by-hand values against the tool.
 
+> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
+
 ## Setup
 
 Two images, both GPT-partitioned, so we can contrast a 4 KiB-cluster volume with a 64 KiB-cluster volume:
@@ -85,7 +87,7 @@ print("total sectors @0x18:", g("<Q", 0x18))
 print("bytes/sector @0x20 :", g("<I", 0x20))
 print("sectors/clus @0x24 :", g("<I", 0x24))
 print("version @0x28 :", f"v{vbr[0x28]}.{vbr[0x29]}", "packed", hex((vbr[0x28]<<8)|vbr[0x29]))
-print("cksum alg @0x2A :", hex(g("<H", 0x2A)))
+print("cksum alg @0x2A :", hex(vbr[0x2A]))
 print("vol flags @0x2C :", hex(g("<I", 0x2C)))
 print("serial @0x38 :", hex(g("<Q", 0x38)))
 print("bytes/container@0x40:", g("<Q", 0x40))
@@ -140,7 +142,8 @@ volume size : 1.9375 GiB
 
 Annotation: cluster size = `512 * 8 = 4096`; the total sector count at 0x18 counts sectors of the size at 0x20.
 
-Container size is the invariant `0x04000000` (64 MiB), so clusters-per-container = `67108864 / 4096 = 16384` -- the
+Container size is `0x04000000` (64 MiB), as on every volume measured but one `refsutil fixboot` rewrote, so
+clusters-per-container = `67108864 / 4096 = 16384` -- the
 exact CPC value the [vbr.md](../structures/vbr.md) "Derived Values" table predicts for 4 KiB clusters.
 
 ### Step 5 -- Verify the VBR self-checksum

@@ -15,8 +15,15 @@ the journal was created with `fsutil usn createjournal` before population).
 
 ## Layout
 
-- `win11refstestmftecmd.raw.zst` — the ReFS disk image: a zstd archive (`zstd --ultra -22`) stored via Git LFS.
-  Decompress before use (see **Reproduce** below). All tool output here was produced from the raw image.
+- The ReFS disk image is not in this folder: it is `images/github_samples/win11refstestmftecmd.raw` in the pack
+  `refs-main.tar.zst` of the Zenodo record [10.5281/zenodo.24747110](https://doi.org/10.5281/zenodo.24747110) (see
+  **Reproduce** below). All tool output here was produced from the raw image.
+
+> The images are sparse files: most of each image is empty space. Extract them with GNU tar (on macOS `gtar`) onto a
+> file system with sparse files (ext4, XFS, Btrfs, ZFS, APFS; on Windows, inside WSL2), and copy them only with
+> `cp --sparse=always`, `rsync --sparse` or `tar -S`. Otherwise each image takes its full size: 2 TB or 15 TB for the
+> large ones.
+
 - `provenance/`
   - `commands.md` — create / format / `createjournal` / populate / export / unmount, verified
     against the on-disk tree.
@@ -37,10 +44,13 @@ the journal was created with `fsutil usn createjournal` before population).
 ## Reproduce (from the repo root)
 
 ```bash
-cd analysis/samples/disks/win11refstestmftecmd
-git lfs pull --include "analysis/samples/disks/win11refstestmftecmd/*" && zstd -d win11refstestmftecmd.raw.zst && cd -   # fetch + decompress -> win11refstestmftecmd.raw
-python3 refsanalysis.py analysis/samples/disks/win11refstestmftecmd/win11refstestmftecmd.raw usn
-python3 refsanalysis.py analysis/samples/disks/win11refstestmftecmd/win11refstestmftecmd.raw usn -v
+# refs-main.tar.zst from https://doi.org/10.5281/zenodo.24747110, extracted with GNU tar (see ../../README.md):
+zstd -dc refs-main.tar.zst | tar -xSf -
+IMG=refs-main/images/github_samples/win11refstestmftecmd.raw
+python3 forefst.py      "$IMG" usn --stats
+# refsanalysis 1.14.0 runs only with forefst 1.14.0: take both from the v1.14 release
+python3 refsanalysis.py "$IMG" forefst usn
+python3 refsanalysis.py "$IMG" forefst usn -v
 # compare the tool's output to provenance/usn_readjournal_export.txt (fsutil's own readjournal)
 ```
 

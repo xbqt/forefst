@@ -247,6 +247,7 @@ def make_msb_page(rows, is_inner=False, cluster_size=4096,
     """
     page = bytearray(cluster_size)
     page[0:4] = b"MSB+"
+    page[4] = 2                     # 1.14.2 (item 3.5): the page-header version, 2 on every real page; `integrity` tests it
     thoff = 0x60
     struct.pack_into("<I", page, 0x50, thoff - 0x50)
 

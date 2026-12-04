@@ -14,8 +14,15 @@ exercise).
 
 ## Layout
 
-- `win11refs2tsnapshots.raw.zst` — the ReFS disk image: a zstd archive (`zstd --ultra -22`) stored via Git LFS.
-  Decompress before use (see **Reproduce** below). All tool output here was produced from the raw image.
+- The ReFS disk image is not in this folder: it is `images/github_samples/win11refs2tsnapshots.raw` in the pack
+  `refs-main.tar.zst` of the Zenodo record [10.5281/zenodo.24747110](https://doi.org/10.5281/zenodo.24747110) (see
+  **Reproduce** below). All tool output here was produced from the raw image.
+
+> The images are sparse files: most of each image is empty space. Extract them with GNU tar (on macOS `gtar`) onto a
+> file system with sparse files (ext4, XFS, Btrfs, ZFS, APFS; on Windows, inside WSL2), and copy them only with
+> `cp --sparse=always`, `rsync --sparse` or `tar -S`. Otherwise each image takes its full size: 2 TB or 15 TB for the
+> large ones.
+
 - `provenance/`
   - `commands.md` — curated creation / populate / **stream-snapshot** / unmount commands, verified
     against the on-disk tree.
@@ -31,8 +38,9 @@ exercise).
 ## Reproduce (from the repo root)
 
 ```bash
-cd analysis/samples/disks/win11refs2tsnapshots
-git lfs pull --include "analysis/samples/disks/win11refs2tsnapshots/*" && zstd -d win11refs2tsnapshots.raw.zst && cd -   # fetch + decompress -> win11refs2tsnapshots.raw
-python3 forefst.py      analysis/samples/disks/win11refs2tsnapshots/win11refs2tsnapshots.raw --summary-plus
-python3 refsanalysis.py analysis/samples/disks/win11refs2tsnapshots/win11refs2tsnapshots.raw snapshots
+# refs-main.tar.zst from https://doi.org/10.5281/zenodo.24747110, extracted with GNU tar (see ../../README.md):
+zstd -dc refs-main.tar.zst | tar -xSf -
+IMG=refs-main/images/github_samples/win11refs2tsnapshots.raw
+python3 forefst.py      "$IMG" summary
+python3 forefst.py      "$IMG" snapshots
 ```

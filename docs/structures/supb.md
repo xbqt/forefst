@@ -18,9 +18,12 @@ the volume ([Location and copies](#location-and-copies)).
 | 0x70 | 4 | Checkpoint refs offset (u32) | Byte offset to checkpoint LCN list; typically 0xC0 |
 | 0x74 | 4 | Checkpoint refs count (u32) | Always 2 |
 | 0x78 | 4 | Self-descriptor offset (u32) | Offset to the SUPB self-descriptor: 0xD0 on every copy measured |
-| 0x7C | 4 | Self-descriptor length (u32) | 0x68 (v3.4), 0x30 (v3.14 CRC64), 0x48 (SHA-256) |
+| 0x7C | 4 | Self-descriptor length (u32) | 0x30 (CRC64) or 0x48 (SHA-256) on a volume formatted at 3.10 or later; 0x68 on a volume formatted at 3.4, 3.7 or 3.9, upgraded or not ([Self-descriptor](#self-descriptor)) |
+| 0x80 | 64 | Not decoded | Zero on every copy measured |
 | 0xC0 | 8 | Checkpoint LCN 1 (u64) | At offset specified by +0x70 |
 | 0xC8 | 8 | Checkpoint LCN 2 (u64) | Second checkpoint location |
+| 0xD0 | +0x7C | Self-descriptor | The copy's own location and its self-checksum ([Self-descriptor](#self-descriptor)) |
+| after the self-descriptor | to the cluster's end | Not decoded | Zero on every copy measured |
 
 ## Location and copies
 
@@ -46,13 +49,15 @@ In practice the authoritative copy is the primary when it passes its tests, othe
 
 ## Self-descriptor
 
-The self-descriptor length varies by checksum configuration:
+The self-descriptor length follows the format the volume was created at and its checksum type:
 
-| Configuration | Self-descriptor length |
-|---------------|----------------------|
-| v3.4 | 0x68 (104 bytes) |
-| v3.14 CRC64 | 0x30 (48 bytes) |
+| Volume | Self-descriptor length |
+|--------|----------------------|
+| Formatted at 3.10 or later (3.14), CRC64 | 0x30 (48 bytes) |
 | SHA-256 | 0x48 (72 bytes) |
+| Formatted at 3.4, 3.7 or 3.9 | 0x68 (104 bytes) |
+
+An upgrade does not change it: a volume upgraded to 3.14 keeps 0x68, so the length does not tell the current version.
 
 Each SUPB copy carries a **cluster-size-dependent self-checksum**: a `LcnWithChecksum` self-descriptor at SUPB+0xD0.
 
@@ -67,7 +72,7 @@ unchecked**: the self-checksum IS verified at mount (`ValidateSuperBlock` → `C
 
 A copy that fails its self-checksum is not chosen. After the choice the mount rewrites every other copy from the
 chosen one — copied, re-stamped `SUPB`, re-checksummed and written back — unless both other copies are valid with the
-same +0x68, or the device is write-protected (26100.8115, read once). On the volume measured, the checkpoint activity
+same +0x68, or the device is write-protected (Windows 11 24H2, read once). On the volume measured, the checkpoint activity
 of that mount also advanced the checkpoint's virtual clock.
 
 See [Redundancy](../concepts/redundancy.md) for the self-heal mechanism.
@@ -114,17 +119,17 @@ are measured on the disk across the corpus and corroborated in the driver.
 `CmsVolume::ReadSuperBlock` computes the backup locations, reads the copies in the order LCN 0x1E, N−2, N−3 and keeps
 the first that passes its tests. A later valid copy replaces it only when `ChooseSuperBlock` ranks it higher by +0x68
 and the copy kept is not the primary, so a primary that passes is read whatever the backups hold and +0x68 orders
-only the two backups (a tie keeps N−2). Read twice on 17134, 26100.8115, .9444, .9549 and Insider 29574, the primary
+only the two backups (a tie keeps N−2). Read twice on Windows 10 1803, Windows 11 24H2 and an Insider build, the primary
 test in the disassembly of all five.
 
 The self-checksum at SUPB+0xD0 was proven by recomputation to be cluster-size-dependent (CRC32-C/4B on 4K, CRC64/8B
 on 64K, SHA-256/32B on SHA-256), verified at mount via `ValidateSuperBlock` → `ComputeOrVerifySelfChecksumBlock`,
 with fallback to a backup and the post-choice rewrite of the other copies.
 
-The counts behind the text: the generation at SUPB+0x68 reads 1, and the self-descriptor offset at +0x78 reads 0xD0,
-on 372 of 372 copies of 124 volumes.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 
-<!-- findings: FS_CHKP_005, FS_SUPB_001, FS_SUPB_002, FS_SUPB_003, FS_SUPB_004, FS_SUPB_005, FS_SUPB_007,
+<!-- findings: FS_CHKP_005, FS_SUPB_001, FS_SUPB_002, FS_SUPB_003, FS_SUPB_004, FS_SUPB_005, FS_SUPB_006, FS_SUPB_007,
                FS_SUPB_RA_003, FS_UPGD_RA_001 -->

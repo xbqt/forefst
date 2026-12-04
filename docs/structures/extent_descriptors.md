@@ -149,6 +149,8 @@ other, never both.
 
 ### $DATA sub-record header (offsets are the v3.7+ layout)
 
+**Header** (136 bytes, 0x88: the inner header size at +0x00):
+
 | Offset (v3.7+) | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | Inner header size (u32) | Typically 0x88 (all versions) |
@@ -158,7 +160,7 @@ other, never both.
 | 0x38 | 8 | Stream size (u64) | Logical file size |
 | 0x40 | 8 | Valid data length (u64) | -- |
 | 0x48 | 8 | Disk allocated (u64) | What this stream's own extents cover (see below) |
-| 0x50 | 4 | Stream flags (u32) | bit 31 = the stream is sparse, bit 30 = it is encrypted ([$DATA](../attributes/DATA.md)); the low 16 bits read 1, not decoded |
+| 0x50 | 4 | Stream flags (u32) | bit 31 = the stream is sparse, bit 30 = it is encrypted ([$DATA](../attributes/DATA.md)); the low 16 bits read 1 in every row an index lists (a copy left unlisted in a page can read 0), not decoded |
 | 0x54 | 4 | (not decoded) | 0 |
 
 On **ReFS v3.4** the four size fields shift **+4** (total allocated 0x34, stream size **0x3C**, valid data
@@ -190,15 +192,17 @@ file's own `$DATA` record, at offset `0x88` of that record. A file with a single
 array because the node holds one row; a fragmented or large file needs more, and then the node framing has
 to be read.
 
-The node begins with a 40-byte header:
+The node begins with a header (40 bytes):
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | +0x00 | 4 | Header size | `0x28` — identifies the node |
 | +0x04 | 4 | End of the rows | Every row the index array of a valid node names lies in [+0x28, +0x04), on every node reading measured (live files and deleted remnants) |
 | +0x0C | 1 | Node level | `0` = leaf: the rows **are** extent records. Non-zero = the rows point at a child page |
+| +0x0D | 1 | Node flags | Bit 0x8: the index words hold each row's file VCN as its distance from `+0x18`; the other bits as on a [B+-tree page](btree_node.md) |
 | +0x10 | 4 | Key-index array **start** | Offset, relative to the node, of the row-pointer array |
 | +0x14 | 4 | Row count | Rows on this node |
+| +0x18 | 8 | Key base | With bit 0x8 at `+0x0D`, the base the index words are measured from |
 | +0x20 | 4 | Key-index array **end** | One past the last entry |
 | +0x24 | 4 | — | 0 on every node measured |
 
@@ -208,10 +212,9 @@ subtracting `4 × row_count` from a value at `+0x20` gives the same answer on a 
 cannot tell a damaged header from a good one, and it treats `+0x20` as an 8-byte field when `+0x24` is a
 separate word.
 
-Rows are addressed by that **trailing index** of 4-byte slots — a 2-byte row offset plus a 2-byte word that
-is **not reliably the row's file VCN**: it reads `0xFFFF` on **leaf rows of a few images whose own file VCN is
-below 0xFFFF**, and the file VCN's low 16 bits on every row of the four public v3.14 samples.
-Read the file VCN from inside the row. Worked case, on a v3.7 volume: OID 0x701, sub_id 0x1000, count 1, key-index
+Rows are addressed by that **trailing index** of 4-byte slots — a 2-byte row offset plus a 2-byte word: on an
+extent map whose node carries bit 0x8, the index word is the row's file VCN minus the node's base (`+0x18`), so the
+VCN itself when the base is 0; without the bit it is `0xFFFF`. Read the file VCN from inside the row. Worked case, on a v3.7 volume: OID 0x701, sub_id 0x1000, count 1, key-index
 bytes `28 00 ff ff` — row offset 0x28, the word 0xFFFF, and that row's file VCN is 0 with run 1.
 
 Two further consequences for anyone walking these rows:
@@ -252,18 +255,18 @@ Every extent map is the same B+-tree node. forefst has three readings of it and 
    the reading that answers;
 3. a positional reading of the rows as a contiguous array.
 
-On the corpus the node walk decodes about 99 % of the extent-backed streams and the index-array reading
-about 1 %; the positional reading decodes none. A share is a property of the order the readings are tried in,
-not of the volume. The counts are in the Evidence section.
+The node walk decodes nearly every extent-backed stream and the index-array reading the rest (the 3.4
+records); the positional reading decodes none. A share is a property of the order the readings are tried in,
+not of the volume.
 
 **Where the `$DATA` holder sits** is a separate question:
 
-| holder location | share of the streams |
+| holder location | how common |
 |---|---|
-| the object's embedded attribute tree | about 38 % |
-| a separate record in the home object's tree | about 35 % |
-| a separate record in the directory's own tree | about 25 % |
-| inline in the name row | about 2 % |
+| the object's embedded attribute tree | common |
+| a separate record in the home object's tree | common |
+| a separate record in the directory's own tree | common |
+| inline in the name row | rare |
 
 A reader cannot choose how to parse a map from where the record lives: it reads the node the record contains.
 
@@ -321,26 +324,12 @@ same as a file's own zeros; `extract` names such ranges — see the note on imag
 ## Evidence
 
 The reading shares are measured through the shipped order (node walk, then index array, then positional
-array) over 117 readable images and 261,339 extent-backed streams:
+array) over every readable test volume; a few streams were not attributed to a reading. A share measured under
+another order is a different number, so any figure must name the order it was taken under.
 
-| reading | streams | share |
-|---|---|---|
-| the node walk through the key index | 259,033 | 99.1 % |
-| the embedded index-array reading | 2,251 | 0.9 % |
-| the positional (contiguous-array) reading | 0 | 0.0 % |
-
-55 streams were not attributed to a reading. A share measured under another order is a different number, so
-any figure must name the order it was taken under.
-
-The holder-location counts are a raw-disk census of 102 images and 109,588 extent-backed streams, every one
-attributed; 139 of those streams have maps that outgrow one node:
-
-| holder location | streams | share |
-|---|---|---|
-| the object's embedded attribute tree | 41,362 | 37.7 % |
-| a separate record in the home object's tree | 38,187 | 34.8 % |
-| a separate record in the directory's own tree | 27,482 | 25.1 % |
-| inline in the name row | 2,557 | 2.3 % |
+An extent map's holder can sit in four places: the object's embedded attribute tree, a separate record in the home
+object's tree, a separate record in the directory's own tree, or inline in the name row; the first three are all
+common, the inline form is rare, and a map can outgrow one node.
 
 The extent record's fixed part (VLCN at `0x00`, flags at `0x08`, record size at `0x0A`, file VCN at `0x0C`,
 run length at `0x14`) is decoded from the disk and corroborated in the driver: `CmsStream::LookupAllocation`
@@ -357,14 +346,12 @@ Snapshot and copy-on-write `$DATA` use the same extent format: the driver reads 
 
 The checksum appended to an integrity record is CRC32-C (Castagnoli, poly `0x82f63b78`) of the 4 KiB
 cluster: confirmed in the driver — the `crc32c_4096` kernels via `ComputeOneChecksum` (which uses the
-4096-byte path only when the span is one cluster) — and on disk: every one of the 55,586 checksummed clusters
-in 189 files on `win11refstestmftecmd` matches its stored CRC-32C, and 3,929 of 3,929 on a v3.4 integrity
-volume (a cross-algorithm control ruled out plain CRC-32 and CRC64). On `win11refs2g_setintegritystreams1`,
-204 of 209 integrity files also hold runs without a CRC slot.
+4096-byte path only when the span is one cluster) — and on disk: every checksummed cluster measured matches its stored CRC-32C, on v3.14 and v3.4 integrity volumes (a
+cross-algorithm control ruled out plain CRC-32 and CRC64). An integrity file can also hold runs without a CRC slot.
 
 The sparse-hole entry is identified by **flags bit 0x20**, and that bit alone: a hole's VLCN *mirrors its
 file VCN*, so it is usually non-zero (for example `file_vcn=1, VLCN=0x1, run=25343, flags=0x180060`).
-Measured across all six extent-decoding paths on four volumes — 8,864 accepted records — every record
+Measured across all six extent-decoding paths on the volumes measured, every record
 carrying `VLCN == 0` also carries bit 0x20, and records carry bit 0x20 without a zero VLCN, so the flag is
 the discriminator. A hole's run is zero-filled and never read from disk.
 
@@ -383,25 +370,8 @@ case of a fully sparse file and the key shape of an extent-backed named stream's
 `0x10`, key size `0x50`, attribute type `0x0003`) are registered findings, each with its evidence tier and witness in the claim register; so are
 the page's remaining field-level statements.
 
-The other counts behind the text:
-
-- the VLCN check: on one 4 GB volume (`win11bidule`) a decoder that stopped at the first "implausible" VLCN hid
-  the contents of 583 of its 629 files; with the check corrected, 608 of 629 match the volume's own SHA-256
-  inventory, and with the node walk 629 of 629 (the last 21 are all larger than 1 MB);
-- the record size `24 + (bit 0x80 ? run*4 : 0)`: 48,474 extent records on 40 volumes, no exception;
-- bit 0x10: the lab volume's files extract byte-exact only under the rule (7 of 7); the real installation's
-  clear-bit runs hold another file's bytes in 693 runs;
-- the aligned step, on `win11refstestmftecmd`, over the 23 files a record-by-record walk reached: the aligned
-  step reaches all 142 checksummed clusters there, the record size only 127, and 29 of 29 stops after a 28-byte
-  record find a valid record at +32; `integrity --checksums`, following the key index and child pages, reads
-  55,586 checksummed clusters in 189 files on that volume, every one matching its stored CRC-32C;
-- the node's `+0x04`: 1,169,631 node readings on 141 volumes, 0 rows outside [+0x28, +0x04); a zeroed index array
-  with a surviving header on 118 node readings of 21 volumes;
-- the key-index word: `0xFFFF` on 1,364 leaf rows of three images whose own file VCN is below 0xFFFF; the file
-  VCN's low 16 bits on 345 of 345 rows of the four public v3.14 samples; the worked case is `win1121h2test`;
-- `0x28 + 24 × count` disagrees with `u32@ihdr+0x04` on 486 of 2,172 extent-node headers (the unindexed slot
-  example: `win11refs2g_sha256checksums` OID 0x707); rows are out of key-index order on 961 of 1,865 multi-row
-  nodes.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) to trace these statements to the exact images and measurements in
 `analysis/`.

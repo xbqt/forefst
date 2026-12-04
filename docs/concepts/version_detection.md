@@ -27,7 +27,7 @@ on that difference.
   measured, its first Windows 11 mount changed this field from `0x0304` to `0x030E` (3.4 to 3.14), so on its own it
   tells you the *current* version but hides the volume's origin.
 - The **VBR format-time fields** — the checksum-algorithm selector at **0x2A** and the Extended GUID at
-  **0x48** — are written at format: no boot-sector write path of refs.sys 26100.9444 assigns them (`refsutil
+  **0x48** — are written at format: no boot-sector write path of Windows 11 24H2 assigns them (`refsutil
   fixboot` rewrites both), and both kept their values across the two upgrades measured (3.4 to 3.14, 3.9 to 3.14).
   They record how the volume was formatted.
 - The volume flags at **0x2C** are not one of them: refs.sys writes them at run time, although their format bits 0x20
@@ -48,16 +48,16 @@ Read four fields, in order, and classify from their combination:
    `0x030A` = v3.10, `0x030E` = v3.14.
 
    The version is tested at mount by `RefsMountVolume`, not by the boot-sector check `RefsIsBootSectorOurs`: major 3
-   and a minor of at most 4 on refs.sys 17134, at most 0xE on 26100.9444 (one driver reading). A volume outside that
-   range does not mount.
-2. **VBR checksum-algorithm selector (0x2A)** — set at format time: no boot-sector write path of refs.sys 26100.9444
+   and a minor of at most 14 on the Windows 11 24H2 driver, at most 4 on the Windows 10 (1803) driver. A volume
+   outside that range does not mount. Insider builds (development builds; may change): the drivers read accept minor 15.
+2. **VBR checksum-algorithm selector (0x2A)** — set at format time: no boot-sector write path of Windows 11 24H2
    assigns it, and it kept its value across the two upgrades measured (`refsutil fixboot` does rewrite it). Values:
    - `0x0000` on the volumes formatted at 3.4 to 3.9 (not read there: their pages carry CRC64);
    - `0x0002` = CRC64;
    - `0x0004` = SHA-256.
 
-   The 26100 and Insider drivers read it only when the flags at 0x2C carry 0x40, and otherwise use CRC64 whatever 0x2A
-   holds; 17134 never reads it. Because an upgrade leaves it as it was, it is a good discriminator of the original
+   The Windows 11 24H2 and Insider drivers read it only when the flags at 0x2C carry 0x40, and otherwise use CRC64 whatever 0x2A
+   holds; Windows 10 1803 never reads it. Because an upgrade leaves it as it was, it is a good discriminator of the original
    format era.
 3. **VBR volume flags (0x2C)** — its bits 0x20 and 0x40 come from the format and were the same before and after the
    two upgrades measured; refs.sys sets and clears other bits at run time (0x02 at a writable mount; 0x01, 0x10,
@@ -137,9 +137,9 @@ The **CHKP version echo at 0x50** is a particularly clear marker: native v3.10+ 
 (`minor << 16 | major`, e.g. `0x000E0003` for v3.14), while upgraded and legacy volumes leave it zero — so the field
 both confirms the native format and restates the version independently of 0x28.
 
-The format a volume was created at also decides a capability, though not through the checkpoint flag: refs.sys 26100
+The format a volume was created at also decides a capability, though not through the checkpoint flag: Windows 11 24H2
 supports **hard links** exactly when the boot-sector flags (`+0x2C`) carry bit 0x20 (`InitializeVcbFromBootSector` /
-`RefsHardlinksSupported`, read on 26100.9444 and .8115; 17134 has no such switch). On the corpus the bit is:
+`RefsHardlinksSupported`, read on Windows 11 24H2; Windows 10 1803 has no such switch). On the corpus the bit is:
 
 - set on every volume natively formatted at 3.7 or later, except one whose boot sector `refsutil fixboot` rewrote;
 - clear on 3.4 volumes and on those upgraded from 3.4;
@@ -150,7 +150,7 @@ The full capability comparison is on the [Version Evolution](version_evolution.m
 The tools also test the boot sector's version: one that is not 3.x with a minor of at most 14, or that
 `$VOLUME_INFORMATION` does not corroborate on a volume with no upgrade evidence, makes `summary` state the volume
 `VERSION CONTRADICTED - the boot sector is not corroborated` and exit 2 (`fastsummary`, `integrity` and
-`refsanalysis boot --verify` make the same test; the other commands read the volume the same way and keep their
+`structure boot --verify` make the same test; the other commands read the volume the same way and keep their
 exit code).
 
 ## Features are declared before they are activated
@@ -186,14 +186,14 @@ while its references carry CRC64.
 - **The three volume states** (original `0x002`, upgraded `0x602`, native `0x682`) and the native-format marker bit
   `0x080` are read in the driver and re-measured across the corpus. The CHKP flags at CHKP+0x78 are read by
   `ValidateCheckpointRecord` (tested for `0x200` indirect-root mode and the other feature bits), and the checkpoint
-  is selected in `ReadLatestCheckpoint` (17134 calls `ChooseCheckpointRecord` there).
+  is selected in `ReadLatestCheckpoint` (Windows 10 1803 calls `ChooseCheckpointRecord` there).
 - **The boot sector** is checked by `RefsIsBootSectorOurs` (signature, checksum and geometry bounds; read by
   `ReadBootSectorForMount`, geometry extracted by `InitializeVcbFromBootSector`); the version is tested in
   `RefsMountVolume`.
 - **The flag patterns** were confirmed invariant within each category across the corpus, and the wider flag set
   (`0x0082`, `0x07b2`, `0x2682` / `0x2602`) was observed but does not disturb the discriminating bits.
-- **The CRC64 page references** of the volumes formatted at 3.4 to 3.9: all 156 root references of the 12 such
-  volumes in the corpus declare checksum type 2.
+- **The CRC64 page references** of the volumes formatted at 3.4 to 3.9: every root reference of those volumes
+  measured declares checksum type 2.
 - **The upgrade markers** come from two upgrades: one from 3.4 to 3.14, one from 3.9 to 3.14.
 
 See [how this was verified](../methodology.md) to trace these statements to the exact

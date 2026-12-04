@@ -1,7 +1,7 @@
 {
  "id": "file_record_win11refstestmftecmd",
  "generated_by": "analysis/tools/analysis_scripts/gen_hex_figures.py",
- "decoded_by": "forefst 1.14.1 (forefstdev/forefst.py)",
+ "decoded_by": "forefst 1.14.2 (forefstdev/forefst.py)",
  "title": "An example record of a 128-byte file whose data is inline (440 bytes), read with forefst.",
  "image": {
   "name": "win11refstestmftecmd.raw",
@@ -52,7 +52,7 @@
   {
    "off": "0x06",
    "len": 2,
-   "name": "Not decoded",
+   "name": "Schema value",
    "frame": null,
    "group": null,
    "bytes": "01 00",
@@ -154,7 +154,7 @@
   {
    "off": "0x18",
    "len": 8,
-   "name": "Leaf-page count",
+   "name": "Pages below the root",
    "frame": null,
    "group": null,
    "bytes": "00 00 00 00 00 00 00 00",
@@ -668,7 +668,7 @@
    "frame": "$DATA value+0x04",
    "group": "0xA8+",
    "bytes": "b0 00 00 00",
-   "value": "0xb0 (176): the value length - 12",
+   "value": "0xb0 (176): the size of the content that follows the header",
    "decoder": "forefst.le16/le32/le64",
    "slot": 6,
    "link": {

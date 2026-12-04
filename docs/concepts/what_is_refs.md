@@ -98,7 +98,7 @@ observed only on 3.14 volumes ([Version Evolution](version_evolution.md#capabili
   Block cloning and sparse VDL make creating, merging and expanding virtual disks (`.vhdx`) much faster.
 - **Windows 10 and 11.** Since Windows 10 version 1709, only the Enterprise and Pro for Workstations editions
   can create a ReFS volume; the other editions read and write existing ones.
-- **Dev Drive.** From Windows 11 build 22621.2338, on every edition, a *Dev Drive* is a ReFS volume formatted
+- **Dev Drive.** From the September 2023 update of Windows 11 22H2 (and in 23H2 and later), on every edition, a *Dev Drive* is a ReFS volume formatted
   for source trees, package caches and build output: at least 50 GB, never the C: drive, never on a
   removable disk, with block cloning from Windows 11 24H2 and Windows Server 2025. Microsoft documents the
   Dev Drive designation, its *trusted* state and its filter policy as kept by the machine (the trust flag in
@@ -108,10 +108,10 @@ observed only on 3.14 volumes ([Version Evolution](version_evolution.md#capabili
   (Microsoft's feature table lists it as not bootable). Windows Server Insider builds do:
   - Microsoft announced ReFS boot for Windows Server Insiders in February 2026
     ([Announcing ReFS Boot for Windows Server Insiders](https://techcommunity.microsoft.com/blog/windowsservernewsandbestpractices/announcing-refs-boot-for-windows-server-insiders/4496592));
-  - the test corpus holds one such boot volume, the C: drive of a Windows Server Insider 29574 machine (its own
-    registry names the edition: Windows Server, build 29574);
-  - the Insider drivers read (29574, 29659 and 29683) carry the boot-volume code, with a volume attestation by TPM
-    or certificate that the 26100 drivers do not have.
+  - one test volume is such a boot volume, the C: drive of a machine that runs a Windows Server Insider build (its own
+    registry names the edition: Windows Server);
+  - the Insider drivers read carry the boot-volume code, with a volume attestation by TPM
+    or certificate that the Windows 11 24H2 drivers do not have.
 
 ## Versions
 

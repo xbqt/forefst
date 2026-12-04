@@ -10,24 +10,35 @@ Each entry fixes the key-comparison rules that let the generic B+-tree engine or
 |--------|------|-------|-------------|
 | 0x00 | 4 | Schema ID (u32) | Unique schema identifier — the whole key |
 
-The row's own `key_len` field reads **4**, on every Schema-Table row measured: 598 rows over 10 volumes
-spanning formats 3.4, 3.7, 3.9, 3.10, 3.14 (4 KiB and 64 KiB clusters, SHA-256), an Insider build and an
-upgraded volume — key-length histogram `{4: 598}`, **0 rows with an 8-byte key**. A key reads as the bare
+The row's own `key_len` field reads **4**, on every Schema-Table row measured,
+over formats 3.4, 3.7, 3.9, 3.10, 3.14 (4 KiB and 64 KiB clusters, SHA-256), an Insider build and an upgraded volume:
+**no row has an 8-byte key**. A key reads as the bare
 schema id (`04000000`, `10010000`); there is no zero-padding word inside it.
 
 ## Value — schema definition (80 bytes, 20 × u32)
 
-Each entry's value is an 80-byte definition (20 × u32) describing the table's layout. It is byte-identical across versions for a given schema ID. Notable fields:
+Each entry's value is an 80-byte definition (20 × u32) describing the table's layout: a 0x18-byte head (`u32[0]` the
+definition's size, `u32[1]` the descriptor's offset) and a 0x38-byte descriptor. The definition is the same for a
+schema id on volumes of one cluster size and one format era: `u32[15]` is the page size (computed when the schema is
+registered), `u32[16]` a quarter of it on most schemas; a few slots on some schemas follow the driver that first
+wrote the row. Notable fields:
 
 | Field | Byte | Meaning |
 |-------|------|---------|
 | `u32[0]` | +0x00 | Definition size (0x50) |
-| `u32[1]` | +0x04 | Key-descriptor size (0x18, constant) |
-| `u32[6]` | +0x18 | Value-descriptor size (0x38, constant) |
+| `u32[1]` | +0x04 | The descriptor's offset (0x18) |
+| `u32[6]` | +0x18 | The descriptor's size, 0x38 (by one reading; the driver requires the value) |
 | `u32[7]` | +0x1C | Key-comparison-rules selector (see below) |
-| `u32[9]` | +0x24 | Self schema ID |
+| `u32[8]` | +0x20 | The value a new table root takes at +0x06 ([B+-tree page](btree_node.md)) |
+| `u32[9]` / `u32[10]` | +0x24 / +0x28 | The schema id, written when the schema is registered |
 | `u32[13]` | +0x34 | Root-data size: 0x80 for the file and directory record tables (the `$SI`: 124 bytes, 116 on 3.4), 0x60 for a data stream's table |
-| `u32[18]` | +0x48 | System flag (0x01) |
+| `u32[15]` | +0x3C | The page size (0x4000 on a 4 KiB-cluster volume, 0x10000 on a 64 KiB one) |
+| `u32[16]` | +0x40 | A quarter of the page size on most schemas |
+| `u32[17]` | +0x44 | Flags: 0x1 selects other key rules and another insert path, 0x2 is the flag a node's +0x0D bit 0x4 follows, 0x4 marks the stream tables (key rules 0xB, and 0x2 with it) |
+| `u32[18]` | +0x48 | 0x01 (with a feature) |
+
+A table root's +0x00 is 0x28 + `u32[13]` (where the node header starts), its +0x0C / +0x10 the schema ids the driver
+checks (`u32[10]` / `u32[9]`).
 
 The field that fixes "the key-comparison rules" is **`u32[7]` (byte +0x1C) — the key-comparison-rules selector**, a small enum (disk-observed 1..0x11 across schemas), **not a bitfield**. The driver bounds-checks it `< 0x15` and uses it to index a key-rules dispatch table. For 0xe040 (Parent-Child Table) it is `8` → `CmsRulesPARENT_CHILD_LINK`; for 0xe0c0 (Container Table) it is `10`; for 0xe130 (Heat Engine) it is `17`. The schema object is registered by `RegisterSchema`; the rules table is read by `GetKeyRulesInternal`.
 
@@ -105,7 +116,7 @@ table of its own, in its `$DATA` record.
 | 0x140 | The security-descriptor table (OID 0x530) | v3.4-Insider |
 | 0x150 | The volume-information tables (OIDs 0x500 / 0x501) | v3.4-Insider |
 | 0x160 | The reparse index (OIDs 0x540 / 0x541) | v3.4-Insider |
-| 0x110 / 0x170 / 0x120 | An older set for a file's record / a directory's own row / a data stream, used by the 17134 driver on a volume whose boot sector lacks flag 0x04 ([VBR](vbr.md)); no corpus object carries them | v3.4-Insider |
+| 0x110 / 0x170 / 0x120 | An older set for a file's record / a directory's own row / a data stream, used by the Windows 10 1803 driver on a volume whose boot sector lacks flag 0x04 ([VBR](vbr.md)); no corpus object carries them | v3.4-Insider |
 | 0x1B0 | Registered with the shape of a file's record table; no driver code read uses it and no corpus object carries it: its role is not read | v3.7-Insider |
 | 0x004 | Legacy fixed-format (descriptor_size=0x50) | v3.4-v3.10 |
 | 0x006 | Legacy variable-format (anomalous properties) | v3.4-v3.10 |
@@ -118,8 +129,8 @@ The driver picks the file, directory and data-stream ids when it mounts the volu
 - An object created under an older format keeps its old id until it is opened on a volume of format 3.6 or later. The
   driver then moves its table to the current id: it rewrites the id, or re-keys the table's rows when the key format
   changed.
-- So a volume upgraded from 3.4 to 3.14 holds both: on the upgraded volumes of the test corpus, 1,221 file records and
-  199 directory own rows still carry an older id.
+- So a volume upgraded from 3.4 to 3.14 holds both: on the upgraded volumes measured, file records and directory own
+  rows still carry an older id.
 
 For an examiner, the id therefore says under which format an object was created or last converted, not what the
 object holds. A file record with schema 0x1E0 is an ordinary 3.11+ file; it does not mean the file has an extended
@@ -180,13 +191,13 @@ the stream-set schemas 0x120 / 0x1A0 (why they differ is not read). `u32[7]` is 
 The measurements and readings behind the text:
 
 - The roles: the mount's three slots (file, data stream, directory) set by format version in `RefsMountVolume`, on
-  every driver build read (17134 to Insider 29683); the upgrade on open in `OpenRefsObjectForFcb` (26100.9444); 0x140 created for
-  OID 0x530 by `RefsSecurityInitialize`, 0x150 / 0x160 by `InitializeVolumeInfoTable` / `InitializeReparseIndexTable` (26100.9444);
-  0x110 / 0x120 / 0x170 used by 17134 only without the boot-sector flag 0x04.
-- On disk: every record of the 124 ReFS volumes of the corpus (820,293 records) carries its format's id, the older ids
+  every driver build read (Windows 10 1803 to an Insider build); the upgrade on open in `OpenRefsObjectForFcb` (Windows 11 24H2); 0x140 created for
+  OID 0x530 by `RefsSecurityInitialize`, 0x150 / 0x160 by `InitializeVolumeInfoTable` / `InitializeReparseIndexTable` (Windows 11 24H2);
+  0x110 / 0x120 / 0x170 used by Windows 10 1803 only without the boot-sector flag 0x04.
+- On disk: every record of the test volumes carries its format's id, the older ids
   only on volumes upgraded to 3.14; no object carries 0x110, 0x120, 0x170 or 0x1B0. The roots of OIDs 0x500, 0x520,
   0x530, 0x540 and the user directories carry 0x150, 0x130, 0x140, 0x160 and 0x130 on a 3.4, a 3.7 and a 3.14 volume.
-  The data streams' `$DATA` records carry 0x1A0 on 3.7 and 3.10 and 0x200 on 3.14 (3,197 records).
+  The data streams' `$DATA` records carry 0x1A0 on 3.7 and 3.10 and 0x200 on 3.14.
 - The 36 distinct schema IDs and the per-version entry counts are re-measured across the corpus.
 - The "no 8.3 short names" and "no `$SI`-vs-`$FILE_NAME` timestomp cross-check for a single-named file" facts are
   read in the driver; the per-name hard-link exception is measured on disk.

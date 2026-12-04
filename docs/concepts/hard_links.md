@@ -13,15 +13,15 @@ The field at [`$SI`](../attributes/STANDARD_INFORMATION.md) offset 0x70, which t
 * In an **embedded** record (`key_flags` 0x01) it always reads **1**, on every embedded row measured. A file with
   several names does not keep its count here.
 * In a **type-0x40 backing** — the split-out record that carries the file's own `$SI` — it **is** the
-  count. Over the backings measured it reads greater than 1 on **most of them (about 94 %)**, and it equals
-  the number of size-matched names for that `(home, file_id, size)` on **nearly every one (more than 99.8 %)**.
+  count. Over the backings measured it reads greater than 1 on **most of them**, and it equals
+  the number of size-matched names for that `(home, file_id, size)` on **nearly every one**.
   On a lab volume where this project holds `fsutil hardlink` ground truth of **4 / 2 / 1**, the three backings
   read **4 / 2 / 1**.
 
 So the counter exists on disk, and it is trustworthy on backings. It gives the number of names, not the names:
 
 * in an embedded record it reads 1, whatever the file;
-* on the few residual backings (under 0.2 %) it reads 2 while only one name matches the backing's size: a name's
+* on the few residual backings it reads 2 while only one name matches the backing's size: a name's
   cached size can be stale, so check the backing's back-pointers before calling the second name lost;
 * which names share the file is read from the backing's type-0x39 back-pointers, or reconstructed by joining
   directory entries ([below](#the-authoritative-name-list-lives-in-the-backing)). The join also shows what a
@@ -201,7 +201,7 @@ The cache can be wrong **in either direction**, and the two failure modes are no
 | **larger** than the object | Reads past the end of the real content and appends whatever fills the last cluster |
 | **smaller** than the object | **Silently truncates the file** — you get a short file with no error |
 
-Across the corpus this affects **about 0.2 % of the index-entry names** (ReFS 3.7 through 3.14), and both
+On the volumes measured this affects **a small fraction of the index-entry names** (ReFS 3.7 through 3.14), and both
 directions occur: one name caches more than twice its object's size, another about 60 % of it. In every one of
 them the backing's size agrees with the file's own `$DATA` stream size
 and the cached one does not, so the backing's size is confirmed, not only chosen.
@@ -290,10 +290,10 @@ This cannot arise on **ReFS 3.4**, which has no type-0x40 backings and no index-
 |--------|------|----------------|
 | Hard links supported | No (boot-sector bit 0x20 clear) | Yes (bit 0x20 set) |
 | Index-entry type-0x30 value size | 72 bytes (directories only; entries written after an upgrade to 3.14 are 84) | 84 bytes, or 72 when a pre-v3.10 driver wrote it |
-| Driver support routines | absent from the 17134 driver | present in the 26100 and Insider drivers (`RefsLinkFileToSelf`, etc.) |
+| Driver support routines | absent from the Windows 10 1803 driver | present in the Windows 11 24H2 and Insider drivers (`RefsLinkFileToSelf`, etc.) |
 
 refs.sys supports hard links on a volume exactly when its boot-sector flags (`+0x2C`) carry **bit 0x20**
-(`InitializeVcbFromBootSector` / `RefsHardlinksSupported`, read on 26100.9444 and .8115; 17134 has no such
+(`InitializeVcbFromBootSector` / `RefsHardlinksSupported`, read on Windows 11 24H2; Windows 10 1803 has no such
 switch). The bit is set at format time on every volume formatted at 3.7 or later and is clear on 3.4 volumes; an
 upgrade does not set it, so a volume upgraded from 3.4 has no hard-link support while one upgraded from 3.7 or 3.9
 keeps it. On a volume without the bit a multi-name split group should not appear; finding one is an inconsistency
@@ -313,8 +313,8 @@ directory walk (`walk_directory_tree`):
 - it groups the names that share that backing's `(owner, file_id)`.
 
 It reproduces `fsutil hardlink list` (a 4-link group, a 2-link group, and a 1-name survivor), keeps block-clones
-separate, and `refsanalysis summary++` (`HardLinkExtraNames` in its JSON) uses the same resolver. Use the computed
-field for the names; the backing's `$SI+0x70` is an independent check of the count.
+separate, and `refsanalysis summary++` (`HardLinkExtraNames` in its JSON; refsanalysis runs only with forefst
+1.14.0) uses the same resolver. Use the computed field for the names; the backing's `$SI+0x70` is an independent check of the count.
 
 ## Cross-references
 
@@ -345,35 +345,26 @@ and rewrites the existing name as an index entry carrying the identity pair, all
 writes each further name, is in both drivers.
 `RefsConvertToStandardInfoLinkCount` writes the count to the 4-byte `$SI+0x70` slot on every change of the file's
 names (called by `RefsSetLinkInfo` after `RefsAddLink`, by `RefsPosixDeleteLink`, `RefsCommonCleanup` and
-`RefsRemoveOrphanedHardlinkBackPointer`, and by `RefsSetRenameInfo`; read on 26100.9818, the writer present on
-26100.8115, .9444 and Insider 29574, 29683, absent from 17134). `RefsComputeStandardInformationFromFcb` builds a
+`RefsRemoveOrphanedHardlinkBackPointer`, and by `RefsSetRenameInfo`; read in Windows 11 24H2, the writer present in
+Insider builds too and absent from Windows 10 1803). `RefsComputeStandardInformationFromFcb` builds a
 record's `$SI` from its FCB: `$SI+0x70 <- FCB+0xB4`, and `$SI+0x58` is the file's own ordinal (for a directory on
 format 3.10 and earlier, its NextFileId counter `SCB+0x1B8`): the count is the file's own, kept in its FCB. Raw-disk: the mechanism was decoded on the image with `fsutil hardlink list`
 ground truth (hard links occur on many corpus volumes), where one file's four names all share ordinal 3 / home
 `0x600` and another's two names share ordinal 4 / home `0x600`, and their backings read 4 and 2 at `$SI+0x70`, as
-`fsutil` counts them. In name rows `$SI+0x70` is never above 1 (329,120 of 329,120 rows); in backings it is above 1
-on 101,252 of 107,525. The size-matched resolution was validated by an independent oracle reading each name's
+`fsutil` counts them. In name rows `$SI+0x70` is never above 1; in backings it is above 1
+on most rows. The size-matched resolution was validated by an independent oracle reading each name's
 own `value+0x38`: zero over-merge across the image corpus, the `fsutil` control reproduced, and genuine
 multi-name groups preserved. The mechanism, the home-directory back-reference, `$SI+0x70` reading 1 in a name row
 and the count in a backing, the type-0x40 backing key and the `alloc=0` stub form are registered findings.
 
 Per-name MACB divergence was observed on disk against a two-name file whose names carried different Created times.
-The driver explains it (`RefsUpdateFileDupInfo`, read on 26100.8115 and .9444): the file's own record takes a new
+The driver explains it (`RefsUpdateFileDupInfo`, read on Windows 11 24H2): the file's own record takes a new
 time at once, and each name's entry is refreshed only through a handle opened on that name. A lab measurement found
 a `SetFileTime` through one name left **both** rows byte-identical across all 84 bytes, because both names had
 been opened before the image. So equal times on a file's names do **not** show that its times were not changed.
 
-The counts behind the text:
-
-- `$SI+0x70` reads 1 on 329,120 of 329,120 embedded rows over 141 image files (some are copies of one volume);
-- over 107,525 backings on 78 image files it reads greater than 1 on 101,252 (94.2 %; `{2: 91,337, 3: 6,489,
-  4: 2,793, …}`) and equals the number of size-matched names on 107,355 of 107,525 (99.84 %); the 170 residual
-  backings (0.16 %) read 2 with one surviving name;
-- the `fsutil hardlink` ground truth (4 / 2 / 1) is on `win11refs2gtargeted`;
-- the cached size differs from the backing's on 190 of 83,176 index-entry names; the two examples cache 239,973
-  bytes for a 97,673-byte object and 293,302 for a 479,429-byte one;
-- 16,191 split-record rows (over all 117 image paths; 16,164 of 81,760 over 79 distinct volumes) keep their data
-  inline in the backing, all on format 3.11 or later.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) to trace these statements to the exact images and measurements in
 `analysis/`.

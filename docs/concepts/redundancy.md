@@ -11,6 +11,8 @@ difference is what makes them useful to a forensic analyst.
 - The boot sector carries only a weak 16-bit self-checksum and no ordering value, so its backup can drift out of
   sync with the primary and preserve the volume's *original* state.
 
+> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
+
 This page explains how each redundant copy is located, validated, and selected, and what each one lets an analyst
 recover.
 
@@ -49,7 +51,7 @@ page documents the byte layout, including the `totalSectors` field at 0x18 that 
 written, and the version field at 0x28 that the backup can preserve.)
 
 On the corpus the two copies differ on a few volumes: on the upgraded volumes at the checksum and the version only,
-and on the hand-edited volumes at the version, the Extended GUID and the flags (counts in Evidence).
+and on the hand-edited volumes at the version, the Extended GUID and the flags.
 
 ## Superblock — self-checksummed, primary-first, self-healed
 
@@ -82,21 +84,21 @@ fails that copy's checksum, the copy is dropped, and mount overwrites it with th
 
 `CmsVolume::ReadLatestCheckpoint` reads the two checkpoint slots (whose LCNs come from the superblock's
 `+0x70` list) the same way, validating with `ValidateCheckpointRecordCallback` and choosing in its own slot loop
-(17134 calls `ChooseCheckpointRecord` there; the 26100 and Insider builds compare inline). Each slot carries the
+(Windows 10 1803 calls `ChooseCheckpointRecord` there; the Windows 11 24H2 and Insider builds compare inline). Each slot carries the
 **same cluster-size-dependent self-checksum** as the superblock. The rule:
 
 - the slots are read in the order of the superblock's list, and a copy whose self-checksum fails is skipped;
 - a later copy replaces the one kept only when its virtual clock at `+0x60` is **strictly greater**, so a tie
   between two valid copies keeps slot 0 and an invalid higher-clock slot is skipped in favour of the valid one;
-- on the 26100 builds a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify (Insider
-  29574, 29659 and 29683: only a read error rejects; 17134 makes no root check); only when neither copy passes does
+- on Windows 11 24H2 a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify (Insider
+  Insider builds: only a read error rejects; Windows 10 1803 makes no root check); only when neither copy passes does
   a second pass run without the root check;
 - a copy a build rejects for its record is not read: the root count (`+0x90`: more than 4, at most a quarter of the
   record size), the indirect offset table (flag 0x200 at `+0x78`: `+0x94` / `+0x98` inside the record, at least 4
   bytes per root; ReFS 3.11 and later), a root descriptor, or the area at `+0x88` / `+0x8C`;
 - if **both** slots fail, mount fails with a disk-corrupt status (`0xC0000032`).
 
-The copy choice is read on 17134, 26100.8115 to .9974 and Insider 29574, and also on Insider 29659 and 29683.
+The copy choice is read in Windows 10 1803, Windows 11 24H2 and Insider builds.
 
 The alternation is what makes the checkpoint useful to an examiner. Every flush writes the **other**
 slot with `clock+1`, so the just-superseded slot is left intact carrying the **previous consistent
@@ -122,8 +124,8 @@ Besides keeping the volume mountable, each of the three policies leaves a recove
   boot sector has no cross-copy check.
 
   **But this exposes only tampering the driver leaves alone.** A version set *below* the volume's true
-  format is rewritten upward the next time the volume is mounted, and the boot sector's own checksum is
-  recomputed with it. The correction writes **both** copies — the backup first, then the primary — so a
+  format is rewritten upward the next time the volume is mounted (read in the driver, and seen only on images taken
+  after such a mount: no image from before one was held), and the boot sector's own checksum is recomputed with it. The correction writes **both** copies — the backup first, then the primary — so a
   volume edited to an older version and then mounted once carries a boot sector byte-for-byte identical to
   an untouched one, and there is no divergence left for the check above to find. A consistent version field
   is therefore not evidence that the field was never altered; only an edit the driver does not correct
@@ -221,16 +223,8 @@ self-heal — are decompiled via `CmsVolume::ReadSuperBlock` / `ValidateSuperBlo
 (CRC32-C 4 B on 4K, CRC64 8 B on 64K, SHA-256 32 B on SHA-256) is **proven by recomputation** against the stored
 digest across the corpus. The checkpoint copies' root lists are compared on disk on the volumes named above.
 
-The counts behind the text:
-
-- the boot-sector copies differ on 10 of 117 ReFS volumes: on the three upgraded volumes at the checksum and the
-  version only, and on seven hand-edited volumes at the version, the Extended GUID and the flags; the backup sits at
-  (T−1) × bytes per sector on all 117;
-- the downward-version correction rests on the driver reading and on post-mount captures only (the corpus holds no
-  pre-mount image of such an edit);
-- the checkpoint copies decode to the same root list on 25 of the 26 volumes of the first blind audit;
-- a superblock copy rebuilt from any copy that passes equals every other passing copy on 694 of 694 pairs on 117
-  volumes, and every copy's self-descriptor is at `+0xD0` and starts with its own LCN on 351 of 351.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

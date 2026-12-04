@@ -62,10 +62,10 @@ mandatory:
   parser that skips this will misread version-gated fields (see [Version Detection](version_detection.md)).
 - **Checksum algorithm selector** (offset 0x2A) — read only when the volume flags carry 0x40 (volumes formatted at
   3.10 or later): 2 = CRC64, 4 = SHA-256. On the other volumes refs.sys uses CRC64 whatever the field holds, and
-  17134 does not read it at all.
+  Windows 10 1803 does not read it at all.
 - **Page-reference size** — set by the checksum type and the version. A
   [page reference](../structures/page_references.md) inside the B+-trees is 48 bytes with CRC64 and 72 with SHA-256;
-  the checkpoint's own root references are 104 bytes where the volume is at 3.4, 3.7 or 3.9 (17134 writes that size
+  the checkpoint's own root references are 104 bytes where the volume is at 3.4, 3.7 or 3.9 (Windows 10 1803 writes that size
   as a constant, and the 3.7 and 3.9 volumes declare it too). The checkpoint states its root-reference size at
   +0x5C (step 4).
 - **Volume flags** (offset 0x2C) — written by refs.sys at run time; two of its bits, 0x20 (hard links supported) and
@@ -120,7 +120,7 @@ The driver (`ReadLatestCheckpoint`) chooses the copy this way:
   valid copies keeps slot 0;
 - the mount fails only when no copy passes.
 
-On the 26100 builds a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify; see
+In Windows 11 24H2 a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify; see
 [Checkpoint](../structures/chkp.md). The copy chosen is the current consistent state.
 
 Each flush writes the *other* slot with `clock + 1`, so the lower-clock slot is the previous consistent state and a
@@ -174,7 +174,7 @@ physical-start map the chain leads to. It can be read without translation becaus
 LCNs, so every other address can be translated from it. (The Small Allocator,
 root 12, is the other table read at a real LCN.)
 
-The volume is divided into fixed **64 MiB containers**, and a VLCN is a container index in its high
+The volume is divided into **64 MiB containers**, and a VLCN is a container index in its high
 bits and an in-container offset in its low bits. Translation is therefore a shift, a mask, and one table
 lookup:
 
@@ -271,23 +271,18 @@ The chain order and link positions are confirmed on the raw-disk corpus: SUPB at
 end-of-volume backups, the CHKP virtual-clock selection at +0x60, and the 13 roots with roots 7/8/12 at
 real LCNs. The self-checksum and selection logic are confirmed in the driver:
 
-- `RefsIsBootSectorOurs` (VBR; read on 17134, 26100.9444 and Insider 29574);
+- `RefsIsBootSectorOurs` (VBR; read on Windows 10 1803, Windows 11 24H2 and an Insider build);
 - `ValidateSuperBlock` and `ChooseSuperBlock` (the backups' order by +0x68);
-- `ReadLatestCheckpoint` (CHKP selection by +0x60, strictly greater, slot order; read on 17134, 26100.8115 to .9549
-  and Insider 29574);
+- `ReadLatestCheckpoint` (CHKP selection by +0x60, strictly greater, slot order; read on Windows 10 1803, Windows 11 24H2
+  and an Insider build);
 - `GetContainerIdFromRealRange` calling `RealRangeToContainerRange` with `IsValidContainerLcn` for the translation.
 
 The SUPB/CHKP self-checksum being cluster-size-dependent and verified-at-mount (CRC32-C 4B on 4K-cluster, CRC64 8B on
 64K, SHA-256 32B), with the selection rules above and the self-heal of stale copies, is decompiled and raw-disk
 verified.
 
-The counts behind the text:
-
-- the root offsets: on the 12 volumes formatted at 3.4 (9), 3.7 (1) and 3.9 (2) the checkpoint copy in use declares
-  +0x5C = 0x68 and holds its 13 root offsets at +0x94, and all 156 root references read there verify; flag 0x0200 is
-  set on the 206 checkpoint copies of volumes at 3.11 or later and on none of the 28 copies of 3.4–3.10 volumes;
-- the VBR checksummed length +0x14 is 0x200 on the 124 volumes whose boot sector reads;
-- the swapped Container Table roots are on the 2 TB "millions of actions" volume and its later images.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 

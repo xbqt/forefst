@@ -158,14 +158,14 @@ full byte-level walk of the embedded headers is on the [$SNAPSHOT attribute](../
   this purpose. Mislabeling an ADS row as a snapshot, or the reverse, corrupts both the version count and
   the recovery target.
 
-- **No snapshot-count limit was found** in the snapshot-creation code read (26100.9444). A file with N snapshots carries
+- **No snapshot-count limit was found** in the snapshot-creation code read (Windows 11 24H2). A file with N snapshots carries
   at least 2N+2 embedded sub-records (the live `$DATA` row, one `$SNAPSHOT` row and one `$DATA` row per version, and the
   0x8 counter row); the embedded-row count at `value+0x20` is an unbounded count, not a fixed enum. A row count of 4–6
   is a common "has snapshots" signal but never a ceiling — treat it as a hint to inspect, not a count.
 
 ## Version and state differences
 
-The stream-snapshot code is in the 26100 and Insider drivers read and not in the 3.4 driver (17134); no 3.7 to 3.10
+The stream-snapshot code is in the Windows 11 24H2 and Insider drivers read and not in the 3.4 driver (Windows 10 1803); no 3.7 to 3.10
 driver is held, so the first driver with it is not known; snapshot entries are seen only on 3.14 volumes of the corpus. v3.4 volumes have no
 stream snapshots at all (their type-0xB0 rows are alternate data streams).
 
@@ -220,15 +220,13 @@ live file's (E2).
 
 Block-refcount maintenance is `IncrementRefcount` / `DecrementRefcount` against the table built by
 `CmsBlockRefcount::Initialize`; `DecrementRefcount` is the v3.4 symbol. The v3.14 builds expose only
-`IncrementRefcount`; on 26100.8115 a count is lowered by a decrement operation of the refcount cache's update
+`IncrementRefcount`; on Windows 11 24H2 a count is lowered by a decrement operation of the refcount cache's update
 routine, which raises `MsKmeBlockRefCountUnderflowEventNotification` when it meets a count of 0. The value-layout
 offsets, the `data_sub_id` namespace, the snapshot-vs-ADS discriminators, and byte-for-byte content recovery are
 raw-disk verified (RD). Each is a registered finding.
 
-The counts behind the text: the two allocation fields differ on 39 of the 54 stream records with snapshots
-measured; the ground truth is 8 of 8 current files and 20 of 20 prior versions of one lab file family against the
-generator's specification, the lab volumes' snapshot files against the operator's hashes, and a 3,202,036-byte
-version in 8 extents.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) to trace these to the exact images and measurements in
 `analysis/`.
@@ -237,7 +235,7 @@ See [how this was verified](../methodology.md) to trace these to the exact image
 
 The snapshot interface does not delete a stream snapshot; deleting the file does.
 
-`RefsStreamSnapshotManagement` (**refs.sys 10.0.26100.8115, `1400c3cfc`**) is the FSCTL entry point, and
+`RefsStreamSnapshotManagement` (**Windows 11 24H2, `1400c3cfc`**) is the FSCTL entry point, and
 it dispatches on the request's operation code:
 
 | op | outcome |

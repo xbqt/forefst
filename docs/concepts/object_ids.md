@@ -20,12 +20,12 @@ The Object Table (schema 0xe030) is the master OID-to-table map: a 16-byte key (
 half, at offset 0x08, is the OID; the high half is 0) whose value points at the object's own B+-tree root through four
 LCN slots at value+0x20.
 
-OIDs come from a single monotonic counter (at `CmsObjectTable+0x18` on the 26100 builds), atomically incremented on
-each allocation. It never hands out a value below one already in use. The Windows 11 (26100) and Insider drivers store
+OIDs come from a single monotonic counter (at `CmsObjectTable+0x18` on Windows 11 24H2), atomically incremented on
+each allocation. It never hands out a value below one already in use. The Windows 11 24H2 and Insider drivers store
 it in the Object Table's root at each checkpoint and reload it at mount; the Windows 10 1803 driver re-derives it at
 each mount from the largest OID still in use ([OID allocation](oid_allocation.md#at-mount)).
 
-OIDs are **64-bit, issued above every live one, and not reused after deletion** on the volumes the Windows 11 (26100)
+OIDs are **64-bit, issued above every live one, and not reused after deletion** on the volumes the Windows 11 24H2
 and Insider drivers write — this no-reuse property is what makes them forensically valuable. The exception is a volume the
 Windows 10 1803 driver writes: after a remount, a deleted directory whose OID was above every live one can have its OID
 issued again (read in the driver, not observed), and once more at the first mount after such a volume is upgraded.
@@ -73,7 +73,7 @@ error-prone, because names change on rename and collide across directories.
 
 Because a new OID is always above every live one, a **lower OID means earlier creation** — a strong chronological
 indicator across the whole volume. NTFS differs: its MFT reference is 48-bit and *is* reused after deletion (on the
-corpus's two NTFS volumes 225 and 132 in-use records carry a sequence number above 1, the system files among them,
+two NTFS volumes measured hundreds of in-use records carry a sequence number above 1, the system files among them,
 whose sequence equals their record number), so MFT-number order only
 partially reflects creation order; reuse obscures the chronology. ReFS OID order is not affected by reuse, which the
 [NTFS vs ReFS](ntfs_comparison.md) comparison treats in full.
@@ -93,8 +93,8 @@ Two consequences follow directly:
 
 - **OID allocation is stable** across v3.4 through v3.14 / Insider: the same monotonic counter, the same
   0x700/0x701 boundary, and the same rule that no OID below a live one is issued again. The mechanical differences are where the counter
-  sits and how it is guarded — the 17134 driver (v3.4) increments it under a guarded mutex in `MsAllocateObjectId`,
-  while the 26100 and Insider builds use a lock-free atomic increment in `CmsObjectTable::GenerateIdentifier` — but
+  sits and how it is guarded — the Windows 10 1803 driver (v3.4) increments it under a guarded mutex in `MsAllocateObjectId`,
+  while the Windows 11 24H2 and Insider builds use a lock-free atomic increment in `CmsObjectTable::GenerateIdentifier` — but
   the allocation semantics are identical.
 - **Object Table value format changed at v3.10.** Volumes formatted before v3.10 use the legacy 240- / 248-byte
   value (its payload 200 / 208 bytes); v3.10+ volumes use the compact 80- / 88-byte value (104 / 112 bytes with
@@ -121,19 +121,19 @@ Two consequences follow directly:
 ## Evidence
 
 The OID boundary and predicate are confirmed in the driver: `MsSetMinimumNewObjectId` raises the counter to 0x700
-so user OIDs start at 0x701 (26100.9444), and `RefsIsSystemObjectId` returns true for
+so user OIDs start at 0x701 (Windows 11 24H2), and `RefsIsSystemObjectId` returns true for
 `OID <= 0x6FF AND OID != 0x600`. The monotonic allocation is decoded from `CmsObjectTable` — the counter at
-`CmsObjectTable+0x18`, atomically incremented, stored in the Object Table's root and reloaded at mount on the 26100 and
-Insider builds and re-derived at each mount on 17134 — and confirmed on the raw-disk corpus as OID density (~100% on fresh volumes; roughly 55–79% across the worked volumes measured)
+`CmsObjectTable+0x18`, atomically incremented, stored in the Object Table's root and reloaded at mount on the Windows 11 24H2 and
+Insider builds and re-derived at each mount on Windows 10 1803 — and confirmed on the raw-disk corpus as OID density (~100% on fresh volumes, well under it on the worked volumes measured)
 and the NTFS-vs-ReFS chronology contrast. The four published samples' outputs hold no OID 0x700 and 40 to 2,316
 occurrences of 0x701.
 
-The 17134-mutex vs 26100/Insider lock-free allocation difference is from the decompiled driver. That a directory
+The Windows 10 1803-mutex vs Windows 11 24H2/Insider lock-free allocation difference is from the decompiled driver. That a directory
 keeps its OID across a move is observed on disk: in a journal-rich image, 93 recorded cross-parent directory moves
 left the directory's own identifier unchanged, with only the parent reference changing. The Object Table value
 sizes (legacy 240/248 B with a 200/208-byte payload, compact 80/88 B, 104/112 B with SHA-256) are disk-decoded.
 The value+0x18 LSN reading rests on a controlled lab series (one directory changed per step, a control left
-untouched) and on 15 volumes where the highest value equals the checkpoint's own log position.
+untouched) and on the volumes measured, where the highest value equals the checkpoint's own log position.
 
 See [how this was verified](../methodology.md) for the method.
 

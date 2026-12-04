@@ -163,7 +163,8 @@ the *home* directory:
 - the **[type-0x20 FileId-resolution index](../structures/reverse_index.md)** — a per-object row whose
   value is the home-directory back-reference;
 - the **reparse index** (OID 0x540) — for a reparse-bearing file, a row whose directory half is likewise
-  the home (creation) directory, fixed when the reparse attribute is created;
+  the home (creation) directory, fixed when the reparse attribute is created (for a directory, a junction or a
+  directory symlink, the row holds 0 and the directory's own OID);
 - the **[USN journal](../structures/usn_journal.md)** — the `FileReferenceNumber` is the FileRef; the
   separate `ParentFileReferenceNumber` is the *current* directory and is what changes on a move;
 - the embedded **type-0x39 back-pointers** inside the backing — one per name, used to enumerate a
@@ -197,7 +198,7 @@ the mechanism, including a name whose cached size is stale (the back-pointers th
   `RENAME_OLD_NAME` + `RENAME_NEW_NAME` pair carrying the *same* `FileReferenceNumber`; only the
   `ParentFileReferenceNumber` differs between them (old directory → new directory).
 - **A hard link leaves its own record.** refs.sys writes `HARD_LINK_CHANGE | CLOSE` (0x80010000) both when a link
-  is made and when one is removed, each with that link's parent and name (read on 26100.8115). Read in USN order,
+  is made and when one is removed, each with that link's parent and name (read on Windows 11 24H2). Read in USN order,
   the most recent record that puts a name at (parent, name) says how it came there — a link made, a rename or a
   move. `files` and `details` use that rule for `IsMoved` where the journal's history is whole: on the public sample
   every decided row agrees with the workload logs (moves, hard links made, and directories in or outside their
@@ -250,14 +251,14 @@ from the ordinal and the directory OID; the ordinal is the `$SI+0x58` `NextFileI
 the creating directory and stamped onto the child. The **increment-only, never-reused-after-deletion** property is
 decoded in the driver (`RefsMoveFile` advances the counter with a literal `+ 1`; `RefsPersistNextFileId` writes it;
 `RefsGetNextFileIdFromObjectTable` reads it back; deletion via `RefsDeleteFileId2` removes only the type-0x20
-resolution entry, with no decrement and no free-list) and confirmed on disk across 3,661 file references in three
-journal-rich images, with no reference ever created after being deleted.
+resolution entry, with no decrement and no free-list) and confirmed on disk across the file references of the
+journal-rich images measured, with no reference ever created after being deleted.
 
 That `HomeOID` is the **creation** directory and is **frozen across rename and move** rests on both axes.
 Statically, `RefsMoveFile` migrates only the type-0x20 FileId-resolution row and never rewrites the FCB's
 stored file-reference word, and it is the unified create/move/link path that stamps the home reference once
-at creation. On disk, 1,858 real cross-directory moves across nine v3.14 volumes left the FileRef's home and
-ordinal halves unchanged in every case, while the `ParentFileReferenceNumber` changed each time; a moved
+at creation. On disk, every real cross-directory move measured on v3.14 volumes left the FileRef's home and
+ordinal halves unchanged, while the `ParentFileReferenceNumber` changed each time; a moved
 file's type-0x40 backing is found in its home directory, not its current parent; and the resolution and
 reparse indexes place a relocated object's row at its home directory (881 relocated reparse objects, all
 indexed at the creation directory, none at the current parent). The unique-object guarantee — one home-owned
@@ -268,10 +269,8 @@ native v3.14 is decompiled (E2) and disk-confirmed.
 The 128-bit split into home OID and ordinal, with the root at `0x600`, and Windows' own `queryfileid` value
 decomposing into exactly that pair are registered findings too, as is each statement above.
 
-The counts behind the text: 1,858 real cross-directory moves on nine volumes, the home half and the ordinal changed in
-0; without hard-link support, 409 moved records on 8 volumes (the lab volume among them), each with one forwarding
-entry; on the public sample, 539 decided `IsMoved` rows agree with the workload logs (91 moves, 252 hard links made,
-144 / 52 directories in / outside their creation directory); 8 of the 38 corpus journals were created again.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: FN_ADDR_001, FN_LINK_002, GN_IDENT_RA_001, MD_DISK_RA_010, MD_SI_RA_008, MD_SI_RA_010,
                MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_005, MD_USN_RA_006 -->

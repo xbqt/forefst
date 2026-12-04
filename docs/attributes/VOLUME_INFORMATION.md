@@ -15,7 +15,7 @@
 | Instances | — not a per-object sub-record: three rows of a system table |
 | Where it lives | the system table at OID 0x500, a failover pair with OID 0x501 |
 | Size | the key-0x520 value is 448 bytes (0x1C0); the label row is variable; the key-0x540 row is 16 bytes |
-| Added in | 3.4 or earlier: present on every format read (3.4, Windows 10 1803, driver 17134, is the oldest held) |
+| Added in | 3.4 or earlier: present on every format read (3.4, Windows 10 1803, is the oldest held) |
 
 ## Value layout
 
@@ -28,13 +28,15 @@ OID 0x500 holds three rows:
 | 0x540 | 16 bytes — the location of the verify block: u64 +0x00 its first cluster, u64 +0x08 its cluster count; at each writable mount the driver writes a copy of the 0x520 blob there |
 
 The key-0x520 blob's populated regions are +0x80 (versions and flags), +0x90 (creation) and +0xA0 (last writable
-mount), plus, on a volume whose version was rewritten by an upgrade, a u16 at +0xB0; the rest is zero on the volumes
+mount), plus, on a volume whose version was rewritten by an upgrade, its checksum type (a u16) at +0xB0; the rest is zero on the volumes
 read. No volume GUID is stored here — the volume serial lives in the VBR (VBR+0x38).
 
-The verify block is a second copy of the 448-byte blob outside the table. On every corpus volume the 0x540 row
-points at cluster 0x23 (35) with a count of 1, and that cluster begins with the blob: equal to the 0x520 row on 89
-volumes, and on the other 35 different only at +0x82 to +0x84, the driver-version bytes (`InitializeVerifyBlock`;
-17134, 26100.9444, Insider 29574).
+The verify block is a second copy of the 448-byte blob outside the table. On every volume measured the 0x540 row
+points at cluster 0x23 (35) with a count of 1, and that cluster begins with the blob: equal to the 0x520 row, or
+different only at +0x82 to +0x84, the driver-version bytes (`InitializeVerifyBlock`;
+Windows 10 1803, Windows 11 24H2, an Insider build).
+
+**The 0x520 blob, from +0x80** (part of the 448-byte blob):
 
 <!-- site: hexfig "volinfo_win11refstestmftecmd" -->
 
@@ -48,7 +50,7 @@ volumes, and on the other 35 different only at +0x82 to +0x84, the driver-versio
 | 0x90 | 8 | Volume creation time | FILETIME; set at format; the mount path copies it to the VCB and does not rewrite it |
 | 0x98 | 8 | Secondary FILETIME slot | propagated to VCB+0x208/0x210; 0 on sampled volumes |
 | 0xA0 | 8 | Last mount (rw) | FILETIME: the time of the last mount that can write (see [The last-mount time](#the-last-mount-time)) |
-| 0xB0 | 2 | Upgrade word (u16) | written when a mount rewrites the volume version (an upgrade), copied from the driver's VCB+0x31c; its meaning is not read. 0 on the native volumes read |
+| 0xB0 | 2 | Checksum type, at an upgrade (u16) | The volume's checksum type, written when a mount rewrites the volume version (an upgrade); 0 on a volume that was never upgraded. `forefst summary` shows it as `Upgrade checksum` |
 
 ### Volume flags
 
@@ -66,8 +68,8 @@ The u32 at +0x84:
 +0xA0 is the time of the last mount that can write.
 
 - The driver's mount path (`SetAndGetVolumeTimes`) writes the current system time here unless the volume is mounted
-  without writes; the row's other writers read in 26100.9711 leave it.
-- Measured on a lab volume over five read-write mounts and one read-only mount (Windows 11 24H2, 26100.9711): it
+  without writes; the row's other writers read in Windows 11 24H2 leave it.
+- Measured on a lab volume over five read-write mounts and one read-only mount (Windows 11 24H2): it
   moved at each read-write mount, and not at the read-only mount nor at any later write.
 
 ## Version stamping — a forensic discriminator
@@ -76,7 +78,7 @@ The volume version (+0x80/+0x81) and the driver version (+0x82/+0x83) are indepe
 
 - the volume version advances only on a real format upgrade;
 - the driver stamp records the driver of the last writable mount, overwritten at every writable mount with the
-  mounting driver's own constant and no comparison (0x403 = 17134, 0xe03 = 26100.x, 0xf03 = Insider 29574); a later
+  mounting driver's own constant and no comparison (0x403 = Windows 10 1803, 0xe03 = Windows 11 24H2, 0xf03 = the first Insider build read); a later
   writable mount by an older driver replaces it, and a read-only or write-blocked mount leaves it.
 
 The volume flags are one more native-versus-upgraded marker, alongside the checkpoint flag 0x080 and the VBR flags
@@ -97,15 +99,10 @@ that no Insider build ever mounted the volume.
 Schema 0x150, the OID 0x500/0x501 storage, and the blob layout are read in the decompiled driver
 (`RefsGetVolumeInformation`, `SetVolumeMounted`, `InitializeVolumeInfoTable`) and measured on the corpus. The
 version stamp: `SetVolumeMounted` stores the mounting driver's own constant with no comparison, and only on a
-writable mount (read in six builds, 17134 to Insider 29574). The page is documented against the project's claim
+writable mount (read in six builds, Windows 10 1803 to an Insider build). The page is documented against the project's claim
 register. See [how this was verified](../methodology.md).
 
-The measurements and readings behind the text:
-
-- The two copies of the 0x500 / 0x501 pair hold the same rows on 117 of 117 corpus volumes.
-- +0xB0: 0x0002 in both copies on the upgraded volume `win10to11refs4g`; 0 on the two native volumes read.
-  `InitializeVolumeInfoTable` (26100.9444) writes it with the new version when the stored version differs from the
-  mounted format.
-- The volume flags 0x180 / no format bits: measured over 110 images.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 <!-- findings: FS_OTBL_RA_004, FS_VINF_001, FS_VOLI_RA_001, FS_VOLI_RA_002 -->

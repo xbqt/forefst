@@ -22,7 +22,7 @@ Because nothing was overwritten, there is nothing to roll back: the log only nee
 never *what to undo*. This is why the MLog holds no record of what a write replaced, as the NTFS `$LogFile`'s undo
 records do (see [NTFS vs ReFS](ntfs_comparison.md)): the prior content of an extent-backed file survives in the old
 clusters copy-on-write leaves on disk. A small inline file is different: its bytes are written into the log with the
-row that holds them (26100.9444; see below).
+row that holds them (Windows 11 24H2; see below).
 
 Three parts cooperate to make this work:
 
@@ -68,7 +68,7 @@ following block.
 What matters is *what* the checkpoint commits: the **on-disk tree changes at the checkpoint flush, not at the log
 write**. At mount the restart redoes the log one record at a time (`CmsLogRedoQueue::PerformRedo`, called by
 `RedoOneRecord`) and writes a new checkpoint with `CmsRestarter::FlushAndCheckpoint` (from `RedoWorkRoutine` and at the
-end of `Restart`; 26100.9444). An operation that reached the log after the last checkpoint is therefore *logged but
+end of `Restart`; Windows 11 24H2). An operation that reached the log after the last checkpoint is therefore *logged but
 not yet in the checkpointed tree* until the next mount replays it — and that gap is what an examiner can read (see
 below).
 
@@ -123,7 +123,7 @@ documents why the self-checksum width tracks the cluster size.
   Recovery of an extent-backed file's prior *content* comes from what copy-on-write leaves on disk: clusters a live
   map still names (a stream snapshot's, a clone's) and old clusters that are unreferenced but not yet reallocated.
 - **A small inline file's bytes can be in the log.** An inline write is logged as the row update that carries the
-  file's bytes (read on 26100.9444), and that record outlives the file's deletion until the log reuses its space. On a lab volume, three
+  file's bytes (read on Windows 11 24H2), and that record outlives the file's deletion until the log reuses its space. On a lab volume, three
   deleted inline files were recovered from the log byte for byte; of the files deleted right after being written,
   almost none left such a record. Whether an earlier version of a modified inline file stays in the log was not
   measured: no log window of the corpus holds an inline file written twice.
@@ -153,16 +153,16 @@ documents why the self-checksum width tracks the cluster size.
 
 ## Version and state differences
 
-- **The opcode set grows with version.** The ReFS 3.4 driver (Windows 10 17134) dispatches 29 values
-  (0x00–0x1C); the Windows 11 driver (26100) dispatches 44 (0x00–0x2B), and the Insider builds read one or two
-  more (0x2C, which calls no handler, and on Insider 29683 0x2D, a table deletion). On both formats 0x12 and 0x15
+- **The opcode set grows with version.** The ReFS 3.4 driver (Windows 10 1803) dispatches 29 values
+  (0x00–0x1C); the Windows 11 driver (Windows 11 24H2) dispatches 44 (0x00–0x2B), and the Insider builds read one or two
+  more (0x2C, which calls no handler, and on the latest one read 0x2D, a table deletion). On both formats 0x12 and 0x15
   call no handler; on 3.14, 0x17 returns NTSTATUS `0xC0000427`, the generic unhandled-opcode error. The v3.4 core
   carries forward almost unchanged (4 renamed, 0x17 became an error, 0 removed); v3.14 adds 0x1D–0x2B (stream,
   table-set, and refcount ops). Two values mean different things in the two tables (0x16 and 0x17), so a log is
   read with its volume format's table. The full dispatch table, per build, is on the [MLog](../structures/mlog.md)
   page.
 
-- **Routing boundary.** The logs of the corpus's 3.7, 3.9 and 3.10 volumes hold only values of the 3.14
+- **Routing boundary.** The logs of the 3.7, 3.9 and 3.10 volumes measured hold only values of the 3.14
   table, 0x1F and 0x20 among them, which the 3.4 table does not have; forefst reads ReFS 3.7 and later with the
   3.14 table. No driver of 3.7–3.13 was read, so the names on those volumes are the 3.14 driver's.
 
@@ -207,7 +207,7 @@ snapshot and recovery paths in [Snapshots & Versioning](snapshots_versioning.md)
 
 ## Evidence
 
-The replay loop and the commit point are decoded from `CmsLogRedoQueue::RedoWorkRoutine` (refs.sys 26100.9444),
+The replay loop and the commit point are decoded from `CmsLogRedoQueue::RedoWorkRoutine` (Windows 11 24H2),
 which walks a redo block and dispatches each record to `PerformRedo` through `RedoOneRecord`:
 
 ```c
@@ -225,17 +225,8 @@ record+0x28. The four-layer record framing, the 56-vs-64-byte entry-header discr
 per-version opcode counts are decoded from the driver and re-measured on the raw-disk corpus; the CoW
 version-recovery results are raw-disk validated.
 
-The counts behind the text:
-
-- the merged-block framing: every block closes under its own `total_size` on `win11refsmini` (364 blocks) and
-  `lab314_main_step3_dirty` (75,695 blocks, chains of up to 15), and the last record of each block carries the commit
-  flag there and on three v3.4 volumes;
-- the checkpoint comparison: the two copies decode to the same root list on the images measured and on 25 of the 26
-  volumes of the first blind audit (on its foreign ReFS 3.4 volume five roots differ); the two clocks are equal on
-  one "millions of actions" volume (662 / 662);
-- the log-position check covered 117 corpus images, of which only `labFbeforereboot` is ahead; the same volume
-  after Windows recovered it (`labFafterreboot`) and before the lab (`labBeforeF`) come out equal;
-- the 3.7, 3.9 and 3.10 logs of the routing boundary are those of five volumes.
+The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 See [how this was verified](../methodology.md) for the method.
 
