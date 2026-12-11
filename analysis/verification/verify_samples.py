@@ -20,10 +20,10 @@ refs-main/images/github_samples.
 
 Exit 0 when every row matches (or, with --generate, when the golden is written).
 
-The published layout (F13, the auditor's post-verdict check of 1.14.2): refsanalysis 1.14.0 runs only with forefst
-1.14.0 and refuses any other forefst beside it at import (exit 1, one line). Where it refuses, its rows are not run and
-not compared, and the result line says so; only that exact refusal does this -- any other refsanalysis failure is
-compared like a forefst row. The development layout (its pinned forefst 1.14.0) still runs and compares every row.
+refsanalysis 1.14.0 is archived in archive/refsanalysis-1.14.0/ with the forefst 1.14.0 it imports, so its rows run
+from a clone. It refuses any other forefst beside it at import (exit 1, one line): should that ever happen, its rows are
+not run and not compared, and the result line says so; only that exact refusal does this -- any other refsanalysis
+failure is compared like a forefst row.
 """
 import argparse
 import hashlib
@@ -46,10 +46,14 @@ FE_CMDS = ("files --csv", "files --json", "summary --json", "fastsummary --json"
            "dataruns", "search a",
            # 1.13.1: fixes no pinned command reached (the attribution critic's coverage list): the text summary
            # (K066 wording, K186 line), the USN path column (K072), snapshot recovery (K027).
-           "summary", "usn --csv", "snapshots --show")
+           "summary", "usn --csv", "snapshots --show",
+           # 1.14.3: the structure views (refsanalysis 1.14.0's, now forefst's); the six that replaced its rows, then four
+           "structure boot -vv", "structure supb -vv", "structure chkp -vv", "structure objects", "structure schema",
+           "structure containers", "structure parentchild", "structure allocators", "structure upcase", "structure heat")
 # `integrity --checksums` is listed separately from `integrity`: the page-reference verification it gates is
 # never reached by the plain command, so without this row the feature has no public coverage at all.
-RA_CMDS = ("summary --json", "boot -vv", "supb -vv", "chkp -vv", "objects", "schema", "containers",
+# 1.14.3: the archived refsanalysis 1.14.0 keeps the views forefst has no form of; its structure views are forefst rows
+RA_CMDS = ("summary --json",
            "summary++")   # 1.13.1: the refsanalysis capacity text (K066)
 
 
@@ -74,10 +78,15 @@ def tool_version():
 REFUSAL = re.compile(r"^refsanalysis (\S+) runs only with forefst \1; this forefst is ", re.M)
 
 
+# 1.14.3: refsanalysis is the archived 1.14.0 tool, run from archive/ with the forefst 1.14.0 beside it; the rows keep
+# their label `refsanalysis.py <command>`
+TOOL_PATH = {"forefst.py": ("forefst.py",), "refsanalysis.py": ("archive", "refsanalysis-1.14.0", "refsanalysis.py")}
+
+
 def refsanalysis_refusal():
     """refsanalysis's own refusal line when it will not run beside this tree's forefst, else None. It refuses at import,
     before reading any image, so a run with no argument answers."""
-    path = os.path.join(REPO, "refsanalysis.py")
+    path = os.path.join(REPO, *TOOL_PATH["refsanalysis.py"])
     if not os.path.exists(path):
         return None
     r = subprocess.run([sys.executable, path], capture_output=True, text=True, timeout=300)
@@ -94,7 +103,7 @@ def rows(images, ver, skip_ra=False):
         for tool, cmds in (("forefst.py", FE_CMDS), ("refsanalysis.py", RA_CMDS)):
             if skip_ra and tool == "refsanalysis.py":
                 continue
-            path = os.path.join(REPO, tool)
+            path = os.path.join(REPO, *TOOL_PATH[tool])
             if not os.path.exists(path):
                 continue
             for c in cmds:

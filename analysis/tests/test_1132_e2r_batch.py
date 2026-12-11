@@ -30,7 +30,7 @@ from test_image_holes_and_page_refs import _corpus_image  # noqa: E402
 
 _fx = AB._fx
 FOREFST = os.path.join(REPO, "forefst.py")
-RA = os.path.join(REPO, "refsanalysis.py")
+RA = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")
 MINI34 = "step1/win10refsmini.raw"
 MINI314 = "step1/win11refsmini.raw"
 UPGRADED = "step3/win10to11refs4g.raw"

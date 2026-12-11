@@ -33,7 +33,7 @@ only, and the sync step regenerates.
 | [OBJ_LINK.md](attributes/OBJ_LINK.md) | $OBJ_LINK is the object → name backpointer. | GN_AMGR_SA_001, MD_ATTR_003, MD_ATTR_RA_006, MD_LK_RA_005, MD_LK_RA_006, MD_LK_RA_007, MD_LK_RA_008, MD_LK_RA_009 |
 | [REPARSE.md](attributes/REPARSE.md) | The reparse index is a system table (table schema 0x160): it is not an attribute and never an embedded sub-record … | FS_OTBL_RA_005, FS_REPS_RA_001 |
 | [REPARSE_POINT.md](attributes/REPARSE_POINT.md) | $REPARSE_POINT stores the inline REPARSE_DATA_BUFFER for a reparse point — a symlink, junction, mount point, or … | FS_REPS_RA_002, FS_REPS_RA_003, FS_REPS_RA_005, MD_ATTR_RA_010, MD_ATTR_RA_012, MD_ATTR_RA_016 |
-| [SNAPSHOT.md](attributes/SNAPSHOT.md) | $SNAPSHOT is the per-stream snapshot metadata for file versioning (embedded type 0xB0; in the Windows 11 24H2 and later drivers). | CT_DRNT_RA_001, FS_SNAP_RA_001, GN_SNAP_SA_001, MD_ADS_RA_004, MD_ATTR_RA_018, MD_DEL_RA_004, MD_SNAP_RA_002, MD_SNAP_RA_003, MD_SNAP_RA_004, MD_SNAP_RA_005, MD_SNAP_RA_008, MD_SNAP_RA_009, MD_SNAP_RA_010 |
+| [SNAPSHOT.md](attributes/SNAPSHOT.md) | $SNAPSHOT is the per-stream snapshot metadata for file versioning (embedded type 0xB0; in Windows 11 24H2 and the first Insider build). | CT_DRNT_RA_001, FS_SNAP_RA_001, GN_SNAP_SA_001, MD_ADS_RA_004, MD_ATTR_RA_018, MD_DEL_RA_004, MD_SNAP_RA_002, MD_SNAP_RA_003, MD_SNAP_RA_004, MD_SNAP_RA_005, MD_SNAP_RA_008, MD_SNAP_RA_009, MD_SNAP_RA_010 |
 | [STANDARD_INFORMATION.md](attributes/STANDARD_INFORMATION.md) | $STANDARD_INFORMATION ($SI) holds an object's timestamps, file attributes, SecurityId and change-journal … | FN_DTBL_001, FN_LINK_002, FN_LINK_003, FS_OTBL_RA_008, FS_SNAP_RA_001, MD_ATTR_RA_015, MD_CS_RA_003, MD_DDIR_001, MD_DDIR_002, MD_DDIR_003, MD_DDIR_004, MD_DDIR_006, MD_FTBL_001, MD_FTBL_002, MD_FTBL_003, MD_FTBL_004, MD_FTBL_006, MD_INTG_RA_001, MD_SI_RA_002, MD_SI_RA_004, MD_SI_RA_005, MD_SI_RA_006, MD_SI_RA_007, MD_SI_RA_008, MD_SI_RA_010, MD_SI_RA_011, MD_SI_RA_012, MD_SI_RA_013, MD_SI_RA_014, MD_SI_SA_001, MD_SI_SA_002, MD_TS_RA_001, MD_TS_RA_002, MD_TS_RA_004, MD_TS_RA_008 |
 | [VOLUME_INFORMATION.md](attributes/VOLUME_INFORMATION.md) | $VOLUME_INFORMATION is the volume-level metadata — version, flags, label, and timestamps. | FS_OTBL_RA_004, FS_VINF_001, FS_VOLI_RA_001, FS_VOLI_RA_002 |
 
@@ -46,12 +46,12 @@ only, and the sync step regenerates.
 | [btree_node.md](structures/btree_node.md) | The ReFS tables — the system tables and every directory's own tree — are B+-trees whose pages carry the signature … | GN_ARCH_001, GN_ARCH_005, GN_BPT_RA_001, GN_IDXH_001, GN_IDXH_002, GN_IDXH_003, GN_IDXR_001, GN_IDXR_002, GN_IDXR_003, GN_IDXR_004, GN_IENT_001, GN_IENT_002, GN_IENT_003, GN_IENT_005, GN_IENT_006, GN_PAGE_007, GN_TREE_RP_003, GN_UTIL_SA_001 |
 | [chkp.md](structures/chkp.md) | The Checkpoint is the atomic commit point of a ReFS volume. A volume keeps two alternating checkpoints. | CT_ALLC_002, FS_CHKP_001, FS_CHKP_002, FS_CHKP_003, FS_CHKP_004, FS_CHKP_006, FS_CHKP_007, FS_CHKP_008, FS_CHKP_011, FS_CHKP_013, FS_CHKP_021, FS_CHKP_RA_001, FS_CHKP_RA_002, FS_CHKP_RA_005, FS_CHKP_RA_008, FS_CHKP_RA_009, FS_CHKP_RA_011, FS_CHKP_RA_012, FS_CHKP_RA_013, FS_CHKP_RA_015, FS_CHKP_RA_016, FS_VBR_RA_009, MD_USN_SA_002 |
 | [container_index.md](structures/container_index.md) | The Container Index (root #10, table ID 0x0E, schema 0xe100) holds, per container, what its … | CT_CNTX_001, FS_CHKP_019, GN_CROT_SA_001 |
-| [container_table.md](structures/container_table.md) | The Container Table (roots #7/#8, schema 0xe0c0) maps virtual container IDs to physical disk … | AP_REDO_037, CT_CTBL_001, CT_CTBL_002, CT_CTBL_003, CT_CTBL_004, CT_CTBL_005, CT_CTBL_006, CT_CTBL_007, CT_CTBL_008, CT_CTBL_009, CT_CTBL_010, CT_CTBL_011, CT_CTBL_RA_003, CT_CTBL_RA_004, FS_CHKP_016, FS_CHKP_017, FS_CHKP_019, GN_ARCH_003, GN_ARCH_RA_001 |
+| [container_table.md](structures/container_table.md) | The Container Table (roots #7/#8, schema 0xe0c0) maps virtual container IDs to physical disk … | AP_REDO_037, CT_CTBL_001, CT_CTBL_002, CT_CTBL_003, CT_CTBL_004, CT_CTBL_005, CT_CTBL_006, CT_CTBL_007, CT_CTBL_008, CT_CTBL_009, CT_CTBL_010, CT_CTBL_011, CT_CTBL_RA_003, CT_CTBL_RA_004, CT_CTBL_RA_008, FS_CHKP_016, FS_CHKP_017, FS_CHKP_019, GN_ARCH_003, GN_ARCH_RA_001 |
 | [directory_entries.md](structures/directory_entries.md) | Directory entries (type 0x30) are B+-tree rows within a per-directory B+-tree. | FN_DTBL_002, FN_DTBL_006, FN_DTBL_007, FS_SCHM_RA_012, GN_IDXR_RA_005, GN_IENT_004, MD_ATTR_RA_008, MD_ATTR_RA_014, MD_DATA_RA_012, MD_DATA_RA_021, MD_FTBL_005, MD_SI_RA_017 |
 | [extent_descriptors.md](structures/extent_descriptors.md) | An extent record maps a run of a file's logical clusters (VCNs) to virtual cluster numbers (VLCNs). | CT_DRNT_001, CT_DRNT_002, CT_DRNT_003, CT_DRNT_RA_001, MD_ADS_RA_002, MD_DATA_RA_001, MD_DATA_RA_002, MD_DATA_RA_007, MD_DATA_RA_009, MD_DATA_RA_011, MD_DATA_RA_013, MD_DATA_RA_014, MD_DATA_RA_023, MD_DATA_RA_024, MD_DATA_RA_028, MD_DATA_RA_030, MD_SF_RA_004, MD_SF_RA_005, MD_SNAP_RA_003 |
 | [integrity_state.md](structures/integrity_state.md) | The Integrity State Table (root #11, table ID 0x0F, schema 0xe080) keeps an integrity state per range of the … | FS_CHKP_020 |
-| [mlog.md](structures/mlog.md) | The MLog implements write-ahead logging for atomic metadata updates. | AP_LGFL_003, AP_LGFL_004, AP_LGFL_RA_005, AP_LGFL_RA_006, AP_LGFL_RA_008, AP_LGFL_RA_010, AP_LGFL_RA_011, AP_LGFL_RA_012, AP_LGTB_001, AP_LGTB_002, AP_LGTB_003, AP_LGTB_005 |
-| [mlog_redo.md](structures/mlog_redo.md) | The records the MLog holds, read for what they do: the redo opcodes and the driver handler each one … | AP_EVNT_001, AP_EVNT_002, AP_EVNT_003, AP_EVNT_004, AP_EVNT_005, AP_EVNT_006, AP_EVNT_007, AP_REDO_001, AP_REDO_002, AP_REDO_003, AP_REDO_004, AP_REDO_005, AP_REDO_006, AP_REDO_007, AP_REDO_008, AP_REDO_009, AP_REDO_010, AP_REDO_011, AP_REDO_012, AP_REDO_013, AP_REDO_014, AP_REDO_015, AP_REDO_016, AP_REDO_017, AP_REDO_018, AP_REDO_019, AP_REDO_020, AP_REDO_021, AP_REDO_022, AP_REDO_023, AP_REDO_024, AP_REDO_025, AP_REDO_026, AP_REDO_027, AP_REDO_028, AP_REDO_029, AP_REDO_030, AP_REDO_031, AP_REDO_032, AP_REDO_033, AP_REDO_034, AP_REDO_035, AP_REDO_036, AP_REDO_037, AP_REDO_038, AP_REDO_039, AP_REDO_040 |
+| [mlog.md](structures/mlog.md) | The MLog implements write-ahead logging for atomic metadata updates. | AP_LGFL_003, AP_LGFL_004, AP_LGFL_RA_005, AP_LGFL_RA_006, AP_LGFL_RA_008, AP_LGFL_RA_010, AP_LGFL_RA_011, AP_LGFL_RA_012, AP_LGFL_RA_013, AP_LGFL_RA_014, AP_LGFL_RA_015, AP_LGTB_001, AP_LGTB_002, AP_LGTB_003, AP_LGTB_005 |
+| [mlog_redo.md](structures/mlog_redo.md) | The records the MLog holds, read for what they do: the redo opcodes and the driver handler each one … | AP_EVNT_001, AP_EVNT_002, AP_EVNT_003, AP_EVNT_004, AP_EVNT_005, AP_EVNT_006, AP_EVNT_007, AP_LGFL_RA_015, AP_LGFL_RA_016, AP_REDO_001, AP_REDO_002, AP_REDO_003, AP_REDO_004, AP_REDO_005, AP_REDO_006, AP_REDO_007, AP_REDO_008, AP_REDO_009, AP_REDO_010, AP_REDO_011, AP_REDO_012, AP_REDO_013, AP_REDO_014, AP_REDO_015, AP_REDO_016, AP_REDO_017, AP_REDO_018, AP_REDO_019, AP_REDO_020, AP_REDO_021, AP_REDO_022, AP_REDO_023, AP_REDO_024, AP_REDO_025, AP_REDO_026, AP_REDO_027, AP_REDO_028, AP_REDO_029, AP_REDO_030, AP_REDO_031, AP_REDO_032, AP_REDO_033, AP_REDO_034, AP_REDO_035, AP_REDO_036, AP_REDO_037, AP_REDO_038, AP_REDO_039, AP_REDO_040, AP_REDO_041, AP_REDO_042, AP_REDO_043, AP_REDO_045 |
 | [object_table.md](structures/object_table.md) | The Object Table (roots #0 and #5, schema 0xe030) is the master OID-to-table mapping. | FS_OTBL_001, FS_OTBL_002, FS_OTBL_RA_002, FS_OTBL_RA_007, FS_OTBL_RA_009, FS_OTBL_RA_010, FS_OTBL_SA_001, FS_OTBL_SA_003, FS_OTBL_SA_007, MD_ATTR_RA_005 |
 | [page_header.md](structures/page_header.md) | Every ReFS metadata page -- SUPB, CHKP, and MSB+ (B+-tree) -- begins with a common 80-byte header. | FS_SUPB_RA_001, FS_SUPB_RA_004, GN_PAGE_001, GN_PAGE_002, GN_PAGE_003, GN_PAGE_004, GN_PAGE_005, GN_PAGE_006, GN_PAGE_007, GN_PAGE_RA_001, GN_PAGE_RA_002 |
 | [page_references.md](structures/page_references.md) | A page reference binds a child page's address to a checksum of that child's contents. | FS_CHKP_004, FS_SUPB_006, FS_SUPB_RA_003, GN_PREF_002, GN_PREF_003, GN_PREF_RA_004 |
@@ -64,7 +64,7 @@ only, and the sync step regenerates.
 | [system_oids.md](structures/system_oids.md) | ReFS reserves the OIDs below 0x700 for internal use; user directories start at 0x701. | FS_OTBL_003, FS_OTBL_005, FS_OTBL_RA_001, FS_OTBL_RA_003, FS_OTBL_RA_005, FS_OTBL_SA_004, FS_OTBL_SA_005, FS_REPS_RA_001, FS_SCHM_RA_001, FS_SECD_RA_001, MD_SECT_001 |
 | [trash_table.md](structures/trash_table.md) | The Trash Table (OID 0x0D, schema 0xe0d0) is an asynchronous deletion queue. | CT_MISC_002, FS_OTBL_RA_008 |
 | [upcase_table.md](structures/upcase_table.md) | The Upcase Table (a failover pair, OID 0x08 and OID 0x07, schema 0xe090) stores the Unicode … | FS_UPCS_001, MD_CS_RA_001 |
-| [usn_journal.md](structures/usn_journal.md) | The USN (Update Sequence Number) Journal records changes to files and directories on the volume, for as long as … | AP_CHJN_001, AP_CHJN_002, AP_CHJN_004, FS_OTBL_005, GN_ARCH_RA_002, MD_EFS_RA_001, MD_EFS_RA_002, MD_LK_RA_003, MD_LK_RA_004, MD_SF_RA_002, MD_SI_RA_013, MD_SI_RA_015, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_003, MD_USN_RA_004, MD_USN_RA_007, MD_USN_RA_008, MD_USN_RA_009, MD_USN_RA_010, MD_USN_SA_001 |
+| [usn_journal.md](structures/usn_journal.md) | The USN (Update Sequence Number) Journal records changes to files and directories on the volume, for as long as … | AP_CHJN_001, AP_CHJN_002, AP_CHJN_004, FS_OTBL_005, GN_ARCH_RA_002, MD_EFS_RA_001, MD_EFS_RA_002, MD_LK_RA_003, MD_LK_RA_004, MD_SF_RA_002, MD_SI_RA_013, MD_SI_RA_015, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_003, MD_USN_RA_004, MD_USN_RA_007, MD_USN_RA_008, MD_USN_RA_009, MD_USN_RA_010, MD_USN_RA_011, MD_USN_RA_012, MD_USN_SA_001, MD_USN_SA_003, MD_USN_SA_004, MD_USN_SA_005, MD_USN_SA_006 |
 | [vbr.md](structures/vbr.md) | The VBR is a 512-byte structure at sector 0 of the ReFS partition. | FS_VBR_001, FS_VBR_002, FS_VBR_003, FS_VBR_004, FS_VBR_005, FS_VBR_006, FS_VBR_007, FS_VBR_009, FS_VBR_010, FS_VBR_012, FS_VBR_013, FS_VBR_RA_002, FS_VBR_RA_004, FS_VBR_RA_005, FS_VBR_RA_006, FS_VBR_RA_007, FS_VBR_RA_010, FS_VBR_RA_012, FS_VBR_SA_013, GN_INS_SA_001, GN_PREF_002 |
 | [volume_info.md](structures/volume_info.md) | The Volume Information table (OIDs 0x500 and 0x501, a failover pair; | FS_VINF_002, FS_VINF_RA_001 |
 
@@ -80,13 +80,13 @@ only, and the sync step regenerates.
 | [carrier_categories.md](concepts/carrier_categories.md) | Brian Carrier's File System Forensic Analysis (Addison-Wesley, 2005) organises every file-system artifact into five … | AP_CHJN_003, AP_LGFL_005, AP_REDO_001, AP_REDO_002, AP_REDO_003, AP_REDO_004, AP_REDO_005, AP_REDO_006, AP_REDO_007, AP_REDO_008, AP_REDO_009, AP_REDO_010, AP_REDO_011, AP_REDO_012, AP_REDO_013, AP_REDO_014, AP_REDO_015, AP_REDO_016, AP_REDO_017, AP_REDO_018, AP_REDO_019, AP_REDO_020, AP_REDO_021, AP_REDO_022, AP_REDO_023, AP_REDO_024, AP_REDO_025, AP_REDO_026, AP_REDO_027, AP_REDO_028, AP_REDO_029, AP_REDO_030, AP_REDO_031, AP_REDO_032, AP_REDO_033, AP_REDO_034, AP_REDO_035, AP_REDO_036, AP_REDO_037, AP_REDO_038, AP_REDO_039, FN_LINK_002, FS_CHKP_RA_014, FS_DEL_RA_002, FS_DEL_RA_005, MD_SI_RA_008, MD_SI_RA_009, MD_SI_RA_010 |
 | [checksum_architecture.md](concepts/checksum_architecture.md) | ReFS protects its metadata with a Merkle-tree variant: every B+-tree parent stores a checksum of each … | FS_CHKP_005, FS_SUPB_001, FS_SUPB_005, FS_SUPB_007, FS_SUPB_RA_002, FS_SUPB_RA_003, GN_PREF_002 |
 | [cluster_page_size.md](concepts/cluster_page_size.md) | The cluster size is a single number chosen when a ReFS volume is formatted, and it sets the … | CT_CTBL_002, CT_CTBL_003, CT_CTBL_RA_003, CT_CTBL_RA_006, CT_CTBL_RA_007, FS_VBR_008, FS_VBR_011 |
-| [compression.md](concepts/compression.md) | ReFS compression makes a file's bytes on disk unreadable to a parser that does not decompress them. | AP_REDO_026, AP_REDO_037, CT_COMP_RA_001, CT_COMP_RA_002, CT_COMP_RA_003, GN_COMP_SA_001 |
+| [compression.md](concepts/compression.md) | ReFS compression makes a file's bytes on disk unreadable to a parser that does not decompress them. | AP_REDO_026, AP_REDO_037, CT_COMP_RA_001, CT_COMP_RA_002, CT_COMP_RA_003, CT_CTBL_RA_008, GN_COMP_SA_001 |
 | [copy_on_write.md](concepts/copy_on_write.md) | Copy-on-write is the rule that makes ReFS recoverable: no B+-tree page is ever overwritten in place. | AP_LGFL_005, GN_ARCH_002, GN_FOPS_SA_002 |
 | [deduplication.md](concepts/deduplication.md) | ReFS deduplication lets several files share the same physical clusters. | CT_BKRC_001, CT_BKRC_RA_001, CT_BKRC_RA_002, CT_BKRC_RA_003, FS_CHKP_015, FS_CHKP_RA_001 |
 | [deletion_recovery.md](concepts/deletion_recovery.md) | Deletion on ReFS zeroes nothing. When a file is deleted, the analyst has to find where the prior bytes still are … | AP_LGFL_RA_012, FN_PATH_001, FS_CHKP_RA_014, FS_DEL_RA_005, MD_DEL_RA_001, MD_DEL_RA_003, MD_DEL_RA_004, MD_DISK_RA_008 |
 | [driver_architecture.md](concepts/driver_architecture.md) | The on-disk structures are one source of evidence; the code that writes them is the other. | FS_VBR_RA_011, GN_ARCH_006, GN_ARCH_SA_002, GN_BIN_SA_001, GN_HEAT_SA_001, GN_IMP_SA_001, GN_INS_SA_002, GN_KSR_SA_001 |
-| [driver_evolution.md](concepts/driver_evolution.md) | The ReFS driver, refs.sys, changes between most of the builds read even where the on-disk format does not. | FS_MOVE_RA_002, FS_RESD_SA_001, FS_RESD_SA_002, GN_VCB_SA_001, MD_ADS_RA_003, MD_DATA_RA_025, MD_EFS_RA_003, MD_SI_RA_007 |
-| [file_ids.md](concepts/file_ids.md) | A ReFS file has no Object ID of its own (that identifier belongs to directories and system tables — see … | FN_ADDR_001, FN_LINK_002, GN_IDENT_RA_001, MD_DISK_RA_010, MD_SI_RA_008, MD_SI_RA_010, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_005, MD_USN_RA_006 |
+| [driver_evolution.md](concepts/driver_evolution.md) | The ReFS driver, refs.sys, changes from build to build even where the on-disk format does not. | FS_MOVE_RA_002, FS_RESD_SA_001, FS_RESD_SA_002, GN_VCB_SA_001, MD_ADS_RA_003, MD_DATA_RA_025, MD_EFS_RA_003, MD_SI_RA_007 |
+| [file_ids.md](concepts/file_ids.md) | Every object in a ReFS directory tree is identified by its FileRef, a 16-byte pair written HomeOID:FileID … | FN_ADDR_001, FN_LINK_002, GN_IDENT_RA_001, MD_DISK_RA_010, MD_SI_RA_008, MD_SI_RA_010, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_005, MD_USN_RA_006 |
 | [file_systems.md](concepts/file_systems.md) | Every ReFS forensic decision depends on a few general file-system ideas: what a cluster is, how files point at … | MD_LK_RA_001 |
 | [forensic_analysis_workflow.md](concepts/forensic_analysis_workflow.md) | This is the end-to-end runbook for examining a ReFS volume: a fixed order of steps that takes an analyst from … | FN_LINK_003, FS_CHKP_005, FS_CHKP_RA_001, FS_CHKP_RA_012, FS_CHKP_RA_013, FS_CHKP_RA_014, FS_DEL_RA_005, FS_SUPB_001, FS_SUPB_005, FS_SUPB_007, FS_SUPB_RA_003, FS_SUPB_RA_005, MD_TS_RA_008 |
 | [hard_links.md](concepts/hard_links.md) | A hard link is a second (or third, ...) directory name that points at one physical file. | FN_LINK_001, FN_LINK_002, FN_LINK_003, FN_LINK_004, FS_OTBL_RA_008, MD_DATA_RA_004, MD_DATA_RA_006, MD_SI_RA_001, MD_SI_RA_009, MD_TS_RA_008 |
@@ -114,11 +114,11 @@ only, and the sync step regenerates.
 |------|-------|----------------------------|
 | [forefst.md](tools/forefst.md) | The full reference of forefst.py: every command, its options and what it prints. | — |
 | [forefst_short.md](tools/forefst_short.md) | ReFS forensic analysis tool. forefst.py lists per-file metadata (CSV, JSON, JSON Lines or a body file) from a raw … | — |
-| [internals.md](tools/internals.md) | How forefst.py and refsanalysis.py are built: the order in which a volume is read, the functions that do each … | — |
+| [internals.md](tools/internals.md) | How forefst.py is built: the order in which a volume is read, the functions that do each step, the rule each one … | — |
 | [known_issues.md](tools/known_issues.md) | These are the known limits of this release that can change what an examiner reports: what the tools do not read or … | — |
 | [metadata_bundles.md](tools/metadata_bundles.md) | A bundle is what export metadata writes: a hash-sealed directory holding the structures of one ReFS … | — |
-| [migration.md](tools/migration.md) | What a script that reads the output of forefst.py or refsanalysis.py must change from one release to the next … | — |
-| [refsanalysis.md](tools/refsanalysis.md) | ReFS structure and lab analysis tool. It decodes … | — |
+| [migration.md](tools/migration.md) | What a script that reads the output of forefst.py (or, up to 1.14.0, refsanalysis.py) must change from one release … | — |
+| [refsanalysis.md](tools/refsanalysis.md) | The tool built during the thesis to analyse the ReFS structures, archived at 1.14.0 in … | — |
 | [tool_artifact_map.md](tools/tool_artifact_map.md) | This page maps each forensic goal to the command that finds its artifact and to the page that documents the … | AP_LGFL_001, AP_LGFL_RA_002, AP_LGTB_004, CT_CNTX_001, CT_DRNT_RA_001, CT_DRNT_RA_002, CT_INTS_001, FN_LINK_002, FN_LINK_003, FS_CHKP_009, FS_CHKP_012, FS_CHKP_014, FS_CHKP_016, FS_CHKP_017, FS_CHKP_018, FS_CHKP_RA_001, FS_CHKP_RA_003, FS_CHKP_RA_009, FS_DEL_RA_001, FS_DEL_RA_003, FS_DEL_RA_004, FS_DEL_RA_005, FS_OTBL_RA_001, FS_OTBL_RA_003, FS_PCHL_001, FS_PCTB_RA_001, FS_SCHM_RA_001, FS_SCHM_RA_005, FS_SCHM_RA_007, FS_SCHM_RA_008, FS_SCHM_RA_010, FS_SECD_RA_001, FS_SECD_RA_002, FS_SECD_RA_003, FS_SNAP_RA_001, FS_UPCS_001, FS_VBR_RA_013, GN_ARCH_002, GN_ARCH_004, GN_ARCH_005, GN_PAGE_001, GN_PAGE_007, GN_PAGE_RA_002, GN_PREF_001, GN_SNAP_SA_001, MD_ATTR_011, MD_DATA_RA_001, MD_DATA_RA_005, MD_DISK_RA_003, MD_DISK_RA_004, MD_SECT_001, MD_SI_RA_002, MD_SI_RA_003, MD_SI_RA_015, MD_SNAP_RA_002, MD_SNAP_RA_003, MD_SNAP_RA_005, MD_SNAP_RA_006, MD_SNAP_RA_007, MD_TS_RA_005, MD_UNSUP_RA_001, MD_USN_RA_004 |
 
 ## 1. Pages in examples/
@@ -136,7 +136,7 @@ only, and the sync step regenerates.
 | [know_the_volume.md](examples/know_the_volume.md) | A first examination, 1 of 6 · next: Identify each file properly … | — |
 | [look_for_deleted_files.md](examples/look_for_deleted_files.md) | A first examination, 5 of 6 · previous: Follow the history · next: Check that it is intact … | — |
 | [read_a_hard_link_group.md](examples/read_a_hard_link_group.md) | physical file — and prove the reconstruction is correct by decoding the on-disk identity … | — |
-| [read_the_change_journal.md](examples/read_the_change_journal.md) | checkpoint records where it stood. | — |
+| [read_the_change_journal.md](examples/read_the_change_journal.md) | how the checkpoint records where it stood. | — |
 | [read_the_times.md](examples/read_the_times.md) | A first examination, 3 of 6 · previous: Identify each file properly · next: Follow the history … | — |
 | [read_wsl_files.md](examples/read_wsl_files.md) | Linux facts they carry (file type, mode, owner, device number), which no Windows tool shows. | — |
 | [recover_credentials_and_prior_versions.md](examples/recover_credentials_and_prior_versions.md) | streams, and read what a file said before it was edited. | — |
@@ -152,7 +152,7 @@ only, and the sync step regenerates.
 ## 2. Findings → the pages that cite them
 
 Before changing a finding, correct every page listed on its row in the same commit. The
-The **164 rows citing more than one page** are not duplication to be consolidated:
+The **166 rows citing more than one page** are not duplication to be consolidated:
 a finding is cited where a page declares what backs its statements, and one finding legitimately
 backs statements on several pages. Measured 2026-09-11: 540 of the 557 citations in the tree sit
 in a `## Evidence` section, and no concept is explained redundantly. What must not happen is two
@@ -162,7 +162,7 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 |---------|--------|------|-------|----------|
 | `AP_CHJN_001` | — | CONFIRMED |  | [usn_journal.md](structures/usn_journal.md) |
 | `AP_CHJN_002` | — | CONFIRMED |  | [usn_journal.md](structures/usn_journal.md) |
-| `AP_CHJN_003` | — | NOT_TESTED |  | [carrier_categories.md](concepts/carrier_categories.md) |
+| `AP_CHJN_003` | — | CONFIRMED |  | [carrier_categories.md](concepts/carrier_categories.md) |
 | `AP_CHJN_004` | — | CONFIRMED |  | [usn_journal.md](structures/usn_journal.md) |
 | `AP_EVNT_001` | E2 | ENRICHED |  | [mlog_redo.md](structures/mlog_redo.md) |
 | `AP_EVNT_002` | E2 | CONFIRMED |  | [mlog_redo.md](structures/mlog_redo.md) |
@@ -186,6 +186,10 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 | `AP_LGFL_RA_010` | E2+RD | CONFIRMED |  | [mlog.md](structures/mlog.md) |
 | `AP_LGFL_RA_011` | E2+RD | CONFIRMED |  | [mlog.md](structures/mlog.md) |
 | `AP_LGFL_RA_012` | E2 | CONFIRMED | 4 | [deletion_recovery.md](concepts/deletion_recovery.md), [transactions_crash_consistency.md](concepts/transactions_crash_consistency.md), [what_survives.md](concepts/what_survives.md), [mlog.md](structures/mlog.md) |
+| `AP_LGFL_RA_013` | E2+RD | CONFIRMED |  | [mlog.md](structures/mlog.md) |
+| `AP_LGFL_RA_014` | E2 | NOT_TESTED |  | [mlog.md](structures/mlog.md) |
+| `AP_LGFL_RA_015` | E2+RD | CONFIRMED | 2 | [mlog.md](structures/mlog.md), [mlog_redo.md](structures/mlog_redo.md) |
+| `AP_LGFL_RA_016` | RD | CONFIRMED |  | [mlog_redo.md](structures/mlog_redo.md) |
 | `AP_LGTB_001` | — | CONFIRMED |  | [mlog.md](structures/mlog.md) |
 | `AP_LGTB_002` | — | CONFIRMED |  | [mlog.md](structures/mlog.md) |
 | `AP_LGTB_003` | — | CONFIRMED |  | [mlog.md](structures/mlog.md) |
@@ -231,6 +235,10 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 | `AP_REDO_038` | E2 | INFERRED | 3 | [carrier_categories.md](concepts/carrier_categories.md), [transactions_crash_consistency.md](concepts/transactions_crash_consistency.md), [mlog_redo.md](structures/mlog_redo.md) |
 | `AP_REDO_039` | E2 | INFERRED | 3 | [carrier_categories.md](concepts/carrier_categories.md), [transactions_crash_consistency.md](concepts/transactions_crash_consistency.md), [mlog_redo.md](structures/mlog_redo.md) |
 | `AP_REDO_040` | RD | CONFIRMED |  | [mlog_redo.md](structures/mlog_redo.md) |
+| `AP_REDO_041` | E2 | INFERRED |  | [mlog_redo.md](structures/mlog_redo.md) |
+| `AP_REDO_042` | E2 | INFERRED |  | [mlog_redo.md](structures/mlog_redo.md) |
+| `AP_REDO_043` | E2 | NOT_TESTED |  | [mlog_redo.md](structures/mlog_redo.md) |
+| `AP_REDO_045` | E2 | NOT_TESTED |  | [mlog_redo.md](structures/mlog_redo.md) |
 | `CT_ALLC_001` | E2 | INFERRED |  | [allocators.md](structures/allocators.md) |
 | `CT_ALLC_002` | E2 … | CONFIRMED |  | [chkp.md](structures/chkp.md) |
 | `CT_ALLC_003` | E2 | ENRICHED |  | [virtual_addressing.md](concepts/virtual_addressing.md) |
@@ -259,6 +267,7 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 | `CT_CTBL_RA_004` | E2 | CONFIRMED |  | [container_table.md](structures/container_table.md) |
 | `CT_CTBL_RA_006` | E2 … | CONFIRMED |  | [cluster_page_size.md](concepts/cluster_page_size.md) |
 | `CT_CTBL_RA_007` | E2+RD | CONFIRMED |  | [cluster_page_size.md](concepts/cluster_page_size.md) |
+| `CT_CTBL_RA_008` | E2 | CONFIRMED | 2 | [compression.md](concepts/compression.md), [container_table.md](structures/container_table.md) |
 | `CT_DRNT_001` | E2 | CONFIRMED |  | [extent_descriptors.md](structures/extent_descriptors.md) |
 | `CT_DRNT_002` | — | CONFIRMED |  | [extent_descriptors.md](structures/extent_descriptors.md) |
 | `CT_DRNT_003` | — | CONFIRMED |  | [extent_descriptors.md](structures/extent_descriptors.md) |
@@ -606,7 +615,7 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 | `MD_SI_RA_009` | RD | CONFIRMED | 2 | [carrier_categories.md](concepts/carrier_categories.md), [hard_links.md](concepts/hard_links.md) |
 | `MD_SI_RA_010` | E2+RD | CONFIRMED | 3 | [STANDARD_INFORMATION.md](attributes/STANDARD_INFORMATION.md), [carrier_categories.md](concepts/carrier_categories.md), [file_ids.md](concepts/file_ids.md) |
 | `MD_SI_RA_011` | E2+RD | INFERRED |  | [STANDARD_INFORMATION.md](attributes/STANDARD_INFORMATION.md) |
-| `MD_SI_RA_012` | RD | CONFIRMED |  | [STANDARD_INFORMATION.md](attributes/STANDARD_INFORMATION.md) |
+| `MD_SI_RA_012` | E2+RD | CONFIRMED |  | [STANDARD_INFORMATION.md](attributes/STANDARD_INFORMATION.md) |
 | `MD_SI_RA_013` | E2+RD | CONFIRMED | 2 | [STANDARD_INFORMATION.md](attributes/STANDARD_INFORMATION.md), [usn_journal.md](structures/usn_journal.md) |
 | `MD_SI_RA_014` | E2+RD | INFERRED |  | [STANDARD_INFORMATION.md](attributes/STANDARD_INFORMATION.md) |
 | `MD_SI_RA_015` | E2+RD | CONTRADICTED | 2 | [usn_journal.md](structures/usn_journal.md), [tool_artifact_map.md](tools/tool_artifact_map.md) |
@@ -645,12 +654,18 @@ pages stating one fact with *different numbers* — gates 7h and 7i check exactl
 | `MD_USN_RA_008` | RD | CONFIRMED |  | [usn_journal.md](structures/usn_journal.md) |
 | `MD_USN_RA_009` | RD | CONFIRMED |  | [usn_journal.md](structures/usn_journal.md) |
 | `MD_USN_RA_010` | E2+RD | CONFIRMED |  | [usn_journal.md](structures/usn_journal.md) |
+| `MD_USN_RA_011` | RD | CONFIRMED |  | [usn_journal.md](structures/usn_journal.md) |
+| `MD_USN_RA_012` | RD | CONFIRMED |  | [usn_journal.md](structures/usn_journal.md) |
 | `MD_USN_SA_001` | E2 … | CONFIRMED |  | [usn_journal.md](structures/usn_journal.md) |
 | `MD_USN_SA_002` | E2 … | CONFIRMED |  | [chkp.md](structures/chkp.md) |
+| `MD_USN_SA_003` | E2+RD | CONFIRMED |  | [usn_journal.md](structures/usn_journal.md) |
+| `MD_USN_SA_004` | E2 | INFERRED |  | [usn_journal.md](structures/usn_journal.md) |
+| `MD_USN_SA_005` | E2 | CONTRADICTED |  | [usn_journal.md](structures/usn_journal.md) |
+| `MD_USN_SA_006` | E2 | NOT_TESTED |  | [usn_journal.md](structures/usn_journal.md) |
 
 ## 3. Register rows no page cites
 
-The triage list: **16 of 503** register rows are cited by no page in
+The triage list: **17 of 519** register rows are cited by no page in
 `attributes/, structures/, concepts/, tools/, examples/, methodology/` — the denominator is the content directories, because those are the
 pages a reader reaches. A row here is one of three things, and the triage decides which:
 
@@ -678,6 +693,7 @@ Rows read in register order. A mention in `changelog.md` does not count as docum
 | `GN_MISC_002` | — | NOT_TESTED | internal-only: a prior-work reference (format 1.2 read with EnCase) |
 | `FS_OTBL_SA_008` | E2 … | CONFIRMED | internal-only: a driver call chain (RefsOpenFcbById) behind rows the pages cite |
 | `MD_DATA_RA_026` | RD | CONFIRMED | internal-only: a defect of this project's reader, fixed in 1.10 |
+| `AP_REDO_044` | E2+RD | CONFIRMED | internal-only: the value shapes of each redo opcode (counts, sizes, order): a reader's detail behind the pages' statement that values are read by their descriptors |
 
 ---
-*Generated by `build_docs_index.py` — 98 pages indexed, 487 of 503 register rows cited, 164 cited on more than one page. The claim register is `analysis/reference_table.csv`.*
+*Generated by `build_docs_index.py` — 98 pages indexed, 502 of 519 register rows cited, 166 cited on more than one page. The claim register is `analysis/reference_table.csv`.*

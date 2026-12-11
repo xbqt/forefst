@@ -1,8 +1,8 @@
-"""1.14.2 (P1): `forefst <image> structure VIEW` is refsanalysis 1.14.0's view, ported. On the four public samples, every
-stored refsanalysis 1.14.0 output of the four bootstrap views (`analysis/samples/disks/<sample>/refsanalysis/`, made by
-refsanalysis 1.14.0 with forefst 1.14.0; the command of each file read from the sample's manifest.md) must equal the
-stdout of `forefst <image> structure <the same command>`, the image path shown as its basename as the samples show it,
-after the audit's accounted relabels (`ACCOUNTED`).
+"""1.14.2 (P1): `forefst <image> structure VIEW` is refsanalysis 1.14.0's view, ported. On the four public samples, the
+stdout of the archived refsanalysis 1.14.0 (`archive/refsanalysis-1.14.0/`, run with the forefst 1.14.0 beside it) for
+each of the four bootstrap views, at its default and its fullest verbosity, must equal the stdout of
+`forefst <image> structure <the same command>` after the audit's accounted relabels (`ACCOUNTED`). (Until 1.14.3 the
+samples stored refsanalysis's outputs and the test read them; the samples now hold forefst's `structure.<view>`.)
 The corpus comparison (129 images, the stdout and the stderr of 1,290 runs, `analysis/reports/v1.14.2/tool/`) is the
 release's proof; this test keeps it on the samples.
 1.14.2 step 6 (the accepted decision items 2.8, 2.9, 3.1, 8.5) changes four of the views on purpose; each changed block of
@@ -21,25 +21,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_image_holes_and_page_refs import _corpus_image  # noqa: E402
 
 FOREFST = os.path.join(REPO, "forefst.py")
-SAMPLES = os.path.join(REPO, "analysis", "samples", "disks")
+RA = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")
 IMAGES = {"win11refstestmftecmd": "step5/win11refstestmftecmd.raw", "win11refs2tspecials": "step3/win11refs2tspecials.raw",
           "win11refs2tsnapshots": "step3/win11refs2tsnapshots.raw",
           "wininsiderrefs8gtest2": "step4/wininsiderrefs8gtest2.raw"}
 VIEWS = ("boot", "supb", "chkp", "containers")
-ROW = re.compile(r"^\| `([^`]+)` \| `refsanalysis (\S+) ((?:%s)\b[^`]*)` \|$" % "|".join(VIEWS))
+VIEW_OPTS = [("boot", []), ("boot", ["-vv"]), ("supb", []), ("supb", ["-vv"]), ("chkp", []), ("chkp", ["-vv"]),
+             ("containers", []), ("containers", ["-v"])]      # the commands the samples stored until 1.14.3
 
 
 def _cases():
-    out = []
-    for name in sorted(IMAGES):
-        man = os.path.join(SAMPLES, name, "manifest.md")
-        if not os.path.exists(man):
-            continue
-        for line in open(man, encoding="utf-8"):
-            m = ROW.match(line.rstrip("\n"))
-            if m:
-                out.append((name, m.group(1), m.group(3).split()))
-    return out
+    return [(name, v, opts) for name in sorted(IMAGES) for v, opts in VIEW_OPTS]
 
 
 CASES = _cases()
@@ -182,8 +174,26 @@ def _rule_implausible_text(old, new):
     return words.replace(_IMPLAUSIBLE[0], _IMPLAUSIBLE[1]) == " ".join(" ".join(new).split())
 
 
+_CHUNK = re.compile(r"^  Chunk size:  (.*?)(?: \(default\)|  \(the volume's default\))?$")
+
+
+def _rule_c111_chunk(old, new):
+    """C11.1 (C) (1.14.3): the chunk line keeps its value; refsanalysis 1.14.0's "(default)" after a zero chunk is gone,
+    and "(the volume's default)" follows the value when the policy flags' bit 0 is set (not visible here: either is
+    accepted, the value never changes)."""
+    if len(old) != 1 or len(new) != 1:
+        return False
+    a, b = _CHUNK.match(old[0]), _CHUNK.match(new[0])
+    return bool(a and b) and a.group(1) == b.group(1) and old[0] != new[0] and not new[0].endswith(" (default)")
+
+
+def _rule_c111_disabled(old, new):
+    """C11.1 (B) (1.14.3): a "Compression: disabled" line added (the policy flags' bit 1), nothing else."""
+    return old == [] and new == ["  Compression: disabled"]
+
+
 STEP6_RULES = (_rule_selector_byte, _rule_flag_texts, _rule_chkp_version, _rule_ct_type, _rule_verify_not_refs_test,
-               _rule_implausible_text)
+               _rule_implausible_text, _rule_c111_chunk, _rule_c111_disabled)
 
 
 def _step6_accounted(want, got):
@@ -211,21 +221,30 @@ def test_the_step6_rules_refuse_a_wrong_change():
     assert _rule_verify_not_refs_test(["fsrs_is_FSRS          OK      stored=FSRS   "], ["fsrs_is_FSRS          OK      stored=FSRS (not a refs.sys test)"])
     assert not _rule_verify_not_refs_test(["fsrs_is_FSRS          OK      stored=FSRS"], ["fsrs_is_FSRS          FAIL    stored=FSRS (not a refs.sys test)"])
     assert not _rule_implausible_text(["the boot sector declares ReFS 3.15; 3.14 is the newest"], ["something else"])
+    assert _rule_c111_chunk(["  Chunk size:  0 (default)"], ["  Chunk size:  0"])
+    assert _rule_c111_chunk(["  Chunk size:  64 KiB"], ["  Chunk size:  64 KiB  (the volume's default)"])
+    assert not _rule_c111_chunk(["  Chunk size:  0 (default)"], ["  Chunk size:  4 KiB"])            # a value changed
+    assert not _rule_c111_chunk(["  Chunk size:  64 KiB"], ["  Chunk size:  64 KiB"])                # nothing changed
+    assert _rule_c111_disabled([], ["  Compression: disabled"])
+    assert not _rule_c111_disabled(["  Format:      LZ4"], ["  Compression: disabled"])
 
 
-def test_the_samples_hold_the_four_views():
-    """The case list is not empty and covers every view on every sample (a manifest read as nothing is a failure)."""
-    seen = {(n, a[0]) for n, _f, a in CASES}
-    assert seen == {(n, v) for n in IMAGES for v in VIEWS}, sorted(seen)
+def test_the_cases_cover_the_four_views():
+    """Every bootstrap view, at its default and its fullest verbosity, on every sample; the archived tool is in the tree."""
+    assert {(n, v) for n, v, _o in CASES} == {(n, v) for n in IMAGES for v in VIEWS}
+    assert len(CASES) == 4 * 8
+    assert os.path.exists(RA), RA
 
 
-@pytest.mark.parametrize("name,fname,args", CASES, ids=["%s:%s" % (c[0], c[1]) for c in CASES])
-def test_structure_view_equals_refsanalysis_1140(name, fname, args):
+@pytest.mark.parametrize("name,view,opts", CASES, ids=["%s:%s%s" % (c[0], c[1], "".join(c[2])) for c in CASES])
+def test_structure_view_equals_refsanalysis_1140(name, view, opts):
     img = _corpus_image(IMAGES[name])
     if img is None:
         pytest.skip("%s not in this tree" % IMAGES[name])
-    want = _expected(open(os.path.join(SAMPLES, name, "refsanalysis", fname), encoding="utf-8", errors="replace").read())
-    r = subprocess.run([sys.executable, "-B", FOREFST, img, "structure"] + args, capture_output=True, timeout=600)
-    got = r.stdout.decode("utf-8", "replace").replace(img, os.path.basename(img))
+    ra = subprocess.run([sys.executable, "-B", RA, img, view] + opts, capture_output=True, timeout=600)
+    assert ra.returncode in (0, 2), ra.stderr.decode("utf-8", "replace")[-400:]
+    want = _expected(ra.stdout.decode("utf-8", "replace"))
+    r = subprocess.run([sys.executable, "-B", FOREFST, img, "structure", view] + opts, capture_output=True, timeout=600)
+    got = r.stdout.decode("utf-8", "replace")
     bad = _step6_accounted(want, got)
-    assert bad is None, "%s %s: a change no step-6 rule accounts: %r" % (name, " ".join(args), bad)
+    assert bad is None, "%s %s: a change no step-6 rule accounts: %r" % (name, " ".join([view] + opts), bad)

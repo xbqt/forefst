@@ -1,7 +1,7 @@
 {
  "id": "attr_snapshot_win11refs2tsnapshots",
  "generated_by": "analysis/tools/analysis_scripts/gen_hex_figures.py",
- "decoded_by": "forefst 1.14.2 (forefstdev/forefst.py)",
+ "decoded_by": "forefst 1.14.3 (forefstdev/forefst.py)",
  "title": "An example $SNAPSHOT value of a file's stream snapshot, read with forefst.",
  "image": {
   "name": "win11refs2tsnapshots.raw",
@@ -13,7 +13,7 @@
  "offset_hex": "0x3400708",
  "length": 116,
  "bytes": "0000001c680000000c00000030000000020000000000000000100000000000000b000000000000000b00000000000000001000000000000002000000000000000000000002100000000000005f06ae7a55e5dc010000000000000000000000000000000000000000000000000000000000000000",
- "note": "The bytes are the value of the sub-record 80000002/00b0 of `testsnapshots/arg.txt`. Not coloured: +0x3C to +0x43, +0x48 to +0x4B, +0x54 to +0x73.",
+ "note": "The bytes are the value of the sub-record 80000002/00b0 of `testsnapshots/arg.txt`. Not coloured: +0x40 to +0x43.",
  "fields": [
   {
    "off": "0x00",
@@ -237,15 +237,32 @@
    "table": null
   },
   {
-   "off": "0x44",
+   "off": "0x3C",
    "len": 4,
+   "name": "Stream-set id",
+   "frame": null,
+   "group": null,
+   "bytes": "00 00 00 00",
+   "value": "0x00000000",
+   "decoder": "forefst.le16/le32/le64",
+   "slot": 4,
+   "link": {
+    "page": "attributes/SNAPSHOT.md",
+    "anchor": "value-layout"
+   },
+   "row": true,
+   "table": "more"
+  },
+  {
+   "off": "0x44",
+   "len": 8,
    "name": "Stream index (data_sub_id)",
    "frame": null,
    "group": null,
-   "bytes": "02 10 00 00",
-   "value": "0x00001002",
+   "bytes": "02 10 00 00 00 00 00 00",
+   "value": "0x0000000000001002",
    "decoder": "forefst.le16/le32/le64",
-   "slot": 4,
+   "slot": 5,
    "link": {
     "page": "attributes/SNAPSHOT.md",
     "anchor": "value-layout"
@@ -262,7 +279,24 @@
    "bytes": "5f 06 ae 7a 55 e5 dc 01",
    "value": "2026-05-16T17:00:20.7478367Z",
    "decoder": "forefst.ft_iso",
-   "slot": 5,
+   "slot": 6,
+   "link": {
+    "page": "attributes/SNAPSHOT.md",
+    "anchor": "value-layout"
+   },
+   "row": true,
+   "table": "more"
+  },
+  {
+   "off": "0x54",
+   "len": 32,
+   "name": "Zero",
+   "frame": null,
+   "group": null,
+   "bytes": "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 …",
+   "value": "all 32 bytes zero",
+   "decoder": "forefst.le16/le32/le64",
+   "slot": 7,
    "link": {
     "page": "attributes/SNAPSHOT.md",
     "anchor": "value-layout"
@@ -427,7 +461,11 @@
     ],
     [
      -1,
-     " 00 00 00 00"
+     " "
+    ],
+    [
+     13,
+     "00 00 00 00"
     ]
    ],
    "a": [
@@ -444,7 +482,7 @@
      ".."
     ],
     [
-     -1,
+     13,
      "...."
     ]
    ]
@@ -457,15 +495,15 @@
      "00 00 00 00 "
     ],
     [
-     13,
-     "02 10 00 00"
+     14,
+     "02 10 00 00  00 00 00 00"
     ],
     [
      -1,
-     "  00 00 00 00 "
+     " "
     ],
     [
-     14,
+     15,
      "5f 06 ae 7a"
     ]
    ],
@@ -475,15 +513,11 @@
      "...."
     ],
     [
-     13,
-     "...."
-    ],
-    [
-     -1,
-     "...."
-    ],
-    [
      14,
+     "........"
+    ],
+    [
+     15,
      "_..z"
     ]
    ]
@@ -492,21 +526,25 @@
    "o": "0050",
    "h": [
     [
-     14,
+     15,
      "55 e5 dc 01"
     ],
     [
      -1,
-     " 00 00 00 00  00 00 00 00 00 00 00 00"
+     " "
+    ],
+    [
+     16,
+     "00 00 00 00  00 00 00 00 00 00 00 00"
     ]
    ],
    "a": [
     [
-     14,
+     15,
      "U..."
     ],
     [
-     -1,
+     16,
      "............"
     ]
    ]
@@ -515,13 +553,13 @@
    "o": "0060",
    "h": [
     [
-     -1,
+     16,
      "00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00"
     ]
    ],
    "a": [
     [
-     -1,
+     16,
      "................"
     ]
    ]
@@ -530,14 +568,22 @@
    "o": "0070",
    "h": [
     [
+     16,
+     "00 00 00 00"
+    ],
+    [
      -1,
-     "00 00 00 00                                     "
+     "                                     "
     ]
    ],
    "a": [
     [
-     -1,
+     16,
      "...."
+    ],
+    [
+     -1,
+     ""
     ]
    ]
   }

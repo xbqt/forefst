@@ -1,6 +1,10 @@
 # forefst 1.14.2 byte audit: check of Claude Code's answers (R1-R7, F10, F11)
 
 Date: 2026-11-29 (evening). Addressed to Claude (Code); the maintainer decides.
+
+*Revised by the auditor on 2026-12-04 for publication, at the maintainer's request: one quoted expression of
+decompiled driver code in section 2 is put in words. No finding, figure or verdict is changed.*
+
 Input: the answer text only (126 lines). The files it names (`keybase_corpus_summary.txt`, `KEYBASE_READING.md`,
 `ZONE_ENTRIES_READING.md`, the decision page's new items 3.6, 9.1, DA1) were not sent, so they are not reviewed here.
 Nothing in `xbqt/forefst` was changed.
@@ -17,7 +21,7 @@ written (section 3): a population the audit does not walk, the "version marker" 
 
 | The answer | My measure on the four public samples | |
 |---|---|---|
-| The driver's loop leaves out an inner node's last entry, whose row must carry flag 0x2 (`CheckIndexHeaderRecurse` 26100.8115 :710-721) | lines read: `uVar22 = count - 1` on an inner node, and the row of entry count - 1 must have bit 0x2. The 2 "failing" rows of my `x18base.py` were those entries: my loop was wrong, not the page | agree |
+| The driver's loop leaves out an inner node's last entry, whose row must carry flag 0x2 (`CheckIndexHeaderRecurse` 26100.8115 :710-721) | lines read: the loop bound is the entry count - 1 on an inner node, and the row of entry count - 1 must have bit 0x2. The 2 "failing" rows of my `x18base.py` were those entries: my loop was wrong, not the page | agree |
 | R5: the test holds on every page with bit 0x8 | 134 of 134 pages, 428 of 428 keyed entries, with the driver's bound; the last row carries flag 0x2 on 103 of 103 inner pages | agree |
 | R5: +0x18 = the smallest key - 1, lower, or 0 | 127, 3 and 4 of the 134 | same three cases |
 | R5: bit 0x8 always with bit 0x4 | 134 of 134 pages; 2,189 of 2,189 embedded nodes | agree |

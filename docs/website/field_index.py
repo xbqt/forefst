@@ -329,13 +329,15 @@ _CORPUS = [
                                 r"streams|directories|names|backings|references|objects|keys|OIDs|transactions|updates|"
                                 r"extents|descriptors)\b", re.I)),
     ("image_name", re.compile(r"\b(?:win1[01]\w*refs\w*|wininsider\w*|\w+\.raw)\b", re.I)),
-    ("build", re.compile(r"(?<![\w.])(?:17134|22000|22621|26100|29574|29659|29683)(?:\.\d{1,4})?(?![\w])")),
+    ("build", re.compile(r"(?<![\w.])(?:17134|22000|22621|26100|29574|29659|29683|29716)(?:\.\d{1,4})?(?![\w])")),
 ]
 # structural constants the site's corpus-value gate allows on their pages (site_values_allow.tsv): properties of the
 # structure, not counts of test volumes
 _CORPUS_ALLOWED = [re.compile(r"\b65,536 entries\b"), re.compile(r"\b5,000 rows\b"),
                    re.compile(r"\b262,144 records of 4 KiB\b"), re.compile(r"\b384 of 341 bytes\b")]
 _INSIDER = re.compile(r"\bInsider\b")
+# 1.14.3 (P9 question 5): the pages' marked Insider note at the end of a cell
+_INSIDER_NOTE = re.compile(r"(?:\*\*)?Windows Insider:(?:\*\*)?\s*(.+)$", re.S)
 
 
 def _split(s, a, b, seps):
@@ -835,12 +837,19 @@ def collect(docs, body_fn, groups):
             rows = []
             src_rows = src_t[ti]["rows"] if ti < len(src_t) else []
             for ri, r in enumerate(t["rows"]):
-                fs = meaning_text(r["meaning_full"])
+                # 1.14.3 (P9 question 5): a cell that ends with "**Windows Insider:** ..." -- the pages' marked note --
+                # gives that ending as the row's Insider note, before the first sentence is taken
+                _mfull, _mins = r["meaning_full"], []
+                _mm = _INSIDER_NOTE.search(_mfull)
+                if _mm:
+                    _mfull, _mins = _mfull[:_mm.start()].rstrip(), [_mm.group(1).strip(" .;")]
+                fs = meaning_text(_mfull)
                 srow = src_rows[ri][0] if ri < len(src_rows) else None
                 if fs != first_sentence(r["meaning_full"]).rstrip(".") and re.search(r"\b(?:below|above)\b",
                                                                                       first_sentence(r["meaning_full"])):
                     notes["here_refs"].append((rel, srow, r["field"], fs))
                 text, dropped, ins = scrub(fs)
+                ins = _mins + ins
                 field, fdrop, fins = scrub(r["field"])
                 if not field:
                     field, fins = r["field"], []

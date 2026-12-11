@@ -62,7 +62,7 @@ len(target)`.
 | `RefsDeleteReparsePointInternal` | Calls `RefsDeleteAttributeRecord()` to remove the 0xC0 attribute and its index entry. |
 | `RefsGetReparsePoint` | Retrieves reparse data for a file. |
 | `RefsFlushReparseIndex` | Persists pending reparse-index changes to OID 0x540 / 0x541. |
-| `InitializeReparseIndexTable` | Called at every mount from `RefsMountVolume`: opens the reparse index (OIDs 0x540 / 0x541, schema 0x160). Every driver read recreates a missing reparse index at mount when a mount condition holds. |
+| `InitializeReparseIndexTable` | Called at every mount from `RefsMountVolume`: opens the reparse index (OIDs 0x540 / 0x541, schema 0x160). Windows 10 1803, Windows 11 24H2 and the first Insider build recreate a missing reparse index at mount when a mount condition holds. |
 
 ## Forensic notes
 

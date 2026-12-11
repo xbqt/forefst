@@ -49,24 +49,22 @@ on 64 KiB (it depends only on the format-time cluster size — see
 cluster held in the Container Table.
 
 The shift needs care. The driver stores `log2(CPC)` (= 14 for 4 KiB
-clusters) in the volume structure and shifts by that value **plus one** (on every build read), so the effective
+clusters) in the volume structure and shifts by that value **plus one** (on Windows 10 1803, Windows 11 24H2 and the first Insider build), so the effective
 shift is 15, not 14. The extra bit is safe because a valid container LCN never sets bit `log2(CPC)` — the driver's
 own `IsValidContainerLcn` check enforces it — so the `CPC − 1` mask (14 bits) still captures the whole
 in-container offset even though the shift discards 15. This `+1` is exactly what the driver does in
 `GetContainerIdFromRealRange`:
 
-```c
-// GetContainerIdFromRealRange (refs.sys, Windows 11 24H2)
-lVar1 = RealRangeToContainerRange((CmsVolumeContainer *)local_18, param_1, &local_18, param_3, 0, 0);
-if (-1 < lVar1) {
-    // container_index = real_lcn >> (log2(CPC) + 1)
-    *param_4 = *param_3 >> ((char)*(undefined4 *)(*(longlong *)(this + 8) + 0x50) + 1U & 0x3f);
-}
-return lVar1;
+```text
+GetContainerIdFromRealRange (Windows 11 24H2)
+    status = RealRangeToContainerRange(...)
+    if status is a success:
+        container_index = real_lcn >> (log2(CPC) + 1)    # log2(CPC): the volume structure's u32 at +0x50
+    return status
 ```
 
-`+0x50` is where the volume structure holds `log2(CPC)` on the Windows 11 24H2 and Insider builds read (on Windows 10 1803 it is
-`+0x4C`, and `+0x50` holds CPC itself); the `+ 1U` is the adjustment.
+`+0x50` is where the volume structure holds `log2(CPC)` on Windows 11 24H2 and the first Insider build (on Windows 10 1803 it is
+`+0x4C`, and `+0x50` holds CPC itself); the `+ 1` is the adjustment.
 
 ## Why a virtual layer at all
 
@@ -74,7 +72,7 @@ The indirection is what lets ReFS move data on disk without rewriting metadata. 
 point at *virtual* clusters, the file system can relocate a whole container — defragmenting, or moving
 it between [storage tiers](tiering.md) — by changing a single physical-start value in the Container
 Table, with **no edit to any per-file extent table**. The driver has the code for it (a `MoveContainer` redo record,
-container rotation on the Windows 11 24H2 and Insider builds); a container move was not measured on disk here.
+container rotation on Windows 11 24H2 and the first Insider build); a container move was not measured on disk here.
 
 [Copy-on-write](copy_on_write.md) is a separate mechanism: a changed page is written to new clusters and the
 reference to it is rewritten.

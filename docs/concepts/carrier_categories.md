@@ -202,7 +202,9 @@ valid. This helps, but it is not guaranteed, so the per-cluster state check is r
 
 **Checkpoint differential is weaker on ReFS than its NTFS analogue suggests.** After a clean unmount, the two CHKP
 copies usually decode to the *same* 13-root pointer list (on the images measured and on all but one of the blind-audit
-volumes; on that ReFS 3.4 volume five roots differ). So the "compare current vs previous checkpoint" recovery path
+volumes; on that ReFS 3.4 volume five roots differ). A volume detached without a clean unmount can differ: in our tests
+one lab volume captured after an unclean detach, before Windows replayed its log, has four roots that differ.
+So the "compare current vs previous checkpoint" recovery path
 usually yields nothing on a cleanly unmounted or remountable image; it needs a capture between two checkpoint writes
 that changed a root table. The durable single-image recovery paths are instead **stream
 snapshots** (exact prior bytes, deterministic) and **B+-tree node-slack** recovery of deleted names. When
@@ -239,7 +241,8 @@ Use NTFS expectations as questions to check, not as a model for the parser. The
 - **Application:** the redo-opcode set grows across versions — v3.4 (Windows 10 1803) dispatches **29 opcode values
   (0x00–0x1C)**, 27 to a handler (26 distinct functions; 0x12 and 0x15 call none); v3.14 (Windows 11 24H2) dispatches **44
   values (0x00–0x2B)**, 41 to a handler (about 39 distinct functions), 0x12 and 0x15 to none and 0x17 to an error;
-  the Insider builds read dispatch up to 0x2C or 0x2D. Never hardcode an old opcode map.
+  the first and second Insider builds dispatch up to 0x2C, the third and fourth up to 0x2D. Never hardcode an old
+  opcode map.
 
 ## Tooling
 

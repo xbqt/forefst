@@ -27,16 +27,16 @@ Identical in all four volumes (win11refstestmftecmd, win10refsmini, win10to11ref
 **Driver**: `RefsGetVolumeInfo` (win11 26100.9818, `refs.decomp.c:132999`, `RefsGetVolumeInfo @ 140098458`)
 builds exactly this key to fetch the big volume-info row:
 ```
-local_a8 = 0x520;
-local_a0 = 8;
-lVar3 = MsFindRow(*(undefined8 *)(param_1 + 0x18),*(undefined8 *)(param_2 + 0x68),&local_a0);
+tmp_a8 = 0x520;
+tmp_a0 = 8;
+v3 = MsFindRow(arg1[+0x18] (u64),arg2[+0x68] (u64),&tmp_a0);
 ```
 `0x520` is literally the `+0x00..+0x01` value found on disk for the `"2005..."` row. `RefsSetVolumeInfo`
-(`refs.decomp.c:133954`, `RefsSetVolumeInfo @ 1400973c`/`local_68 = 0x520`) writes the same row back with
+(`refs.decomp.c:133954`, `RefsSetVolumeInfo @ 1400973c`/`tmp_68 = 0x520`) writes the same row back with
 the same key constant. `0x500`/`0x501` are the well-known object ids for this whole table
 (`InitializeVolumeInfoTable`, `refs.decomp.c:486098`, line 486136:
-`MsInitializeWellKnownObjectId(0x500,&local_50);` immediately followed by
-`MsInitializeWellKnownObjectId(0x501,&uStack_40);`), and `RefsSecurityInitialize`
+`MsInitializeWellKnownObjectId(0x500,&tmp_50);` immediately followed by
+`MsInitializeWellKnownObjectId(0x501,&tmp_40);`), and `RefsSecurityInitialize`
 (`refs.decomp.c:461095`) shows the same pattern one object-id step over for a *different* table (`0x530`,
 below), confirming `+0x00..+0x01` of the key is a per-row **property/row-id** selector that the driver
 addresses with a bare 16-bit (practically 2-byte, zero-extended to 8) literal, not a hash or a counter.
@@ -69,26 +69,26 @@ All four decode as plausible Windows FILETIMEs (high byte `0x01`, matching the `
 `SetAndGetVolumeTimes @ 1c016b9e4`) loads the same 0x1c0-byte `_REFS_VOLUME_INFO` row via
 `RefsGetVolumeInfo` and then:
 ```
-lVar3 = _DAT_fffff78000000014;                               // KUSER_SHARED_DATA.SystemTime (now)
-if (_DAT_fffff78000000014 == *(longlong *)(p_Var5 + 0xa0)) { // (win10: puVar4[0x14])
-    lVar3 = _DAT_fffff78000000014 + 1;                        // force strictly-increasing
+v3 = _DAT_fffff78000000014;                               // KUSER_SHARED_DATA.SystemTime (now)
+if (global@fffff78000000014 == v5[+0xa0] (u64)) { // (win10: v4[0x14])
+    v3 = _DAT_fffff78000000014 + 1;                        // force strictly-increasing
 }
-*(undefined8 *)(param_2 + 0x200) = *(undefined8 *)(p_Var5 + 0x90);   // copied out, NEVER modified
-*(undefined8 *)(param_2 + 0x208) = *(undefined8 *)(p_Var5 + 0x98);
-*(undefined8 *)(param_2 + 0x210) = *(undefined8 *)(p_Var5 + 0x98);
-*(undefined8 *)(param_2 + 0x218) = *(undefined8 *)(p_Var5 + 0xa0);
-if ((*(uint *)(param_2 + 0x18) & 0x2000000) == 0) {
-    *(longlong *)(p_Var5 + 0xa0) = lVar3;                     // +0xa0 IS bumped to "now"
-    *(longlong *)(param_2 + 0x218) = lVar3;
-    lVar1 = RefsSetVolumeInfo(param_1,param_2,p_Var5,'\x01');  // written back to the same 0x520 row
+arg2[+0x200] (u64) = v5[+0x90] (u64);   // copied out, NEVER modified
+arg2[+0x208] (u64) = v5[+0x98] (u64);
+arg2[+0x210] (u64) = v5[+0x98] (u64);
+arg2[+0x218] (u64) = v5[+0xa0] (u64);
+if ((arg2[+0x18] (u32) & 0x2000000) == 0) {
+    v5[+0xa0] (u64) = v3;                     // +0xa0 IS bumped to "now"
+    arg2[+0x218] (u64) = v3;
+    v1 = RefsSetVolumeInfo(arg1,arg2,v5,'\x01');  // written back to the same 0x520 row
 }
 ```
-(win10 17134 body is byte-identical modulo field-index notation — `puVar4[0x12]`=+0x90, `puVar4[0x13]`=+0x98,
-`puVar4[0x14]`=+0xA0.) +0x90 is only ever *read* and copied; +0xA0 is the only one of the three fields
+(win10 17134 body is byte-identical modulo field-index notation — `v4[0x12]`=+0x90, `v4[0x13]`=+0x98,
+`v4[0x14]`=+0xA0.) +0x90 is only ever *read* and copied; +0xA0 is the only one of the three fields
 that is read-modify-written (bumped to "now" and persisted) by this routine, which runs from the mount
 path (`InitializeVolumeInfoTable`, `refs.decomp.c:486098`, which calls `SetAndGetVolumeTimes` at line
 486215, right before building `FILE_FS_VOLUME_INFORMATION`/`RefsGetVolumeInformation` for
-`IRP_MJ_QUERY_VOLUME_INFORMATION`, confirmed by the adjacent `*(wchar_t **)(param_3 + 0xd90) =
+`IRP_MJ_QUERY_VOLUME_INFORMATION`, confirmed by the adjacent `*(wchar_t **)(arg3 + 0xd90) =
 L"$STANDARD_INFORMATION";` literal at line ~486212). That exactly explains why +0x90 is close to, but
 distinctly older than, +0xA0 in all four samples, and why +0x98 (never written here) stays zero.
 
@@ -138,8 +138,8 @@ majority of code points, with explicit case-folding only where a lower/upper pai
 (`refs.decomp.c:486227`, called at line 486206) and asserts the table holds exactly `0x10000` (65536)
 entries — the full UTF-16 code-unit space, matching a per-code-unit uppercase table:
 ```
-MsGetVolumeUpcaseTable(*(undefined8 *)(param_3 + 0x70),&local_60,local_68,iVar7);
-if (local_68[0] != 0x10000) { /* ... guard/panic ... */ }
+MsGetVolumeUpcaseTable(arg3[+0x70] (u64),&tmp_60,tmp_68,v7);
+if (tmp_68[0] != 0x10000) { /* ... guard/panic ... */ }
 ```
 `CmsVolume::InitializeUpcaseTable` (`refs.decomp.c:70183`) builds this table via
 `MsCreateDurableFailoverTableObject` into a `CmsFailoverBPlusTable`, consistent with the table being one
@@ -187,11 +187,11 @@ fourth plus one).
 exact same relative offsets +0x18 and +0x20 as a *begin/end block-number pair*, multiplying by a block
 size at +0xe50 to produce byte lengths:
 ```
-if (param_2 != 0) { *param_2 = *(undefined8 *)(param_1 + 0x18); }   // "begin"
-if (param_3 != 0) { *param_3 = *(undefined8 *)(param_1 + 0x20); }   // "end"
+if (arg2 != 0) { *arg2 = arg1[+0x18] (u64); }   // "begin"
+if (arg3 != 0) { *arg3 = arg1[+0x20] (u64); }   // "end"
 ...
-lVar3 = ((ulonglong)*(uint *)(param_1 + 0x20) - (ulonglong)*(uint *)(param_1 + 0x18))
-        * (ulonglong)*(uint *)(param_1 + 0xe50);
+v3 = (arg1[+0x20] (u32) - arg1[+0x18] (u32))
+        * arg1[+0xe50] (u32);
 ```
 This in-memory structure is a *different, much larger* object (its control-area counterpart, read via
 `LogCoreReadControlArea` inside `MlLogOpenLog`, `refs.decomp.c:284289`, is 0xe48 bytes — far bigger than
@@ -340,11 +340,11 @@ including recognisable Windows SIDs, e.g. `01 05 00 00 00 00 00 05 15 00 00 00 .
 **Driver**: `RefsSecurityInitialize` (`refs.decomp.c:461095`, win11 26100.9818) creates object `0x530`
 ("ProtogonSecurity.c") as the security-descriptor table:
 ```
-MsInitializeWellKnownObjectId(0x530,&local_20);
+MsInitializeWellKnownObjectId(0x530,&tmp_20);
 ...
-lVar1 = MsCreateDurableTableObject(&local_28,*(undefined8*)(param_1+0x18),&local_20,...);  // sub-object 2
+v1 = MsCreateDurableTableObject(&tmp_28,arg1[+0x18] (u64),&tmp_20,...);  // sub-object 2
 ...
-lVar1 = MsCreateDurableTableObject(&local_28,*(undefined8*)(param_1+0x18),&local_20,...);  // sub-object 1
+v1 = MsCreateDurableTableObject(&tmp_28,arg1[+0x18] (u64),&tmp_20,...);  // sub-object 1
 ```
 (two durable table objects are created under the same well-known id, consistent with a data stream +
 an index/lookup stream, mirroring NTFS's $Secure's $SDS/$SDH/$SII split.) The insertion path,
@@ -353,10 +353,10 @@ an index/lookup stream, mirroring NTFS's $Secure's $SDS/$SDH/$SII split.) The in
 builds its row key from a `_SECURITY_HASH_KEY` value by swapping its high/low 32-bit halves before the
 insert:
 ```
-local_res18[0] = (param_3 << 0x20) + (param_3 >> 0x20);   // swap hi/lo 32-bit halves of the hash-key
+tmp_res18[0] = (arg3 << 0x20) + (arg3 >> 0x20);   // swap hi/lo 32-bit halves of the hash-key
 ...
-local_20 = local_res18;  local_18 = param_5;  local_28 = 8;  local_10 = param_4;
-lVar1 = MsInsertRow(*(undefined8 *)(param_1 + 0x18),param_2,&local_28,0x32);
+tmp_20 = tmp_res18;  tmp_18 = arg5;  tmp_28 = 8;  tmp_10 = arg4;
+v1 = MsInsertRow(arg1[+0x18] (u64),arg2,&tmp_28,0x32);
 ```
 This confirms the table's key is explicitly built from a combination of **a hash and a fixed-size
 companion field**, swapped in order between its "natural" in-memory form and its on-disk form — matching

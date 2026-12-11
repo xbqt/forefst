@@ -31,9 +31,8 @@ exercise).
 - `forefst/` — every forefst command's output (inventory, specials, snapshots, timeline, MLog,
   security, export, …); see `manifest.md`. The `snapshots.txt` output is the one to look at first
   here (5 files / 10 snapshots).
-- `refsanalysis/` — every subcommand at default verbosity, plus the fullest verbosity where it
-  adds detail (`.vv` for the 7 `-vv` subcommands, `.v` for the 8 `-v`-only ones), plus the option
-  variants `security --files`, `reparse --index`, `deleted --scan-pages`, `summary`, `summary++`.
+- `refsanalysis/` — the archived refsanalysis 1.14.0's views that forefst has no form of: `summary`,
+  `summary++`, `files`, `files -v`, `attributes`; its structure views are `forefst/structure.<view>.txt`.
 
 ## Reproduce (from the repo root)
 

@@ -513,7 +513,7 @@ def test_a11_fact_is_one_forefst_function_that_refsanalysis_imports(fact):
     fn, owner = rows[fact][1], rows[fact][2]
     assert owner.endswith("forefst.py"), "%s is owned by %s, not forefst.py" % (fact, owner)
     fdefs, _ = _defs_and_refs(os.path.join(REPO, "forefst.py"))
-    rdefs, rrefs = _defs_and_refs(os.path.join(REPO, "refsanalysis.py"))
+    rdefs, rrefs = _defs_and_refs(os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py"))
     assert fdefs.get(fn) == 1, "%s(): %d definition(s) in forefst.py" % (fn, fdefs.get(fn, 0))
     assert fn not in rdefs, "refsanalysis.py defines its own %s()" % fn
     assert fn in rrefs, "refsanalysis.py never uses forefst's %s()" % fn
@@ -525,7 +525,7 @@ def test_a11_fact_is_one_forefst_function_that_refsanalysis_imports(fact):
 
 _PLANTS_SELECT = {
     # ra:381-386 -- refsanalysis summary: `>=` over parse_chkp()'s first value, no checksum check
-    "ra-summary-ge": ("refsanalysis.py", '''
+    "ra-summary-ge": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_ra_summary_ge(f, ps, cs, chkp_lcns):
             best_vc = 0; best_flags = 0
             for cl in chkp_lcns:
@@ -536,7 +536,7 @@ _PLANTS_SELECT = {
             return best_vc, best_flags
     '''),
     # ra:958-966 -- refsanalysis supb: max() over the +0x10 clock (the `*` marker and latest_identified)
-    "ra-supb-max": ("refsanalysis.py", '''
+    "ra-supb-max": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_ra_supb_max(f, supb_page, chkp_off, _cnt, bo, cs, img_size):
             checkpoints = []
             for i in range(_cnt):
@@ -552,7 +552,7 @@ _PLANTS_SELECT = {
             return latest
     '''),
     # ra:1700-1708 -- refsanalysis chkp: `>` over le64(raw, 0x10) of a CHKP page
-    "ra-chkp-gt": ("refsanalysis.py", '''
+    "ra-chkp-gt": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_ra_chkp_gt(f, ps, cs, chkp_lcns):
             best_raw = None; best_vc = -1; best_off = 0
             for lcn in chkp_lcns:
@@ -565,7 +565,7 @@ _PLANTS_SELECT = {
             return best_raw, best_off
     '''),
     # ra:2403-2408 -- refsanalysis containers: `>=` over parse_chkp()'s first value, roots taken from the winner
-    "ra-containers-ge": ("refsanalysis.py", '''
+    "ra-containers-ge": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_ra_containers_ge(f, ps, cs, chkp_lcns):
             best_vc = 0; best_roots = None
             for cl in chkp_lcns:
@@ -633,13 +633,13 @@ _PLANTS_SELECT = {
 
 _PLANTS_EXIT = {
     # ra:4351 -- refsanalysis main: sys.exit(handler(...)) with no escalation
-    "ra-exit-handler": ("refsanalysis.py", '''
+    "ra-exit-handler": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_ra_exit_handler(image, remaining, partition_start):
             handler = _HANDLERS.get("summary")
             sys.exit(handler(image, remaining, partition_start))
     '''),
     # the acceptance's own example: a planted sys.exit(rc) bypass
-    "ra-exit-rc": ("refsanalysis.py", '''
+    "ra-exit-rc": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_ra_exit_rc(image, remaining, partition_start):
             rc = cmd_summary(image, remaining, partition_start)
             sys.exit(rc)
@@ -659,7 +659,8 @@ def _lint_tree(tmp_path):
         p = os.path.join(VERIFICATION, n)
         if os.path.isfile(p):
             shutil.copy2(p, str(ver / n))
-    for n in ("forefst.py", "refsanalysis.py"):
+    for n in ("forefst.py", "archive/refsanalysis-1.14.0/refsanalysis.py"):
+        os.makedirs(os.path.dirname(str(tools / n)), exist_ok=True)
         shutil.copy2(os.path.join(REPO, n), str(tools / n))
     return root
 
@@ -716,22 +717,22 @@ def test_a11_lint_fails_on_a_planted_exit_that_bypasses_rc_escalate(tmp_path, pi
 # key ("vc", "vc_page") that only forefst.py stores, so a lint that derives its keys one file at a time never sees
 # these. Each is planted in refsanalysis.py, where the 1.13.1 copies of the selection lived.
 _PLANTS_SELECT_POST_A11 = {
-    "R1-ra-copies-max": ("refsanalysis.py", '''
+    "R1-ra-copies-max": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_r1_ra_copies_max(f, ps, cs, chkp_lcns):
             return max(checkpoint_select(f, ps, cs, chkp_lcns)["copies"], key=lambda c: c["vc"])
     '''),
-    "R2-ra-copies-sorted": ("refsanalysis.py", '''
+    "R2-ra-copies-sorted": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_r2_ra_copies_sorted(f, ps, cs, chkp_lcns):
             copies = checkpoint_select(f, ps, cs, chkp_lcns)["copies"]
             return sorted(copies, key=lambda c: -c["vc"])[0]
     '''),
-    "R3-ra-copies-ge": ("refsanalysis.py", '''
+    "R3-ra-copies-ge": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_r3_ra_copies_ge(f, ps, cs, chkp_lcns):
             sel = checkpoint_select(f, ps, cs, chkp_lcns)
             a, b = sel["copies"][0], sel["copies"][1]
             return a if a["vc"] >= b["vc"] else b
     '''),
-    "R4-ra-copies-max-page-clock": ("refsanalysis.py", '''
+    "R4-ra-copies-max-page-clock": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_r4_ra_copies_max_page_clock(f, ps, cs, chkp_lcns):
             return max(checkpoint_select(f, ps, cs, chkp_lcns)["copies"], key=lambda c: c["vc_page"])
     '''),
@@ -780,7 +781,7 @@ def test_a11_plants_are_verbatim_1131_sites():
         pytest.skip("the kept 1.13.1 tools (analysis/verification/versions/v1.13.1/) are not in this tree")
     for pid, needle in key_lines.items():
         tool = (_PLANTS_SELECT.get(pid) or _PLANTS_EXIT.get(pid))[0]
-        src = open(os.path.join(pub, tool), encoding="utf-8").read()
+        src = open(os.path.join(pub, os.path.basename(tool)), encoding="utf-8").read()   # 1.13.1 kept both tools at the root
         assert needle in src, "%s: %r not in %s" % (pid, needle, tool)
         assert needle in textwrap.dedent((_PLANTS_SELECT.get(pid) or _PLANTS_EXIT.get(pid))[1]), pid
 

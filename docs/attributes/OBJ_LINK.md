@@ -169,7 +169,7 @@ backpointer, 0x39 = the current form.
 
 Type 0x38 / 0x39 and the layouts are read in the decompiled driver (`RefsInitializeObjLinkRow`,
 `RefsBackpointerValueFromFileName`, `CreateLinkAttribute` on Windows 11 24H2) and decoded on disk across the corpus;
-`$OBJ_LINK` is present on nearly every user OID measured. The page is documented against the project's claim
+`$OBJ_LINK` is present on > 99 % of the user OIDs in our tests. The page is documented against the project's claim
 register. See [how this was verified](../methodology.md).
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved

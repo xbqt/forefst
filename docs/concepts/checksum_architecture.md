@@ -235,7 +235,8 @@ When Windows mounts a ReFS volume, the driver checks the chain from the superblo
 2. Verify each checkpoint copy's self-checksum (CRC32-C on 4 KiB-cluster CRC64 volumes, CRC64 on 64 KiB-cluster,
    SHA-256 on SHA-256 volumes) and record tests (`ValidateCheckpointRecord`).
 3. On Windows 11 24H2 a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify against the
-   checkpoint's page reference (Insider builds: only a read error rejects; Windows 10 1803 makes no root check).
+   checkpoint's page reference (the first, second and third Insider builds: only a read error rejects; Windows 10 1803
+   makes no root check).
 4. Choose the copy with the strictly greater virtual clock (a tie keeps slot 0); if no copy passes, a second pass
    runs without the root check, and the mount fails only when that fails too.
 5. Every other page is checked against its parent's page reference when it is read.
@@ -272,7 +273,7 @@ page on Windows 10 is held, and what that driver does after a mismatch has not b
 
 The Windows 11 driver gives the volume the type at VBR 0x2A when the flags carry 0x40, and CRC64 otherwise; it
 refuses type 1 as a volume's metadata type, and gives type 3 or a value above 5 no checksum (read in Windows 11 24H2
-and Insider builds).
+and the first Insider build).
 
 The rule for a tool is the same on every volume: verify each page against the type and digest its own reference
 carries. A tool that decides "checksums off" from VBR 0x2A = 0x0000 is wrong on every such volume measured — those
@@ -319,19 +320,15 @@ per block and applying the `0xABBAFFFFABBAFFFE → 0xABBAFFFFABBAFFFF` collision
 **not** ECMA-182 — it lives in the `ClMulCrc64` carry-less-multiply tables (the reflected
 `0x9A6C9329AC4BC9B5` / normal `0xAD93D23594C93659` driver global `ClMulCsCrc64`):
 
-```c
-// GenerateChecksum  (Crc64_ClMul instantiation; Win11 driver)
-// param_1 = ClMulCrcBase<ClMulCrc64> * (the CRC64 engine, NOT ECMA-182)
-uVar7 = (ulonglong)*(uint *)(param_1 + 0x10);  // block stride
-CVar2 = param_1[0x16];                          // collision-sentinel enable
-for (lVar5 = param_2[1]; (p_Var4 != p_Var1 && (lVar5 != 0)); lVar5 = lVar5 - uVar7) {
-    _Var3 = ClMulCrcBase<class_ClMulCrc64>::Compute(param_1, pvVar6, uVar7, 0);
-    *p_Var4 = _Var3;
-    if ((CVar2 != 0) && (_Var3 == 0xabbaffffabbafffe))   // collision sentinel
-        *p_Var4 = 0xabbaffffabbaffff;
-    pvVar6 = (void *)((longlong)pvVar6 + uVar7);
-    p_Var4 = p_Var4 + 1;
-}
+```text
+GenerateChecksum, CRC64 engine (Crc64_ClMul; Windows 11 driver)
+    stride   = engine.block_size                 # u32 at engine +0x10
+    sentinel = engine.sentinel_enabled           # byte at engine +0x16
+    for each stride-sized block, while bytes and output slots remain:
+        crc = ClMulCrc64.Compute(block)          # the carry-less-multiply CRC64, not ECMA-182
+        if sentinel and crc == 0xABBAFFFFABBAFFFE:
+            crc = 0xABBAFFFFABBAFFFF             # the collision sentinel
+        store crc in the next output slot
 ```
 
 `Compute` uses the SSE `PCLMULQDQ` carry-less multiply over the `ClMulCrc64` constants; the engine

@@ -3,8 +3,6 @@
 **Goal:** find the files the Windows Subsystem for Linux (WSL) wrote through a metadata-enabled mount, and read the
 Linux facts they carry (file type, mode, owner, device number), which no Windows tool shows.
 
-> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
-
 ## Setup
 
 Image: `win11refs2gtargeted.raw`, a native ReFS 3.14 lab volume. In its `wsltests` directory each kind of Linux file
@@ -56,24 +54,35 @@ The type in the mode word agrees with the reparse tag. It does so on every recor
 ## Step 3: every file with Linux metadata, by EA
 
 ```text
-$ refsanalysis.py win11refs2gtargeted.raw attributes --filter wsl
+$ forefst.py win11refs2gtargeted.raw files --filter ea | cut -d, -f2,17,35
+FullPath,FileAttributesHex,ReparseTag
+wsltests/file_normal.txt,0x40020,
+wsltests/file_setgid.txt,0x40020,
+wsltests/file_setuid.txt,0x40020,
+wsltests/file_sticky.txt,0x40020,
+wsltests/lxsymlink,0x40420,IO_REPARSE_TAG_SYMLINK
+wsltests/targetfile.txt,0x40020,
+wsltests/testblk,0x40420,IO_REPARSE_TAG_LX_BLK
+wsltests/testchr,0x40420,IO_REPARSE_TAG_LX_CHR
+wsltests/testdirperms,0x10040020,
+wsltests/testfifo,0x40420,IO_REPARSE_TAG_LX_FIFO
+wsltests/testsocket,0x40420,IO_REPARSE_TAG_AF_UNIX
+
+$ forefst.py win11refs2gtargeted.raw details /wsltests/file_setuid.txt
 [...]
-    WSL metadata:      10
-    Reparse points:    5
+  File attributes:    0x40020 (Archive|EA)
 [...]
-  FILE wsltests/file_setuid.txt
-[...]
-    Attributes:  0x40020 (Archive|EA)
-[...]
-    WSL Mode:    regular rwxr-xr-x (0o4755)
-    WSL UID:     1000
-    WSL GID:     1000
+  WSL/Linux metadata:
+    Mode:             regular rwxr-xr-x (0o4755) setuid
+    UID:              1000
+    GID:              1000
 ```
 
-Selecting by EA finds ten files: the four special files, and six that carry Linux metadata without a WSL tag. Those
-six are five regular files and the symlink, whose tag is the Windows symlink tag. A regular file has the EA bit and no
-reparse-point bit (0x40020). Here its mode shows a setuid binary (0o4755), owned by Linux user 1000, which Windows
-ACLs would never express in Linux terms.
+`--filter ea` selects every record that carries an EA; on this volume each one carries WSL's `$LX*` EAs. It finds
+ten files and the directory `testdirperms`. The ten files are the four special files, and six that carry Linux
+metadata without a WSL tag: five regular files and the symlink, whose tag is the Windows symlink tag. A regular file
+has the EA bit and no reparse-point bit (0x40020). Here its mode shows a setuid binary (0o4755), owned by Linux user
+1000, which Windows ACLs would never express in Linux terms.
 
 ## What to take from it
 

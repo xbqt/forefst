@@ -14,16 +14,16 @@ Paths below are short forms: `17134:N` = refs_win10.decomp.c line N, `9818:N` = 
 
 How the driver turns a leaf-page row into a `_CmsRow` (entry flags u16 at +8, bit 0x40 clear):
 
-- 17134:72582-72586 (PinInIndex): `if ((*(byte *)(lVar1 + 8) & 0x40) == 0) {` /
-  `*(uint *)param_4 = (uint)*(ushort *)(lVar1 + 6);` (key length) /
-  `*(ulonglong *)(param_4 + 8) = (ulonglong)*(ushort *)(lVar1 + 4) + lVar1;` (key pointer) /
-  `*(undefined4 *)(param_4 + 0x10) = *(undefined4 *)(lVar1 + 0xc);` (value length) /
-  `*(ulonglong *)(param_4 + 0x18) = (ulonglong)*(ushort *)(lVar1 + 10) + lVar1;` (value pointer)
+- 17134:72582-72586 (PinInIndex): `if ((v1[+8] (u8) & 0x40) == 0) {` /
+  `[arg4] (u32) = v1[+6] (u16);` (key length) /
+  `arg4[+8] (u64) = v1[+4] (u16) + v1;` (key pointer) /
+  `arg4[+0x10] (u32) = v1[+0xc] (u32);` (value length) /
+  `arg4[+0x18] (u64) = v1[+10] (u16) + v1;` (value pointer)
 - 9818:108085-108090 (SmsTableSetLookupStack::ToRow): the same four reads (`+ 6`, `+ 4`, `+ 0xc`, `+ 10`).
 
 So a row is: +0 u32 size, +4 u16 key offset, +6 u16 key length, +8 u16 flags, +0xA u16 value offset,
 +0xC u32 value length; the `_CmsRow` keeps the value pointer at +0x18, which is what every allocator function
-below dereferences (`puVar2 = *(undefined8 **)(param_2 + 0x18);`).
+below dereferences (`v2 = arg2[+0x18];`).
 
 | row | vol | root | size | key off/len | entry flags | value off/len | value ends at |
 |-----|-----|------|------|-------------|-------------|---------------|---------------|
@@ -38,8 +38,8 @@ below dereferences (`puVar2 = *(undefined8 **)(param_2 + 0x18);`).
 
 In all 8 rows the key and the value start at the same offset (0x10) and the key is 0x10 bytes long: the key is
 the value's first 16 bytes. The writer does exactly that: 9818:RegionExToBPlusRow (export
-`RegionExToBPlusRow/26100.9818.c`) sets `*(ulonglong *)param_3 = CONCAT26(uStack_52,0x10);` (key length 0x10) and
-`*(undefined8 **)(param_3 + 8) = puVar12;` with `*(undefined8 **)(param_3 + 0x18) = puVar12;` (key pointer = value
+`RegionExToBPlusRow/26100.9818.c`) sets `[arg3] (u64) = (tmp_52:0x10);` (key length 0x10) and
+`arg3[+8] = v12;` with `arg3[+0x18] = v12;` (key pointer = value
 pointer). So R1 (value 0x08..0x0F) lies inside the row's key and R2 does not.
 
 Value fields as the code handles them, for reference (only R1 and R2 are re-derived here): +0x00 u64, +0x08 u64
@@ -61,8 +61,8 @@ Value fields as the code handles them, for reference (only R1 and R2 are re-deri
 ### (a) Width and type
 
 8 bytes, an unsigned 64-bit integer. Every reader and writer moves it as a whole u64
-(`puVar2[1]`, `*(undefined8 *)(param_2 + 8)`, `*(longlong *)(... + 8)`), compares it with u64 counts, and adds it to
-the u64 at value+0x00. Where it sizes an `RTL_BITMAP`, only its low 32 bits are passed (`*(undefined4 *)(puVar12 + 1)`).
+(`v2[1]`, `arg2[+8] (u64)`, `[... + 8] (u64)`), compares it with u64 counts, and adds it to
+the u64 at value+0x00. Where it sizes an `RTL_BITMAP`, only its low 32 bits are passed (`v12[+1] (u32)`).
 
 ### (b) Writers and readers
 
@@ -70,49 +70,49 @@ Row <-> in-memory conversion, 26100.x and Insider (in-memory `SmsAllocationRegio
 
 - Reader, BPlusRowToRegionEx, identical on 26100.8115/.8521/.8972/.9444/.9549/.9711/.9818 and 29574 (export
   `BPlusRowToRegionEx/<build>.c:20-22`; 29659/29683 differ only in a cast on another line):
-  `uVar3 = puVar2[1];` ... `*(undefined8 *)(param_3 + 8) = uVar3;` (9818:126405, 126407). It is also the sentinel
-  replacement for +0x16: `if ((ulonglong)uVar1 == 0xffff) { *(undefined8 *)(param_3 + 0x18) = *(undefined8 *)(param_3 + 8);` (9818:126414).
+  `v3 = v2[1];` ... `arg3[+8] (u64) = v3;` (9818:126405, 126407). It is also the sentinel
+  replacement for +0x16: `if (v1 == 0xffff) { arg3[+0x18] (u64) = arg3[+8] (u64);` (9818:126414).
   Not located by name on 17134 or 26100.9974.
 - Writer, RegionExToBPlusRow, 26100.8115-.9818 (export `RegionExToBPlusRow/<build>.c:78-80`), 29574 (29574:59961-59963),
-  29659 (`:84-86`), 29683 (`:86-88`), 26100.9974 (no symbols, `FUN_14001722c`, matched by address and size, `:79-84`, there typed as u32 halves `puVar12[2] = uVar3; puVar12[3] = uVar4;`):
-  `uVar3 = *(undefined8 *)(param_2 + 8);` ... `puVar12[1] = uVar3;` (9818:18886, 18888).
+  29659 (`:84-86`), 29683 (`:86-88`), 26100.9974 (no symbols, `func@14001722c`, matched by address and size, `:79-84`, there typed as u32 halves `v12[2] = v3; v12[3] = v4;`):
+  `v3 = arg2[+8] (u64);` ... `v12[1] = v3;` (9818:18886, 18888).
   The same function reads it twice more:
-  - bitmap size in the row: `uVar16 = *(longlong *)(param_2 + 8) + 7U >> 3;` and `uVar10 = (int)uVar16 + 7U & 0xfffffff8;`,
-    value length `uVar9 = uVar10 + 0x18;` (9818:18847-18850), and `memmove(puVar12 + 3,*(void **)(param_2 + 0x38),uVar16 & 0xffffffff);` (9818:18902);
-  - bit count of the row's bitmap: `RtlInitializeBitMap(&local_48,(ulonglong)*(byte *)((longlong)puVar12 + 0x14) + (longlong)puVar12,*(undefined4 *)(puVar12 + 1));` (9818:18903-18904),
-    followed by `uVar16 = RtlNumberOfClearBits(&local_48);` (9818:18907).
+  - bitmap size in the row: `v16 = arg2[+8] (u64) + 7U >> 3;` and `v10 = v16 + 7U & 0xfffffff8;`,
+    value length `v9 = v10 + 0x18;` (9818:18847-18850), and `memmove(v12 + 3,arg2[+0x38],v16 & 0xffffffff);` (9818:18902);
+  - bit count of the row's bitmap: `RtlInitializeBitMap(&tmp_48,v12[+0x14] (u8) + v12,v12[+1] (u32));` (9818:18903-18904),
+    followed by `v16 = RtlNumberOfClearBits(&tmp_48);` (9818:18907).
 
 In-memory readers/writers of region+0x08 on 26100.9818 (the value R1 is copied into and out of):
 
-- MakeRegion: copies the 16-byte `_RANGE` argument into region+0x00..0x0F (`*(undefined4 *)(param_6 + 8) = uVar3;`,
-  9818:133627) and computes `*(longlong *)(param_6 + 0x48) = *(longlong *)param_2 + *(longlong *)(param_2 + 8);`
+- MakeRegion: copies the 16-byte `_RANGE` argument into region+0x00..0x0F (`arg6[+8] (u32) = v3;`,
+  9818:133627) and computes `arg6[+0x48] (u64) = [arg2] (u64) + arg2[+8] (u64);`
   (9818:133629): end = value+0x00 + R1. A new free bitmap region then gets
-  `SmsAllocationRegionEx::AdjustFree(param_6,*(long *)(param_2 + 8));` (9818:133670).
-- CopyRegion: `*(longlong *)(param_3 + 0x48) = *(longlong *)param_2 + *(longlong *)(param_2 + 8);` (9818:127052);
-  bitmap copy length `*(longlong *)(param_2 + 8) + 7U >> 3` (export `CopyRegion/26100.9818.c`).
-- TryAllocateBitsInCandidate: `RtlInitializeBitMap(&local_38,*(undefined8 *)(*(longlong *)(param_3 + 0x10) + 0x38),*(undefined4 *)(*(longlong *)(param_3 + 0x10) + 8));`
-  (9818:106240-106241); bit index `uVar11 = *(int *)param_4 - **(int **)(param_3 + 0x10);` (9818:106243), i.e.
+  `SmsAllocationRegionEx::AdjustFree(arg6,arg2[+8] (u32));` (9818:133670).
+- CopyRegion: `arg3[+0x48] (u64) = [arg2] (u64) + arg2[+8] (u64);` (9818:127052);
+  bitmap copy length `arg2[+8] (u64) + 7U >> 3` (export `CopyRegion/26100.9818.c`).
+- TryAllocateBitsInCandidate: `RtlInitializeBitMap(&tmp_38,[arg3[+0x10] (u64) + 0x38] (u64),[arg3[+0x10] (u64) + 8] (u32));`
+  (9818:106240-106241); bit index `v11 = [arg4] (u32) - *arg3[+0x10];` (9818:106243), i.e.
   request start minus region value+0x00. Insider 29574: 29574:166883-166889, same.
-- AdjustFree: upper clamp `((ulonglong)(longlong)iVar4 <= *(ulonglong *)(this + 8))` (9818:123860; 29574:182737).
-- GetTotalFree / GetTotalAllocated: `_Var1 = *(__uint64 *)(this + 8);` (9818:123990) and
-  `return *(longlong *)(this + 8) - lVar1;` (9818:128994).
+- AdjustFree: upper clamp `(v4 <= this[+8] (u64))` (9818:123860; 29574:182737).
+- GetTotalFree / GetTotalAllocated: `v1 = this[+8] (u64);` (9818:123990) and
+  `return this[+8] (u64) - v1;` (9818:128994).
 
 17134 (no separate in-memory struct: the region is the row value itself, `SmsAllocationRegion`):
 
-- Writer, CmsRegionFactory::CreateRegion: `uVar4 = *(ulonglong *)(param_5 + 8);` (17134:108051, the `_RANGE`'s
-  second u64), row size `uVar19 = ((int)(uVar4 + 7 >> 3) + 7U & 0xfffffff8) + 0x18;` (17134:108058),
-  `*(undefined4 *)(_Dst + 8) = uVar7;` / `+0xc = uVar8` (17134:108110-108111, the `_RANGE` copied as 4 dwords), then
-  `RtlInitializeBitMap(local_80,_Dst + (byte)SVar10,*(undefined4 *)(_Dst + 8));` (17134:108151); the row is inserted
+- Writer, CmsRegionFactory::CreateRegion: `v4 = arg5[+8] (u64);` (17134:108051, the `_RANGE`'s
+  second u64), row size `v19 = ((v4 + 7 >> 3) + 7U & 0xfffffff8) + 0x18;` (17134:108058),
+  `_Dst[+8] (u32) = v7;` / `+0xc = v8` (17134:108110-108111, the `_RANGE` copied as 4 dwords), then
+  `RtlInitializeBitMap(tmp_80,_Dst + v10,_Dst[+8] (u32));` (17134:108151); the row is inserted
   with `CmsTable::InsertRow`.
 - Reader/writer, CopyBPlusRowToFv and CopyFvRowToBPlus (the only builds: 17134): size
-  `uVar5 = ((int)(puVar1[1] + 7 >> 3) + 7U & 0xfffffff8) + 0x18;` (export `CopyFvRowToBPlus/17134.c:21`; 17134:97654),
-  copy `puVar2[1] = uVar3;` (17134:97662, 98114), bitmap copy length `(ulonglong)puVar1[1] >> 3` (17134:97667, 98126).
-- Reader, FindBitmapRegionRunAndAllocate: `RtlInitializeBitMap(local_70,param_4 + (byte)param_4[0x14],*(undefined4 *)(param_4 + 8));`
-  (17134:96978); bit index `uVar15 = (short)local_res20 - *(short *)param_4;` (17134:96979).
-- Reader, RebuildSummaryInformation (walks the table): `lVar5 = lVar5 + *(longlong *)(local_30 + 8);` (17134:196459),
-  `lVar6 = lVar1 + *(longlong *)(local_30 + 8);` (17134:196465) with the gap test `if (lVar1 != lVar6) lVar5 = lVar5 + (lVar1 - lVar6);`;
-  the sum is stored `*(longlong *)(*(longlong *)(this + 0x28) + 8) = lVar5;` (17134:196489).
-- Reader, GetRegionTotalFree: `return *(__uint64 *)(param_1 + 8);` (17134:106189).
+  `v5 = ((v1[1] + 7 >> 3) + 7U & 0xfffffff8) + 0x18;` (export `CopyFvRowToBPlus/17134.c:21`; 17134:97654),
+  copy `v2[1] = v3;` (17134:97662, 98114), bitmap copy length `v1[1] >> 3` (17134:97667, 98126).
+- Reader, FindBitmapRegionRunAndAllocate: `RtlInitializeBitMap(tmp_70,arg4 + arg4[0x14],arg4[+8] (u32));`
+  (17134:96978); bit index `v15 = tmp_res20 - [arg4] (u16);` (17134:96979).
+- Reader, RebuildSummaryInformation (walks the table): `v5 = v5 + tmp_30[+8] (u64);` (17134:196459),
+  `v6 = v1 + tmp_30[+8] (u64);` (17134:196465) with the gap test `if (v1 != v6) v5 = v5 + (v1 - v6);`;
+  the sum is stored `[this[+0x28] (u64) + 8] (u64) = v5;` (17134:196489).
+- Reader, GetRegionTotalFree: `return arg1[+8] (u64);` (17134:106189).
 
 ### (c) Values in the 8 rows and tests
 
@@ -158,8 +158,8 @@ or otherwise) is not shown by the cited code.
 ### (a) Width and type
 
 2 bytes, an unsigned 16-bit integer on disk. The next u16 (value+0x12) is read separately as the flags
-(`uVar5 = *(ushort *)((longlong)puVar2 + 0x12);`, 9818:126409), so R2 is not the low half of a u32 on disk.
-In memory it is a u32 on 26100.x and Insider (`SmsAllocationRegionEx +0x10`, read as `*(int *)`); 17134 keeps it as
+(`v5 = v2[+0x12] (u16);`, 9818:126409), so R2 is not the low half of a u32 on disk.
+In memory it is a u32 on 26100.x and Insider (`SmsAllocationRegionEx +0x10`, read as `*`); 17134 keeps it as
 the row's own u16.
 
 ### (b) Writers and readers
@@ -167,63 +167,63 @@ the row's own u16.
 Row <-> in-memory conversion (26100.x, Insider):
 
 - Reader, BPlusRowToRegionEx (all 26100 builds with names, 29574, 29659, 29683; export `BPlusRowToRegionEx/<build>.c:23`):
-  `*(uint *)(param_3 + 0x10) = (uint)*(ushort *)(puVar2 + 2);` (9818:126408): the u16 at value+0x10, zero-extended to u32.
+  `arg3[+0x10] (u32) = v2[+2] (u16);` (9818:126408): the u16 at value+0x10, zero-extended to u32.
 - Writer, RegionExToBPlusRow (26100.8115-.9818 export `:81`; 26100.9974 `:85`; 29574:59964; 29659 `:87`; 29683 `:89`):
-  `*(undefined2 *)(puVar12 + 2) = *(undefined2 *)(param_2 + 0x10);` (9818:18889): the low 16 bits of the in-memory u32.
+  `v12[+2] (u16) = arg2[+0x10] (u16);` (9818:18889): the low 16 bits of the in-memory u32.
   Same function, the check: when flags bit 0 is set it counts the clear bits of the bitmap it just wrote
-  (`uVar16 = RtlNumberOfClearBits(&local_48);`, 9818:18907, after `MaskUnmaskRangeAvailability(...,0x22,...)`) and
-  compares that with `SmsAllocationRegionEx::GetTotalFree(param_2)` (9818:18914-18916); on a mismatch it raises
+  (`v16 = RtlNumberOfClearBits(&tmp_48);`, 9818:18907, after `MaskUnmaskRangeAvailability(...,0x22,...)`) and
+  compares that with `SmsAllocationRegionEx::GetTotalFree(arg2)` (9818:18914-18916); on a mismatch it raises
   `MsKmeAllocationInconsistencyEventNotification` (code 0x4640271a9e on 26100.9818).
-  On Insider the mismatch is also repaired: 29574:60019 `*(undefined2 *)(puVar2 + 2) = 0;`, then `RtlSetAllBits(&local_78)`
-  (the row bitmap) and `RtlSetAllBits(&local_68)` (the in-memory bitmap) (29574:60021-60025), and
-  `*(undefined4 *)(param_2 + 0x10) = 0;` (29574:60027). Same in 29659 (export `:139`, `:147`) and 29683 (`:141`, `:149`).
+  On Insider the mismatch is also repaired: 29574:60019 `v2[+2] (u16) = 0;`, then `RtlSetAllBits(&tmp_78)`
+  (the row bitmap) and `RtlSetAllBits(&tmp_68)` (the in-memory bitmap) (29574:60021-60025), and
+  `arg2[+0x10] (u32) = 0;` (29574:60027). Same in 29659 (export `:139`, `:147`) and 29683 (`:141`, `:149`).
   No such repair on 26100.x.
 
 In-memory writers of region+0x10 (26100.9818 unless stated):
 
-- TryAllocateBitsInCandidate: `RtlSetBits(&local_38,uVar11,uVar8);` then atomically
-  `*piVar1 = *piVar1 + -uVar8;` on `piVar1 = (int *)(lVar4 + 0x10);` (9818:106248-106253), clamped to [0, R1]
-  (`if ((iVar10 < 0) || (*(ulonglong *)(lVar4 + 8) < (ulonglong)(longlong)iVar10))`). 29574:166892-166900, same.
-- AdjustFree (atomic add): `*(int *)pSVar1 = *(int *)pSVar1 + param_1;` on `pSVar1 = this + 0x10;` (9818:123854-123856),
+- TryAllocateBitsInCandidate: `RtlSetBits(&tmp_38,v11,v8);` then atomically
+  `*v1 = *v1 + -v8;` on `v1 = (v4 + 0x10);` (9818:106248-106253), clamped to [0, R1]
+  (`if ((v10 < 0) || (v4[+8] (u64) < v10))`). 29574:166892-166900, same.
+- AdjustFree (atomic add): `[v1] (u32) = [v1] (u32) + arg1;` on `v1 = this + 0x10;` (9818:123854-123856),
   result clamped to 0 or R1 (9818:123860 ff.; 29574:182731-182737). Callers: AbortAllocatedLcns after
-  `RtlClearBits(&local_88,...)`: `SmsAllocationRegionEx::AdjustFree(local_50,(int)*(short *)(param_2 + 8));` (9818:262520-262522);
+  `RtlClearBits(&tmp_88,...)`: `SmsAllocationRegionEx::AdjustFree(tmp_50,arg2[+8] (u16));` (9818:262520-262522);
   MakeRegion (+R1, new free region, 9818:133670); CopyRegion (9818:127086); SetClearIntegrityStateBitmap (9818:123836);
   UpdateCountersForDeleteQueue (9818:267881); ResetIntegrityState (9818:284103).
-- MakeRegion / CopyRegion, region without bitmap (flags bit 1): `uVar6 = 0xffff; if (*(ulonglong *)(param_6 + 8) < 0xffff) uVar6 = ...; *(int *)(param_6 + 0x10) = (int)uVar6;`
+- MakeRegion / CopyRegion, region without bitmap (flags bit 1): `v6 = 0xffff; if (arg6[+8] (u64) < 0xffff) v6 = ...; arg6[+0x10] (u32) = v6;`
   (9818:133673-133677; CopyRegion 9818:127089-127093), i.e. min(R1, 0xFFFF). CopyRegion then copies the source
-  value: `*(undefined4 *)(param_3 + 0x10) = *(undefined4 *)(param_2 + 0x10);` (9818:127097).
+  value: `arg3[+0x10] (u32) = arg2[+0x10] (u32);` (9818:127097).
 - PersistRegion: a bitmap region whose free count is 0, or whose GetTotalFree equals R1, loses its bitmap
-  (`SmsAllocationRegionEx::FreeRegionBitmap(param_2);`, 9818:18529) and becomes flags-bit-1 form
-  (`*(ushort *)(param_2 + 0x24) = uVar6 & 0xffde | 2;`, 9818:18531), keeping +0x10 as it was; then RegionExToBPlusRow.
+  (`SmsAllocationRegionEx::FreeRegionBitmap(arg2);`, 9818:18529) and becomes flags-bit-1 form
+  (`arg2[+0x24] (u16) = v6 & 0xffde | 2;`, 9818:18531), keeping +0x10 as it was; then RegionExToBPlusRow.
 
 In-memory readers (26100.9818; Insider 29574 identical at 29574:173734-173736):
 
-- GetTotalFree: `_Var1 = (__uint64)*(int *)(this + 0x10); if ((((byte)this[0x24] & 2) != 0) && (_Var1 != 0)) { _Var1 = *(__uint64 *)(this + 8); }`
+- GetTotalFree: `v1 = this[+0x10] (u32); if (((this[0x24] & 2) != 0) && (v1 != 0)) { v1 = this[+8] (u64); }`
   (9818:123988-123991).
-- GetTotalAllocated: the same, returning `*(longlong *)(this + 8) - lVar1;` (9818:128990-128994).
+- GetTotalAllocated: the same, returning `this[+8] (u64) - v1;` (9818:128990-128994).
 - PersistRegion reads it inline the same way (9818:18518-18522; export `PersistRegion/26100.9818.c:124-130`, where
   R1 - free < +0x18 resets +0x18 to GetTotalAllocated). Around 40 other GetTotalFree call sites exist on 26100.9818
   (allocation, compaction, cache); none was needed to settle the field.
 
 17134 (the row value is the region; u16 throughout):
 
-- Writer, CreateRegion (straight into the row it inserts): flags bit 1 clear `*(short *)(_Dst + 0x10) = (short)uVar4;`
+- Writer, CreateRegion (straight into the row it inserts): flags bit 1 clear `_Dst[+0x10] (u16) = v4;`
   (R1, 17134:108113); flags bit 1 set: min(R1, 0xFFFF) (17134:108116-108120); with a bitmap, after
-  `RtlSetBits`/`RtlClearBits` of the initial range, `uVar19 = RtlNumberOfClearBits(local_80);` and
-  `*(short *)(_Dst + 0x10) = (short)uVar19;` (17134:108165-108167; capped at 0xFFFF when flags bit 1, :108171-108174);
-  fully allocated: `*(undefined2 *)(_Dst + 0x10) = 0;` with `RtlSetAllBits(local_80);` (17134:108178-108179);
-  caller-supplied count `*param_10` (17134:108194-108203).
-- Writer, FindBitmapRegionRunAndAllocate: `RtlSetBits(local_70,uVar15,uVar11 & 0xffff);` then
-  `*(ushort *)(param_4 + 0x10) = *(short *)(param_4 + 0x10) - uVar10;` (17134:96983-96984).
-- Writer, AbortAllocatedLcns: `RtlClearBits(local_98,...,*(undefined4 *)(param_2 + 8));` then
-  `*(short *)(local_60 + 0x10) = *(short *)(local_60 + 0x10) + *(short *)(param_2 + 8);` (17134:198392-198395).
-- Writer, AllocateFromFilteredView (whole region allocated): `*(undefined2 *)(p_Var3 + 0x10) = 0;` (17134:96814).
+  `RtlSetBits`/`RtlClearBits` of the initial range, `v19 = RtlNumberOfClearBits(tmp_80);` and
+  `_Dst[+0x10] (u16) = v19;` (17134:108165-108167; capped at 0xFFFF when flags bit 1, :108171-108174);
+  fully allocated: `_Dst[+0x10] (u16) = 0;` with `RtlSetAllBits(tmp_80);` (17134:108178-108179);
+  caller-supplied count `*arg10` (17134:108194-108203).
+- Writer, FindBitmapRegionRunAndAllocate: `RtlSetBits(tmp_70,v15,v11 & 0xffff);` then
+  `arg4[+0x10] (u16) = arg4[+0x10] (u16) - v10;` (17134:96983-96984).
+- Writer, AbortAllocatedLcns: `RtlClearBits(tmp_98,...,arg2[+8] (u32));` then
+  `tmp_60[+0x10] (u16) = tmp_60[+0x10] (u16) + arg2[+8] (u16);` (17134:198392-198395).
+- Writer, AllocateFromFilteredView (whole region allocated): `v3[+0x10] (u16) = 0;` (17134:96814).
 - Writer, MigrateAllocationBitmapState: reset to R1 (capped 0xFFFF under flags bit 1) (17134:206365-206372, 233400-233407).
-- Copier, CopyFvRowToBPlus / CopyBPlusRowToFv: `puVar2[2] = puVar1[2];` (value bytes 0x10..0x17 verbatim; 17134:97663, 98115).
-- Reader, GetRegionTotalFree: `if ((((byte)param_1[0x12] & 2) != 0) && (*(short *)(param_1 + 0x10) != 0)) { return *(__uint64 *)(param_1 + 8); }`
-  `return (ulonglong)*(ushort *)(param_1 + 0x10);` (17134:106188-106191).
-- Reader, RebuildSummaryInformation: `_Var3 = GetRegionTotalFree(local_30); lVar7 = lVar7 + _Var3;` (17134:196468-196469),
-  stored `*(longlong *)(*(longlong *)(this + 0x28) + 0x10) = lVar7;` (17134:196490), next to the R1 sum at +8.
+- Copier, CopyFvRowToBPlus / CopyBPlusRowToFv: `v2[2] = v1[2];` (value bytes 0x10..0x17 verbatim; 17134:97663, 98115).
+- Reader, GetRegionTotalFree: `if (((arg1[0x12] & 2) != 0) && (arg1[+0x10] (u16) != 0)) { return arg1[+8] (u64); }`
+  `return arg1[+0x10] (u16);` (17134:106188-106191).
+- Reader, RebuildSummaryInformation: `v3 = GetRegionTotalFree(tmp_30); v7 = v7 + v3;` (17134:196468-196469),
+  stored `[this[+0x28] (u64) + 0x10] (u64) = v7;` (17134:196490), next to the R1 sum at +8.
 
 ### (c) Values in the 8 rows and tests
 

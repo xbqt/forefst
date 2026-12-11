@@ -1,10 +1,10 @@
 # forefst.py internals
 
-How `forefst.py` and `refsanalysis.py` are built: the order in which a volume is read, the functions that do each
-step, the rule each one follows and why, and where that rule comes from in the ReFS driver. It is written for a
-developer who changes the code and for an examiner who wants to judge a result. What each command prints and how to
-call it is in the [forefst reference](forefst.md) and the [refsanalysis reference](refsanalysis.md); what changed in a
-release is in the [changelog](../changelog.md).
+How `forefst.py` is built: the order in which a volume is read, the functions that do each step, the rule each one
+follows and why, and where that rule comes from in the ReFS driver. It is written for a developer who changes the code
+and for an examiner who wants to judge a result. What each command prints and how to call it is in the
+[forefst reference](forefst.md); what changed in a release is in the [changelog](../changelog.md). refsanalysis 1.14.0,
+the tool built during the thesis to analyse the structures and now archived, has [its own page](refsanalysis.md).
 
 Function names below are the code's, and a documentation gate checks that each one still exists. Driver function names
 (`ReadLatestCheckpoint`, `CmsRestarter::ForEachRedoInBlock`, ...) are the symbols of the `refs.sys` builds read
@@ -13,12 +13,12 @@ which.
 
 ## The shape of the code
 
-- **Two files, the Python standard library only** (Python 3.7 or later). `forefst.py` holds everything that reads a
-  volume. `refsanalysis.py` is the lab tool: it imports `forefst` and uses its readers, so the two never parse a
-  structure two ways. It runs only with the `forefst` of its own release and stops with a message otherwise.
+- **One file, the Python standard library only** (Python 3.7 or later). `forefst.py` holds everything that reads a
+  volume. The archived refsanalysis 1.14.0 (`archive/refsanalysis-1.14.0/`) imports the forefst 1.14.0 beside it and
+  runs only with it; its views are the `structure` command (below).
 - **Read-only.** `forefst` opens the image read-only and writes only the output files it is asked for.
-  `refsanalysis bootedit` (marked dangerous in its help) is the one command that can write to the image it is given,
-  and only with `--inplace`; by default it writes a sparse copy.
+  The archived `refsanalysis bootedit` (marked dangerous in its help) is the project's one command that can write to
+  the image it is given, and only with `--inplace`; by default it writes a sparse copy.
 - **One definition per rule.** A fact several commands need (which checkpoint copy is used, which superblock copy is
   read, what the exit code is) is computed by one function, listed in the single-source table of the verification
   harness; a gate fails when a second computation of the same fact appears (see the last section).
@@ -44,12 +44,12 @@ translator, the global roots, the object map, the version and the checkpoint lis
    (`_supb_payload` masks what each holds for itself: its own LCN, its self-checksum, the header clocks of its
    write), so copies that differ only there are redundancy, not divergence.
 4. **The checkpoint** (`checkpoint_select`): the driver's rule, read in Windows 10 1803, Windows 11 24H2
-   and Insider builds (`ReadLatestCheckpoint` with `ChooseCheckpointRecord`):
+   and the first, second and third Insider builds (`ReadLatestCheckpoint` with `ChooseCheckpointRecord`):
    - the copies are read in superblock slot order, a copy that fails validation is skipped, and a later copy replaces
      the chosen one only when its clock at `+0x60` is strictly greater; on a tie slot 0 stays chosen;
    - validation is the copy's own self-checksum, a root list that parses, and the record tests of the builds whose
      tests apply (an offset plus a length is summed as each build sums it, `_chkp_sum`: wrapping at 32 bits in Windows 10 1803
-     and Windows 11 24H2; in 64 bits in Insider builds);
+     and Windows 11 24H2; in 64 bits in the first Insider build);
    - roots 0xC, 7 and 8 are checked against the digests each copy records; a failure does not change the choice (the
      copy is read if it can be), and the output says what the Windows 11 24H2 driver's strict first pass would do.
 
@@ -78,7 +78,7 @@ translator, the global roots, the object map, the version and the checkpoint lis
 back to) are reset when its superblock is read (`_new_view`), before anything of the view is recorded, so a statement
 about this volume never carries an earlier volume's state.
 
-refsanalysis also runs `validate_image` before each command: a pre-flight check of the file itself (missing, a
+`structure` runs `validate_image` before each view too: a pre-flight check of the file itself (missing, a
 directory, too small) and, without `--partition-start`, of what its first sectors hold (NTFS and BitLocker refused by
 name, blank). When the
 input is a bundle, its manifest applies to its own rehydrated image only (`_bundle_of`): another image the same run
@@ -93,11 +93,19 @@ redundancy conditions and exit 2; the other commands keep their exit code, excep
 `deleted`'s checkpoint comparison reads the other checkpoint copy, and states that copy's conditions
 (`_copy_redundancy_conditions`).
 
-`structure` shows the structures this chain reads, one per view: `cmd_structure` takes the view from
-`STRUCTURE_VIEWS`, checks the image (`_st_validate_image`) and runs `_st_cmd_boot`, `_st_cmd_supb`, `_st_cmd_chkp` or
-`_st_cmd_containers`. These are refsanalysis 1.14.0's views, their code kept as it was with each name prefixed `_st_`
-but for two labels (the superblock's +0x68 is its generation; its self-descriptor length is given by its size);
-they read through the functions above (`parse_vbr`, `parse_supb`, `checkpoint_select`, `container_table_read`).
+`structure` shows the structures this chain reads, and the global and system tables, one per view: `cmd_structure`
+takes the view from `STRUCTURE_VIEWS`, checks the image (`_st_validate_image`) and runs `_st_cmd_boot`,
+`_st_cmd_supb`, `_st_cmd_chkp`, `_st_cmd_containers`, `_st_cmd_objects`, `_st_cmd_schema`, `_st_cmd_parentchild`,
+`_st_cmd_allocators`, `_st_cmd_upcase` or `_st_cmd_oid30` (the `heat` view). These are refsanalysis 1.14.0's views,
+their code kept as it was with each name prefixed `_st_`, but for the byte audits' corrections: in `boot` the +0x2A
+byte, the +0x2B row, the flag texts and the checks refs.sys does not make; in `chkp` the page-header version; in
+`containers` the flag 0x2000; the superblock's +0x68 as its generation and its self-descriptor length by its size; the
+Schema Table definition's first two words as its size and the descriptor's offset. The bootstrap views read through
+the functions above (`parse_vbr`, `parse_supb`, `checkpoint_select`, `container_table_read`); the table views through
+`bootstrap`, the table walk (`walk_bplus`) and, for `allocators`, the allocator decoders (`alloc_decode_row`,
+`alloc_row_counts`, `alloc_read_summary`, `alloc_capacity`; `summary`'s space line reads through the last two).
+`_st_cmd_all` runs each view in a child process of this script, so that its section is what the view prints alone: the
+per-run state (the damage list, the skip notes) would otherwise pass from one view to the next.
 
 ## Addresses: container translation (`Translator`)
 
@@ -196,7 +204,12 @@ stores as holes are a finding; ring space past the last record is not. Non-zero 
 are a recorded skip: with no record, nothing shows they are unwritten ring space rather than records that are gone.
 `usn --info` reads the checkpoint's journal cursor from the copy `checkpoint_select` chooses (`_usn_checkpoint_cursor`:
 the 32-byte area at +0x88 / +0x8C, {FirstUsn, NextUsn, wrap base, wrap size}) and counts the current journal's records
-at or past NextUsn, the current journal being the first sequence of `_usn_journal_state` after a re-creation.
+at or past NextUsn, the current journal being the first sequence of `_usn_journal_state` after a numbering restart
+or a new id. `_usn_instance_lines` words that state by what the bytes show (two numberings, the id kept or new; a new
+id with one numbering; files with an earlier id), never by a cause, since `createjournal` over the journal, a
+`deletejournal` then `createjournal` and a restamp at a mount can leave the same bytes. `details` checks the record at
+a file's USN with the records `_journal_moves` already reads for its `IsMoved` line (its rows to check;
+`_usn_record_text`, `_usn_record_doc`): the file's own, another file's (after a restart a USN can name another file's record), or none.
 
 **The MLog** is found where the driver finds it (`get_mlog_info`, after `InitializeVolumeRedoLog`): the row with key
 1 of the Logfile Information Table, opened as the failover pair of OID 0xA and 0x9. Of its two control copies,
@@ -232,8 +245,10 @@ A record names the table it changes by its key path, whose first component is th
 each transaction's action from the records it holds (`classify_mlog_transaction`): a rename or move is the change one
 file's own records pair, and records whose opcode dispatches no handler (0x12 and 0x15) do not decide the class. A
 row's time is the latest time its records carry (`_mlog_extract_timestamp`: the latest of a `$SI` update's or an
-inserted row's times, a row update's volume-information write time first), or that of the paired `$SI` update
-(`mlog_time_source`).
+inserted row's times, a row update's volume-information write time first), or, for a rename, a move or a deletion
+that carries none, the time of the next log record's `$SI` update of the same object (`_mlog_next_si_time`: the next
+4 KiB log block of the same log instance, its first redo 0x04 record of the row's object, read by its own value
+offsets; `mlog_time_source` names it).
 `summary`'s MLog section is built by `mlog`'s own functions (`mlog_summary`, `_print_mlog_section`), so the two state
 the same facts. `mlog --json` reads the log in three passes joined by record offset: that assumes the source does
 not change between them, which holds for an image file and would have to be checked by a reader of a live volume.
@@ -313,8 +328,8 @@ live stream's clusters, by holder), with each run cut at container boundaries by
   lower-case hex strings in JSON, a flag word with its names beside it.
 - **Files.** A machine-output file is written under `FILE.partial` and renamed when complete (`_PartialFile`): no
   file under the asked name is ever incomplete, and a failed write names the file.
-- **One builder per document.** `summary_document` builds `summary`'s and `fastsummary`'s document, which refsanalysis
-  `summary` states too; `_parse_security_descriptor` is the one parser of a security descriptor, for `security` and
+- **One builder per document.** `summary_document` builds `summary`'s and `fastsummary`'s document;
+  `_parse_security_descriptor` is the one parser of a security descriptor, for `security` and
   `files` alike; `read_bundle_manifest` and `bundle_manifest_document` are a bundle manifest's one reader and writer.
 - **Arguments.** `_parse_args` takes the options; a word a command does not take is a usage error
   (`_stray_argument`, exit 1), never ignored.
@@ -331,7 +346,7 @@ live stream's clusters, by holder), with each run cut at container boundaries by
 | `Translator` | `GetContainerIdFromRealRange`, `IsValidContainerLcn` | — |
 | `_system_table_copy` | `MsCreateDurableFailoverTableObject`: both object records of a pair looked up, neither copy a primary | Windows 11 24H2 |
 | `iter_redo_blocks` and the record budget | `CmsRestarter::ForEachBlockInMergedBlock`, `CmsRestarter::ForEachRedoInBlock` | — |
-| the opcode tables | `PerformRedo`'s dispatch | Windows 10 1803, Windows 11 24H2, Insider builds |
+| the opcode tables | `PerformRedo`'s dispatch | Windows 10 1803, Windows 11 24H2, the first to fourth Insider builds |
 | `mlog_tail_check` | `MlLogOpenLog` (a log begun after another), the wrap of the data area | Windows 11 24H2 |
 | `_parse_si_full` (`$SI+0x70`, the link count) | `RefsConvertToStandardInfoLinkCount` | — |
 
@@ -354,12 +369,42 @@ command on every corpus image:
   be announced by a row of `output_changes.tsv` that points to its changelog or migration entry, and every row
   must match a change.
 
+## Changes in 1.14.3 that change how a result is reached
+
+| What | Where | Why |
+|---|---|---|
+| `details` looks up the change journal's record at a file's USN and says when it is another file's or none (text; `USNRecord` in JSON) | `_journal_moves` (the rows to check), `_usn_record_text`, `_usn_record_doc` | after a journal's numbering restarted, a file's USN can name another file's record; the records were already read for `IsMoved` |
+| The journal statements, the `IsMoved` line and the finding's kind worded by what the bytes show | `_usn_instance_lines`, `_journal_moves`, `_usn_instance_report` | "re-created" named a cause the bytes do not show: a restamp at a mount and `createjournal` over the journal leave a restart too |
+| `usn --json` no longer reports the four 8-byte reads at the start of the `$Max` value and their slice's size | `parse_usn_journal_metadata` | the reads straddled the `$Max` fields (its parameters start at `+0x0c`, after the 12-byte header), so the numbers meant nothing |
+| `structure containers` reads the compression flags word (`+0xe0`): bit 1 prints `Compression: disabled`, bit 0 marks the chunk size as the volume's default | `_st_ct_policy`, `_st_cmd_containers` | the label followed a zero chunk size, not the flag the driver keeps; a disabled compression read as format none |
+| A rename, a move or a deletion without a time of its own takes the time of the next log record's `$SI` update of the same object, read through that record's own value offsets; `UPDATE` rows take none; `TimeSource` names the record | `_mlog_next_si_time`, `_MLOG_PAIRED_TS_ACTIONS`, `_mlog_resolve_txn`, `mlog_time_source` | the 8 bytes at `+0x140` of the next block are that update's Modified time on logs written by Windows 10 and 11, its Created time on logs an Insider build wrote (an entry header 8 bytes longer), and another object's time when the next block holds another update; an `UPDATE` row has no journal reason a borrowed time could be checked against |
+| `details` adds the lowest record's USN when a file's USN with no record lies below it (`BelowLowestSurviving` in JSON) | `_journal_moves`, `_usn_record_text`, `_usn_record_doc` | on a wrapped journal the ring has overwritten what lay there; the note gives the number, not a cause |
+| Each carve records the runs it read, where its clusters are now (the live-cluster index of Q-B, built once per run) and the reading that gave its map when it is the last resort | `_carve_extent_backed` (the account's runs read and map reading), `_decode_holder_extents` (its reading out), `_carve_plan`, `_emit` (where the clusters are now), `_carve_log_lines` | the auditor: a carve's clusters can be a live file's now, and the export gave counts, not addresses; the last-resort reading read like any other |
+| The MLog gap statement reads the record after each run: when its previous-record field (`+0x30`) names a block inside the run, it says a record was written there | `mlog_interior_check` | a block that reads as zeros cannot tell a lost record from a block never written; the next record's own link can |
+| The closing warning when every unread page is a failed copy's whose second copy was read in full | `reparse_index_walk`, `_WALK_DAMAGE_COVERED`, `_walk_damage_summary` | the listing is then complete, though a page of the volume failed (exit 2) |
+| The note on a ReFS 3.7-3.10 volume and the opcode-table comment say what those drivers dispatch | `cmd_mlog`, `_redo_ops_for_version` | their dispatch was read: the 3.14 table's operations up to 0x23 (Windows 11 21H2) or 0x29 (22H2, 23H2), a few under other names, and 0x17 replayed where 3.14 refuses it |
+| No extent map is read from an attribute key: the marker scan (a 0x80000002 marker, then a u32 read as a VLCN and a u64 read as a cluster count) is removed | `_find_extents_in_subrecord`, `_parse_extents_from_type40`, `_decode_holder_extents` | the marker opens a multi-instance attribute's key (marker, type, sub-stream id), so the scan read the type as a cluster address and the sub-stream id as a run length; the carve read zeros or other clusters; such a file is now metadata only |
+| A payload that destroys an object's table and opens and fills it again at the same place in its transaction is `TABLE_REKEYED`, not `DELETE`, and its file is not named as removed | `_redo_rebuilt_tables`, `_mlog_entry_changes`, `classify_mlog_transaction`, `_mlog_resolve_txn` | refs.sys rebuilds an upgraded volume's old object this way (`RekeyEmbeddedTable`) when a writable mount opens it: the object stays, with new keys and a new schema id |
+| An UpdateDataWithRoot (0x04) record with a second value is read as a write at that offset of the `$SI`, and gives only the time slots its bytes cover | `_mlog_extract_timestamp` | refs.sys reads value 1 as the offset in the table's root data; the 16-byte write of a file's last USN and journal id at `$SI` `+0x40` was read from offset 0, so the journal id dated the row |
+| Records an older log generation left past the log end, out of log order, are marked, not dropped | `mlog_past_end`, `MLOG_PAST_END_LABEL`, `_mlog_row` | after a power-off a mount began a generation below the last one's records, which then followed the current log's rows in block order as ordinary rows; a wrapped log's previous lap is in order and is not marked |
+| A TABLE_REKEYED row is not dated by the records that write earlier data back | `_mlog_entry_changes`, `_redo_place`, `_mlog_resolve_txn` | the rebuild writes the object's `$SI` root data back unchanged, so the row took the object's old time; measured against the labs' step logs, no row is dated outside its conversion window now |
+| `timeline` marks the MLog rows left past the log end as `mlog` does | `cmd_timeline`, `mlog_past_end`, `MLOG_PAST_END_LABEL` | one piece of information in one form: `timeline` showed those rows unmarked |
+| `details` reads each row's schema id from the table descriptor its value starts with | `_embedded_schema_id`, `cmd_oid_detail`, `_print_oid_detail` | the label was made from the attribute type, so it was wrong on every directory formatted at 3.7 or later, on every name and backing row, and on every system table |
+| Bit 0x8 of a Container Table root's descriptor is read only on a page that carries a descriptor (its size, the u16 at page `+0x54`, is 0x28) | `_root_flag_bit`, `_system_table_copy` | a root page without a descriptor holds other bytes at `+0x58`: on an image whose checkpoint names pages that an older write left, the bit was read from those bytes |
+| A path-less row's value 0 gives a name only in the `$OBJ_LINK` and named-stream key forms; a stream's name does not name the row | `parse_mlog_deep_record`, `_mlog_resolve_txn`, `cmd_mlog` | a scan took the first two printable UTF-16 units of any value: another key form printed as a name, and a stream's name was joined to its directory |
+| `--earlier-logs`: an earlier volume's directories, its root included, are `<earlier volume 0x…>` | `_mlog_path_today`, `_mlog_resolve_txn`, `cmd_mlog`, `cmd_timeline` | user OIDs are issued again on a new volume, and its root is the new volume's |
+| A rename-class row that shows a removed name has no path today | `_mlog_resolve_txn` | that name names nothing after the change; the row's Name and OID stay the old entry's |
+| A row whose records change only system tables has no path today | `_mlog_resolve_txn` | a system table's entry (the change journal, `File System Metadata`) is not in the live tree; its bare name read as an entry of the root; Name and label stay |
+| `usn`'s activity summary counts objects by FileRef (each record's home OID and ordinal), with the names their records carry | `_usn_stats` | keyed by name, it merged files that shared a name and split a renamed or hard-linked file |
+| A type-0x40 backing looked up outside the file's home directory must carry the file's home in its key (`+0x10`) | `fetch_t40_backing` (`home`), `ea_record`, `details` | the lookup matched the ordinal only, so outside the home directory it could return another file's backing |
+| An FS Metadata file's FileRef is read with `embedded_record_ref` and printed (`parentchild -v`) and given (`summary --json`, `fastsummary --json`) | `fs_metadata_read`, `_st_fs_meta_child_text` | its FileID alone, printed as "file id", named no object: as an id, 0x501 is another object's OID |
+
 ## Changes in 1.14.2 that change how a result is reached
 
 | What | Where | Why |
 |---|---|---|
 | `extract`'s target read as an id when it reads as one, as `details`' since 1.14.1 | `_ID_TARGET` (the pattern), `cmd_extract` | `extract 0x819:0xd` was read as `name:stream`, and answered that no file `0x819` exists |
-| Blocks without a record inside the volume's log are a finding; `mlog --stats` counts them | `mlog_interior_check`, `MLogSplit.own` | `mlog_tail_check` covers the newest record to the log end only: with most of its blocks zeroed below the newest record a log read clean |
+| Blocks without a record inside the volume's log are a finding; `mlog --stats` counts them | `mlog_interior_check`, `MLogSplit.own` | `mlog_tail_check` covers the newest record to the log end only: with 4,096 of its 4,824 blocks zeroed below the newest record (a planted test) a log read clean |
 | The boot sector's checksum selector is the byte `+0x2a` | `volume_checksum_type`, `parse_vbr`, `_st_cmd_boot` | refs.sys reads the byte; the tool read a u16 with `+0x2b` |
 | The checkpoint's page-header version is the byte `+0x04` | `_st_cmd_chkp` | refs.sys tests the byte; the tool showed a u32 |
 | A page's volume signature of 0 is a mismatch; its version byte is tested; an MLog block gets none of the page header's tests and is counted apart | `_check_page` (`_PAGE_HEADER_SIGS`) | refs.sys requires the signature it computes, never 0, and the version 2; an MLog block has another header (`+0x04` the signature, `+0x0c` 0x1000) |
@@ -392,7 +437,7 @@ command on every corpus image:
 | The checkpoint's other root tables checked when the volume is opened | `_chkp_other_root_findings` | roots 1-4, 6, 9-11 and the Object Table's second copy were read without the check: an altered allocator root page went unnamed |
 | A split file's record handed to every reader | `_analyze_dir_extents` (both branches) | `extract` read the name row, which holds no data rows: integrity was not verified and a split symlink's target not named |
 | The checkpoint comparison names the newer copy and states the compared copy's conditions | `cmd_deleted`, `_copy_redundancy_conditions` | the comparison reads that copy |
-| `chkp --verify` checks every checkpoint copy's self-checksum | refsanalysis `cmd_chkp` | a damaged copy not decoded went unsaid |
+| `structure chkp --verify` checks every checkpoint copy's self-checksum | `_st_cmd_chkp` (refsanalysis 1.14.0's `cmd_chkp`) | a damaged copy not decoded went unsaid |
 | Clusters without a CRC-32C counted by what their row says | `_verify_inline_integrity` | they are never-written runs, not unverified data |
 
 The [changelog](../changelog.md) lists every change of the release, with the outputs it moved.

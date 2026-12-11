@@ -128,8 +128,8 @@ When their `value+0x10` FILETIMEs differ, that is evidence to follow up:
 
 `forefst`'s `timestomp` check emits a `HARDLINK_MACB_MISMATCH` signal on such a group.
 
-**A difference is a lead, and an agreement proves nothing.** A lab measurement built a two-name file and called `SetFileTime`
-on one path: afterwards both name rows were byte-identical across their whole 84-byte value, because the lab's
+**A difference is a lead, and an agreement proves nothing.** A lab measurement built a two-name file and set its creation time
+through one path (PowerShell `(Get-Item <path>).CreationTime = …`): afterwards both name rows were byte-identical across their whole 84-byte value, because the lab's
 inventory pass had then opened both names.
 
 - The file's own record takes the new time for every name at once; each name's row is a cache of it that the driver
@@ -176,7 +176,7 @@ A shortcut that fails: reading the field the layout names *HardLinkCount* at `$S
 The count is in the file's own record, its split-out type-0x40 backing: the driver keeps it in the file's FCB and
 writes it at `$SI+0x70` on every change of the file's names (`RefsConvertToStandardInfoLinkCount`). On this volume
 the three backings read **4 / 2 / 1**, as `fsutil` counts them; over the backings measured it equals the
-number of size-matched names on nearly all.
+number of size-matched names on > 99.8 % in our tests.
 
 It gives the number of names, not the names: those come from the join of Step 1. A parser that reads the name row's
 copy reports "no hard links" on a volume that has them.

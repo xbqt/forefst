@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_image_holes_and_page_refs import _corpus_image  # noqa: E402
 
 FOREFST = os.path.join(REPO, "forefst.py")
-RA = os.path.join(REPO, "refsanalysis.py")
+RA = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")
 MINI314 = "step1/win11refsmini.raw"
 SAMPLE = "step5/win11refstestmftecmd.raw"
 

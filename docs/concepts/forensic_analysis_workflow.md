@@ -4,8 +4,6 @@ This is the end-to-end runbook for examining a ReFS volume: a fixed order of ste
 checking that the volume is ReFS, through version/state classification, structural bootstrap, live-file enumeration,
 deleted/prior-version recovery, timeline construction, and tamper checking.
 
-> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
-
 The order matters. Every later step assumes the version and the bootstrap chain established by the earlier
 ones, because most ReFS addresses and several structure layouts are version- and checksum-gated, and a tool that
 parses with the wrong assumptions returns wrong values that look plausible, not an error.
@@ -17,7 +15,7 @@ For the same examination worked on a sample image, command by command, see
 
 Steps 1–3 are mandatory preconditions for everything else; steps 4–7 are the actual investigation and
 can be run in any order once the volume is bootstrapped. Each step names the structure or concept it
-depends on and the exact `forefst.py` / `refsanalysis.py` command that surfaces it.
+depends on and the exact `forefst.py` command that surfaces it.
 
 ```text
 1. Detect ReFS      VBR "ReFS"/"FSRS"                       → is this a ReFS partition?
@@ -98,7 +96,7 @@ scrubbing — while one upgraded from 3.7 or 3.9 keeps the bit and can.
 See [Version Detection](version_detection.md) for the full marker table.
 
 ```sh
-python3 refsanalysis.py <image> summary                # version, size, file/dir counts
+python3 forefst.py <image> summary                     # version, size, file/dir counts
 python3 forefst.py <image> structure supb --verify     # version echo + consistency
 python3 forefst.py <image> structure chkp -vv          # CHKP flags + root pointers + translation mode
 ```
@@ -131,7 +129,7 @@ The non-obvious steps:
 ```sh
 python3 forefst.py <image> structure chkp             # confirm winning checkpoint + root LCNs
 python3 forefst.py <image> structure containers -v     # Container Table (VLCN→PLCN map)
-python3 refsanalysis.py <image> objects                # Object Table: OID → VLCN, system OIDs named
+python3 forefst.py <image> structure objects           # Object Table: OID → VLCN, system OIDs named
 ```
 
 ### Step 4 — Enumerate live files
@@ -154,7 +152,6 @@ allocation rule is on [Object IDs](object_ids.md)).
 
 ```sh
 python3 forefst.py <image> files --csv files.csv    # full file listing (CSV: SID, ADS, reparse, snapshots)
-python3 refsanalysis.py <image> files -v            # tree view with MACB + sizes
 python3 forefst.py <image> extract <name> > out     # extract content (resident + extents + ADS)
 python3 forefst.py <image> dataruns -v         # extent map with physical offsets
 ```
@@ -225,7 +222,7 @@ payloads.
   and USN, and MLog names the table it changes.
 - The [MLog](../structures/mlog.md) redo dispatch is version-aware, all through `CmsLogRedoQueue::PerformRedo`: the
   v3.4 driver (Windows 10 1803) dispatches a 29-value opcode range (0x00–0x1C), the Windows 11 24H2 drivers a 44-value range
-  (0x00–0x2B), and the Insider builds read up to 0x2C or 0x2D — so the parser must pick the table by version before
+  (0x00–0x2B), the first and second Insider builds up to 0x2C and the third and fourth up to 0x2D — so the parser must pick the table by version before
   it can name an operation.
 
 ```sh
@@ -241,7 +238,8 @@ python3 forefst.py <image> files --body timeline.body   # body file for mactime
 Although ReFS lacks the `$SI`-vs-`$FILE_NAME` cross-check NTFS uses, timestomping is still detectable through
 three sources that NTFS's method does not use (full method on [Timestomp Detection](timestomp_detection.md)):
 
-- the metadata-change time is not reachable through the high-level `SetFileTime` APIs most timestomp tools use;
+- the metadata-change time was left at the moment of the call when our tests back-dated the other times through
+  PowerShell's time properties or .NET's `Set…TimeUtc` calls;
 - the **USN journal records the edit itself** (`BASIC_INFO_CHANGE`) and the true `FILE_CREATE` time, when the volume
   has a journal that covers the period;
 - the **volume creation time is a floor** for a file created on the volume (a copy or a restore that keeps its
@@ -279,7 +277,8 @@ python3 forefst.py <image> integrity --fullchecksums  # whole-tree tamper/corrup
 - **Run integrity before trusting any parse.** On the volume measured, `refsutil fixboot` zeroed the container
   size, volume serial, checksum selector and Extended GUID of the boot sector and rewrote its volume flags (0x04
   where the volume carried 0x66), under a valid self-checksum — so the checksum does not reveal it;
-  `refsanalysis.py <image> bootedit repair --dry-run` diagnoses it.
+  `forefst.py <image> structure boot --verify` flags it (a container size of 0), and the archived refsanalysis's
+  `bootedit repair` restores the boot sector ([Redundancy](redundancy.md)).
 
 ## Version / state differences
 
@@ -301,15 +300,15 @@ The "common" three CHKP values are not exhaustive (see step 2).
 | Step | Primary command |
 |------|-----------------|
 | 1 Detect | `forefst.py <image> structure boot -vv` |
-| 2 Classify | `refsanalysis.py <image> summary` / `forefst.py <image> structure chkp -vv` |
-| 3 Bootstrap | `forefst.py <image> structure chkp` / `structure containers -v` / `refsanalysis.py <image> objects` |
-| 4 Enumerate | `forefst.py <image> files` / `refsanalysis.py <image> files -v` |
+| 2 Classify | `forefst.py <image> summary` / `structure chkp -vv` |
+| 3 Bootstrap | `forefst.py <image> structure chkp` / `structure containers -v` / `structure objects` |
+| 4 Enumerate | `forefst.py <image> files` |
 | 5 Recover | `forefst.py <image> deleted` (add `--full` for the complete scan) / `snapshots -v` |
 | 6 Timeline | `forefst.py <image> timeline --csv > timeline.csv` |
 | 7 Tamper | `forefst.py <image> timestomp` / `integrity --fullchecksums` |
 
-`refsanalysis.py <image> all` runs summary, boot, supb, chkp, schema, objects, parentchild, containers and files
-in sequence (steps 1–4 in one pass).
+`forefst.py <image> structure all` runs every structure view in turn, from the boot sector to the heat engine table
+(steps 1–3 in one pass).
 `forefst.py <image> export -o DIR` dumps hash-verified raw metadata (VBR, both CHKP, SUPB copies,
 MLog, USN `$J`, and the whole B+-tree forest) — the ReFS analogue of a raw `$MFT` capture.
 
@@ -360,13 +359,13 @@ corpus. Specifically:
 - **USN ↔ file link** (disk): `$UsnJrnl:$J` lives under OID 0x520; the per-file LastUsn (`$SI`+0x40) is the
   virtual byte offset of a `$J` record naming that file (its file offset until the journal wraps).
 - **MLog redo dispatch** (driver): opcode at `_SmsRedoRecord`+0x04, dispatched by `CmsLogRedoQueue::PerformRedo`;
-  contiguous ranges 0x00–0x1C (29 values) on Windows 10 1803 and 0x00–0x2B (44 values) on Windows 11 24H2; Insider builds up to
-  0x2C, the latest one read up to 0x2D (a table deletion).
+  contiguous ranges 0x00–0x1C (29 values) on Windows 10 1803 and 0x00–0x2B (44 values) on Windows 11 24H2; the first and second
+  Insider builds up to 0x2C, the third and fourth up to 0x2D (a table deletion).
 - **Per-name MACB** (driver and disk): each name's type-0x30 row carries a cached copy of the file's four
   FILETIMEs; the file's own record holds them once. Divergence *has* been observed on disk, and it lives in the
   per-name cache: an open, a read and a close through a name refresh its entry (a directory listing does not), so an
   un-opened sibling keeps its pre-stomp times until something opens and reads the file through it. A lab measurement found both rows
-  byte-identical after a `SetFileTime` through one name because the lab's inventory pass had then opened both
+  byte-identical after a time set through one name (PowerShell `(Get-Item <name>).CreationTime = …`) because the lab's inventory pass had then opened both
   names. **It is not a reliable timestomp cross-check on its own:** equal times on the other names prove nothing.
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved

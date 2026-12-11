@@ -1,5 +1,109 @@
 # Changelog
 
+## v1.14.3 — 2026-12-11 — refsanalysis archived with its last views in forefst, the MLog and change-journal study's fixes, and the FileRef where an OID stood for a file
+
+**Everything here is relative to v1.14.2.**
+
+### New
+
+- `structure objects`, `schema`, `parentchild`, `allocators`, `upcase` and `heat` (refsanalysis's `oid30`):
+  refsanalysis 1.14.0's table views, in forefst; `objects` names an entry from 0x701 up a directory (refsanalysis:
+  "Directory/File"), as `parentchild` does from 0x700 up (refsanalysis: "Dir/File" up to 0x7FF, "Object" above); `parentchild -v` gives
+  each FS Metadata file its FileRef (refsanalysis: its FileID alone, as "file id"); and `schema -v` names the
+  definition's first two words its size and the descriptor's offset.
+- `structure all` runs every view in turn.
+- `details` says, beside a file's USN, when the change journal's record at that USN is another file's or there is
+  none (`USNRecord` in JSON: when its `AtThisUSN` says `another file's`, its `ObjectRef`, `FileName` and `Timestamp`
+  are that other file's), and when that USN lies below the journal's lowest surviving record.
+
+### Changed
+
+- refsanalysis 1.14.0 is in `archive/refsanalysis-1.14.0/`, with the forefst 1.14.0 it imports, and runs from a clone.
+- The samples show forefst's `structure` views; refsanalysis's samples keep only its views forefst has no form of.
+- The site writes the driver's code it explains as pseudo-code.
+- The timestomp pages say which calls our tests made (PowerShell's time properties, .NET's `Set…TimeUtc` calls,
+  `SetFileInformationByHandle` with a change time) and what they left, where they said what Windows' calls do.
+- The README and the About page state what the license covers and that the project is not affiliated with Microsoft.
+- `usn`, `timeline`, `timestomp` and the `IsMoved` line state a journal's numbering restart or new id as the bytes
+  show it, no longer as "re-created".
+- `structure containers` prints `Compression: disabled` when the volume's flags say so, and marks the chunk size the
+  volume's default by that flag, not by a zero value.
+- The site gives a share measured on the project's test volumes as "~X % in our tests" (a count where the sample is
+  small), where 1.14.2 gave it in words.
+- The pages give the per-object structures, the MLog headers and the change journal as the 1.14.3 audit read them,
+  among them why a journal's numbering restarts, by Windows version.
+- `export deleted --carve` says, for each carve, where its clusters are now (which live files' extents hold them, or
+  none), lists the runs it read, and names the reading when the map came only from a node whose header does not
+  validate.
+- The MLog's statement of missing records says when the record after them names one of their blocks as its
+  previous record: the volume's own evidence that a record was written there.
+- When the Reparse Point Index's first copy cannot be read and its second copy is read in full, the closing warning
+  says the listing is complete as that copy holds it (exit 2 as before).
+- `usn -h` says what a record's reason and source info hold; the note `mlog` prints on a ReFS 3.7-3.10 volume says
+  which values the drivers of those versions dispatch (up to 0x23 or 0x29).
+- The pages say a dismount writes the checkpoint's journal position too, and give the 0x2D table deletion for the
+  third and fourth Insider builds.
+- `mlog -h`, `mlog`'s 0x2d note, `mlog --info` and its `Dispatch table:` line name the fourth Insider build read with the third
+  as logging a table deletion as 0x2d.
+- `usn -h` and `usn --info` say that a record's source info of 0 does not show that no handle was marked (writes
+  through marked handles left it 0 in our tests).
+- `mlog` marks the records an older log generation left past the log end, as after a power-off: a label on the
+  `--parse` row, a `PastLogEnd` column in the CSV and JSON (only when the log holds such records), a statement and a
+  `--stats` line; `timeline` marks the same rows at the end of their Event.
+- `mlog -h` says a writable mount begins a log generation; `usn -h` says a file's LastUsn names its last close for a
+  file closed when the volume was captured.
+- `usn --stats` and bare `usn` list the busiest objects by FileRef, with the names their records carry, and count the
+  objects; they listed names, which merged files that shared a name and split a renamed one.
+- `summary --json` and `fastsummary --json` give each FS Metadata file its FileRef (`ObjectRef` in
+  `FSMetadata.Children`).
+- `timestomp`'s `EvidenceRefs` gives a hard-link group by the file's FileRef when no other name is found, where it
+  gave the home directory's OID.
+- The help of `mlog`, `timeline`, `usn` and `export`, the overview's `details` example, the `timeline` header and
+  caveat, the `details` identity line and `dataruns -v` say which directory or table each OID names: an OID there never
+  names a file.
+- The pages define the FileRef (a file's `HomeOID:FileID`, a directory's `OID:0x0`) and say what each printed OID
+  names.
+- The site's top menu shows `All fields` after `Attributes`.
+- The site lists the driver builds read with the newest first, and the version-history page drops its timeline figure.
+
+### Fixed
+
+- The error messages for a damaged boot sector, superblock or checkpoint list told the user to run a refsanalysis
+  command, which does not run with this forefst; each names the `structure` view that reads in that case.
+- `usn --json` no longer reports four meaningless numbers and a wrong size in `Journal` (`MetaField0x00` to
+  `MetaField0x18`, `MetadataSize`).
+- `mlog` and `timeline` gave a rename or a deletion on a log written by an Insider build the file's creation time;
+  the time is now the next log record's `$SI` update of the same object (`TimeSource` names it), and an `UPDATE` row
+  no longer takes a time it cannot be checked by; on other logs `TimeSource` `paired $SI update` reads `next log
+  record's $SI update`, and such a row's time can move by less than a second, appear or go.
+- `deleted` and `export deleted --carve` carved some deleted files from their `$DATA` row's key read as a cluster run,
+  which gave zeros or other clusters; such a file is now listed as metadata only, and the heuristic that read keys as
+  runs is removed.
+- On a volume upgraded to ReFS 3.14, `mlog` and `timeline` called the rebuilding of an old object's table a deletion
+  and named its file as removed; the row is now `TABLE_REKEYED`, and it is no longer dated by the earlier times its
+  rebuild writes back (it takes its other records' time, or none), so `timeline` no longer places a conversion months
+  before it happened.
+- `mlog` and `timeline` dated a row by a file's journal id read as a time when its record writes only part of the
+  `$SI` (the last USN and the journal id); such a row takes a time from its other records, the next `$SI` update, or
+  none.
+- `details` on a directory or a system object printed, beside each attribute type, a schema label made from the
+  type; it gives the schema ids the rows carry (none where they hold no table).
+- `summary`, `fastsummary` and `integrity` said a Container Table root carried bit 0x8 on a page without a root
+  descriptor; the bit is read only where the descriptor is.
+- `mlog` and `timeline` printed bytes of a key that holds no name as a row's name (`0Ȁ`), and a named stream's name as
+  a file in its directory; such a row shows the directory, and the `--parse` name line says `a named stream`.
+- `mlog --earlier-logs` gave an earlier volume's directories, its root included, the paths today's directories with
+  the same OID have; they are `<earlier volume 0x…>`.
+- `mlog` and `timeline` gave a rename or a move a `PathToday` made of the old name in the old directory, which names
+  nothing; such a row has no `PathToday` / `ParentPathToday` (the new name is in the detail and `--json` `Entries`).
+- `mlog` and `timeline` gave a row that changes only system tables (the change journal's creation, `File System
+  Metadata`) its bare name as `PathToday`, which read as an entry of the root; such a row has no `PathToday`.
+- `usn -h` called HomeOID the directory holding a file; it is the directory the file was created in, unchanged by a
+  move or a hard link.
+- `export -h` offered `export file --oid O`, which fails; it gives `export file --id HomeOID:FileID`.
+- A file's backing record looked up outside its home directory could be another file's with the same ordinal; the
+  lookup also matches the home now (no output changed in our tests).
+
 ## v1.14.2 — 2026-12-04 — refsanalysis's structure views in forefst, the byte audit's corrections, and the sample images on Zenodo
 
 **Everything here is relative to v1.14.1.**
@@ -366,7 +470,7 @@ Found after 1.13.1 was published; each is fixed in 1.14.0. What to re-check in w
   below a snapshot of the same file is impossible -- one later than the snapshot is impossible, one below it is the
   normal order, so a snapshot does not catch backdating. *Re-check:* a conclusion drawn from either sentence.
 - **Two labels of `timestomp`'s text misstated what it printed:** the column `Last real write` was the file's `$SI`
-  Changed time, which a stomp through the native API sets too (the column is now `Changed`); the legend gave
+  Changed time, which a stomp that carries a change time sets too (the column is now `Changed`); the legend gave
   `ROUND_TIMESTAMPS` as `LOW only`, where the tier rule gives that signal alone INFO and never lets it raise a tier.
   *Re-check:* a conclusion that took that column for the time the file was last written (every release from 1.8 on
   printed it).
@@ -998,16 +1102,16 @@ The tool and twelve pages said that a name-scoped timestomp rewrites only the op
 names keep the true birth — making a comparison across a file's names a self-contained tamper check, and
 the latest Created among them the authentic one.
 
-**A lab measurement had already refuted that.** Calling `SetFileTime` through one name of a two-name file
-leaves **both** name rows byte-identical across their whole 84-byte value, timestamps included. The
-ordinary tool updates every name at once.
+**A lab measurement had already refuted that.** Setting a time through one name of a two-name file
+(PowerShell `(Get-Item <name>).CreationTime = …`) left **both** name rows byte-identical across their whole 84-byte value, timestamps
+included: in that lab, both names read the new time.
 
 What survives is narrower, and is what the tool and the pages now say:
 
 - **A disagreement between a file's names is evidence.** It was observed on disk and nothing routine
   produces it. ReFS is genuinely different from NTFS here, where every hard link shares one `$SI` and the
   copies cannot diverge at all.
-- **Agreement between them clears nothing.** It is exactly what a name-scoped `SetFileTime` leaves behind,
+- **Agreement between them clears nothing.** It is what the lab's time set through one name left behind,
   and also what an untouched file looks like.
 - **Which name holds the true birth is not established**, because the mechanism behind the observed
   divergence was never decompiled.
@@ -2505,11 +2609,9 @@ hard-link presence) so these never need a full re-scan. Corrected the MD_ATTR_RA
 - **New `refsanalysis.py <image> timestomp` subcommand — ReFS timestamp-tamper detection.** NTFS's
  `$SI`-vs-`$FN` dual-set cross-check does not exist on ReFS (no `$FN` timestamps), but timestomping
  is still detectable via three independent anchors, which this subcommand combines:
- - **CHANGE_LATE (intrinsic):** the high-level APIs timestomp tools normally use (Win32 `SetFileTime`,
- PowerShell, .NET) expose only Creation/Write/Access — **not** the metadata-change time (`$SI+0x10`) — so a
- back-dated Created/Modified leaves `change >> max(created, modified)`. A heuristic against common tools,
- **not** tamper-proof: `NtSetInformationFile(FILE_BASIC_INFORMATION.ChangeTime)` or a raw-disk edit can set
- the change time too and defeat it.
+ - **CHANGE_LATE (intrinsic):** a back-dating of Created/Modified that leaves the metadata-change time
+ (`$SI+0x10`) to the driver ends with `change >> max(created, modified)`. A heuristic, **not** tamper-proof: a
+ call that passes a change time, or a raw-disk edit, can set the change time too and defeat it.
  - **USN_BASIC_INFO_CHANGE / USN_CREATE_MISMATCH (authoritative):** a standalone `BASIC_INFO_CHANGE`
  (reason `0x8000`) journal record is a deliberate basic-info edit with no content change, recorded
  at the real time; `FILE_CREATE` gives the true creation time to compare against `$SI`.

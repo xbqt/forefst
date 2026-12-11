@@ -94,7 +94,7 @@ cares.
 |------|------------------------------|
 | [Architecture](architecture.md) | The two-layer driver (Refs upper / Minstore lower) and the three-tier IRP dispatch |
 | [Driver Interface](driver_architecture.md) | The static-analysis data sheet: imports, embedded codecs, class tables — *which features a build can produce* |
-| [Driver Evolution](driver_evolution.md) | What changed between the `refs.sys` builds read (across the 26100 builds the on-disk format does not change), and the driver functions that change a file's storage, per build, with the on-disk witness for each; the builds themselves are listed on [Driver builds analysed](../methodology/driver_builds.md) |
+| [Driver Evolution](driver_evolution.md) | What changed from one `refs.sys` build to the next (across the Windows 11 24H2 updates the on-disk format does not change), and the driver functions that change a file's storage, per build, with the on-disk witness for each; the builds themselves are listed on [Driver builds analysed](../methodology/driver_builds.md) |
 | [Bootstrap Chain](bootstrap_chain.md) | The fixed VBR → SUPB → CHKP → roots traversal every parse begins with |
 
 ### Versioning & upgrade state

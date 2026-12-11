@@ -203,7 +203,7 @@ table root's +0x18, the node header's fields or the units. Every other change is
   static notes): no change there.
 - **Proposed.** `| 0x2A | 1 | Checksum algorithm selector | u8 | See Subtable A.1b |` (status kept) and a new row
   `| 0x2B | 1 | (not decoded) | u8 | 0 on 124 of 124; no reader or writer found | NOT_TESTED |`; A.1b's values as bytes.
-- **Why.** Static, two readings: `InitializeVcbFromBootSector` reads `*(byte *)(+0x2a)` (26100.9818 :61, Insider 29574
+- **Why.** Static, two readings: `InitializeVcbFromBootSector` reads `[+0x2a]` (u8; 26100.9818 :61, Insider 29574
   :61, 29683 :61); no reader or writer of +0x2B in the 21 boot-sector functions (searched on 26100.9818, where every function holding a
   `_REFS_BOOT_SECTOR *` is in the export; the export holds 12 builds). Disk: +0x2B = 0 on 124 of 124.
 - **Example.** The boot sector's bytes 0x28-0x2F on three volumes (0x28 major, 0x29 minor, **0x2A the selector, 0x2B**, 0x2C the flags):
@@ -638,7 +638,7 @@ condition: 3.5's test of +0x04 would add a third false warning on each log block
   `CheckIndexHeaderRecurse`, and an inner node's last entry is 0xFFFF; otherwise `MmsMoveIndexEntriesLow` writes 0xFFFF
   (26100.9818 refs.decomp.c :97784-97795); clearing the bit leaves the old distances. **The 0 on an inner node's last
   entry is `PushIndexRoot`'s**: when a root splits, the new root gets one entry, written inline with upper u16 0
-  (`*(undefined2 *)(param_2 + (ulonglong)uVar2 + 2) = 0;`, :222871; its row flag 0x2, :222852; the new root's +0x0D =
+  (`[arg2 + v2 + 2] (u16) = 0;`, :222871; its row flag 0x2, :222852; the new root's +0x0D =
   the old one's without 0x8, with 0x1, :222846-222850), no version test; on a table flagged 0x2 the key-index maintenance
   later rewrites that last entry as 0xFFFF (`PopulateKeyIndex` :222636-222639, `UpdateBucketRangeInsert` :11602-11605,
   when +0x0D bit 0 is set). On 17134 `PushIndexRoot` builds the entry as a row with flag 0x2 and inserts it through the
@@ -1107,8 +1107,8 @@ digest 0 on all). No proposal for the root references.
   identified; their content is not decoded." The earlier proposal ("a finite-field parity of the container's cluster
   checksums ...") read as a description of bytes no corpus row written by that path shows.
 - **The reader, read twice now** (2026-11-29, `../consolidation/second_reading_container_chkp/COMPARISON.md`):
-  `RotateContainers` copies the row's 16k bytes (the container object's value +0x50) into a buffer (`memmove(local_2f0,
-  pSVar35 + 0x2a0,(ulonglong)local_220);` with `local_220 = *(int *)(this + 0x18c) << 4;`, 26100.9818 refs.decomp.c
+  `RotateContainers` copies the row's 16k bytes (the container object's value +0x50) into a buffer (`memmove(tmp_2f0,
+  v35 + 0x2a0,tmp_220);` with `tmp_220 = this[+0x18c] (u32) << 4;`, 26100.9818 refs.decomp.c
   :230395-230398) and has `ValidateContainerRotationBuffer` check the rotation's data against it with the range's integrity
   bitmap (:230478); a mismatch a repair (`SmartIoReadAndRepair`) does not cure sets the container's flag 0x0100 (8.5). So
   the units are the expected checksums of a container's data, checked when the container is rotated. The proposed text
@@ -1166,7 +1166,7 @@ digest 0 on all). No proposal for the root references.
     0x0001 on every container a Small allocator (root 12) row covers (374 of 374) and on 975 others -- so the text does not
     say that 0x0001 identifies the Small allocator's containers; status kept INFERRED for a meaning beyond the writer;
     form: an erratum for each replaced label (the old labels had no evidence).
-  - **0x0040 / 0x0400**: "set while the container is reserved (`SetContainerReserved`; 0x0400 when its param_5 is set)"; status
+  - **0x0040 / 0x0400**: "set while the container is reserved (`SetContainerReserved`; 0x0400 when its arg5 is set)"; status
     kept INFERRED.
   - **0x0100** (new; no master row): "set by `SetContainerStationaryForChecksumMismatch` when a rotation finds the data
     unequal to the row's checksums and a repair does not cure it (`RotateContainers` :230478-230496); cleared by
@@ -1203,7 +1203,7 @@ Flags 0x2000 (691,155), 0x0 (35,026), 0x4200, 0x4001, 0x4000, 0x1, 0x2440, 0x200
 - **Now.** Master :414 `| 0x18 | 4 | Clusters per container (CPC) | u32 | 16,384 (4 KiB) or 1,024 (64 KiB) |`, :415 `| 0x1C |
   4 | Padding |`; docs `container_table.md` :29-30 the same.
 - **Proposed.** Add: "17134 writes and reads it as a u64 over +0x18..+0x1F (`RealRangeToContainerRange` :32199, the u64
-  store `_Dst[3] = uVar11`; `PinContainerRange` :34363); 26100.9818 as a u32 (`CreateNewBaseContainerForCache` 26100.9818 :274401; the other builds not read for it), so +0x1C is
+  store `_Dst[3] = v11`; `PinContainerRange` :34363); 26100.9818 as a u32 (`CreateNewBaseContainerForCache` 26100.9818 :274401; the other builds not read for it), so +0x1C is
   the u64's high half on rows a 3.4 driver wrote; 0 on all 731,554 rows"; and the size: "64 MiB / the cluster size unless a
   volume flag selects another (17134 `UpdateContainerSizeIfNeeded` :46399-46401: 256 MiB under `+0xB5C & 0x800000`)".
 - **Why.** Static, two readings (the blind reader and the lead). Disk: 16384 / 1024 on every row.

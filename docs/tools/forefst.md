@@ -3,8 +3,8 @@
 The full reference of `forefst.py`: every command, its options and what it prints. [forefst.py in short](forefst_short.md)
 has what it does, a quick start and every command on one line.
 
-> **Known issues in 1.14.2.** The limits of this release that can change what an examiner reports, each with what to do,
-> are on their own page: [Known issues in 1.14.2](known_issues.md).
+> **Known issues in 1.14.3.** The limits of this release that can change what an examiner reports, each with what to do,
+> are on their own page: [Known issues in 1.14.3](known_issues.md).
 
 ## Invocation
 
@@ -103,7 +103,7 @@ The report, in order (extended by default):
 - The **image tail** on one line: the part of the image file after the volume's last cluster (the rest of its
   partition and anything after the partition), which the tool does not read, with how much of it lies in the
   partition. A note follows when the allocator's summary and the boot sector disagree on the volume's length
-  (`refsanalysis.py <image> allocators` shows the tiers behind it; refsanalysis runs only with forefst 1.14.0).
+  (`structure allocators` shows the tiers behind it).
 - Then a full directory walk:
   - the directories, the files (by data residency) and, on their own `Names:` line, the names (one per file, plus one
     per extra name of a hard-linked file);
@@ -163,8 +163,8 @@ without warnings says the metadata read cleanly and nothing about whether file c
 whose clusters were zeroed or overwritten is listed exactly as before.
 
 None of these commands checks a file's content either: `files`, `search`, `details`, `dataruns`, `specials`,
-`reparse`, `security`, `timestomp`, `timeline` and the `refsanalysis` listings (`timestomp` and `timeline` read the
-journals' data, not the files').
+`reparse`, `security`, `timestomp` and `timeline` (`timestomp` and `timeline` read the journals' data, not the
+files').
 
 Two things can be checked:
 
@@ -210,6 +210,20 @@ one (`0x705`, `0x703:0x2e`), and as a path from the root otherwise, with or with
 Its `Is moved` line is decided as `files`' `IsMoved` column is, from the change journal's records where the volume
 has one.
 
+Beside a file's `USN`, `details` looks up the change journal's record at that USN. When it is another file's record,
+the line names that file (its ObjectRef, name and time); when no record carries that USN, it says so. After a journal's
+numbering restarted, a USN a file was given before the restart can name another file's record, or none
+([USN journal](../structures/usn_journal.md#why-the-numbering-restarts-or-the-id-changes)). When the record is the
+file's own, nothing is added. With `--json` the record has `USNRecord`: `AtThisUSN` (`this file's`, `another file's`
+or `none`) and, for another file's, its `ObjectRef`, `FileName` and `Timestamp`.
+
+For a directory or a system object, `details` lists the object's rows by attribute type. Beside each type it gives
+the schema ids the rows carry, each read from the table descriptor that starts a row's value (a directory's own
+row, a file's record, a backing record); none is given where the rows hold no table (a reverse-index row, a
+subdirectory's or a split file's name row, a system table's rows). On an upgraded volume one directory can hold
+records of both forms; when the rows of one type carry different ids, each entry names its own (`--json`: the
+type's `Schema` is the list, and each entry that holds a table has its own `Schema`).
+
 | Option | Description |
 |--------|-------------|
 | `PATH` or `ID` | (positional) an id when it reads as one (an OID `0x705`, a FileRef `0x703:0x2e`), a path from the root otherwise (`/dir/file.txt`, `dir/file.txt`) |
@@ -236,12 +250,16 @@ reference `ObjectRef` = `HomeOID:FileID` (the `ObjectRef` `files` gives the file
 
 The whole journal is read: every allocated extent of `$J` is parsed. Bare `usn` prints the activity summary.
 
+A record's `Reason` holds every change made since the file was opened, so a file's close record sums up the whole
+open; after a close the reasons start again. Its `SourceInfo` keeps only the marks all those changes had, as the driver's code
+reads; in our tests writes through marked handles left it 0, so a 0 does not show that no handle was marked.
+
 | Option | Description |
 |--------|-------------|
 | `--list` | the on-screen per-record list |
 | `-v, --verbose` | with `--list`: add RecLen/Version/StreamOffset per record |
 | `--info` | journal metadata instead of records ($J extents, $Max, record count), the journal's health, and the checkpoint's journal cursor |
-| `--stats` | activity summary: reason-code distribution, busiest files, time range (what bare `usn` shows) |
+| `--stats` | activity summary: reason-code distribution, the busiest objects (by FileRef, with the names their records carry), time range (what bare `usn` shows) |
 | `--id ID` | only the records of one object: a file's FileRef `HomeOID:FileID` (`0x703:0x2e`), or a directory's OID (`0x703`, its records carry `0x703:0x0`); with the summary, `--list`, `--csv` or `--json`. The journal's state is still checked over every record |
 | `--csv [FILE]` | export all records to a 19-column CSV: `USN`, `Timestamp`, `Reason`, `ReasonHex`, `FileName`, `IsDirectory`, `ObjectRef`, `HomeOID`, `FileID`, `ParentOID`, `FullPath`, `FileAttributes`, `FileAttributesHex`, `RecordLength`, `SecurityId`, `SourceInfo`, `SourceInfoHex`, `ParentFileID`, `StreamOffset` |
 | `--json [FILE]` | one document: `Journal` (the `$Max` fields, the `$J` runs and sizes), `RecordCount`, `Records` (each with the CSV's keys) |
@@ -249,10 +267,12 @@ The whole journal is read: every allocated extent of `$J` is parsed. Bare `usn` 
 What `usn` says about the journal itself, in every form (on stderr when stdout carries the export, on stdout when
 the export goes to a FILE):
 
-- **A re-created journal.** When the bytes show the journal was created again — its numbering restarted at USN 0
-  (with a new id, or with the id kept), or files carry an earlier journal's id — a `Journal instances:` statement
-  names it and the boundary (`USN 0 to N belong to the current journal; USN M to K belong to an earlier instance`),
-  and the command exits 2.
+- **A restarted numbering or a new journal id.** When the bytes show the journal's numbering restarted at USN 0
+  (with a new id, or with the id kept), that the journal has a new id, or that files carry an earlier journal's id, a
+  `Journal instances:` statement says what the bytes show and the boundary (`USN 0 to N belong to the current journal;
+  USN M to K belong to an earlier instance`), and the command exits 2. It names no cause: `createjournal` over the
+  journal, `deletejournal` then `createjournal`, and a restamp at a mount can leave the same bytes
+  ([USN journal](../structures/usn_journal.md#why-the-numbering-restarts-or-the-id-changes)).
 - **Missing records.** When files on the volume still point past the journal's last surviving record, a `Journal
   tail:` statement names the missing USN range and the command exits 2. The journal cannot tell records lost (for
   example at an unclean detach) from records removed, so the statement says missing, never destroyed. Each range is
@@ -291,14 +311,15 @@ Parses the durable logfile: control header, data-area page census, and the redo 
 `--parse` groups the low-level redo opcodes of each **log payload** into a **concrete action** and names the directory
 and the name it changed (below). A row is one log payload: it can merge up to 15 redo blocks, and its time is the
 latest time its records carry (a volume-information update gives its write time; a `$SI` update the latest of
-its four times, so a call that set times back is dated at least by the change time it wrote).
+the four times it writes, so a call that set times back is dated at least by the change time it wrote; a write of
+other `$SI` fields, such as a file's last USN and journal id, gives none).
 
 The actions split into:
 
 - **file operations**: `CREATE`, `DATA_OR_REPARSE_WRITE`, `RENAME`, `MOVE`, `MOVE_AND_RENAME`, `MOVE_OR_RENAME`,
   `DELETE`;
-- the **low-level / metadata records** that accompany them: `STREAM_UPD`, `TABLE_REPARENTED`, `ENTRY_REMOVE`,
-  `ALLOCATE`, `CONTAINER`, `MODIFY`, …
+- the **low-level / metadata records** that accompany them: `STREAM_UPD`, `TABLE_REPARENTED`, `TABLE_REKEYED`,
+  `ENTRY_REMOVE`, `ALLOCATE`, `CONTAINER`, `MODIFY`, …
 
 Every action is **derived** from the records (`mlog --info` lists the rules), not read from the log.
 
@@ -320,7 +341,12 @@ Two classifications need more than a bare opcode — and both are important fore
   are equal), never one picked. A reparent record that moves no name is `TABLE_REPARENTED`.
 - **DELETE vs a name removal** — a bare `RedoDeleteRow` also fires on the old name of a rename/move, so it is
   **not** proof of deletion. `DELETE` is reported **only** when a record of the row destroys a table
-  (`RedoDeleteTable` — opcode 0x0f, and 0x2d on the latest Insider build read — shown `(object table destroyed)`). A row is a whole
+  (`RedoDeleteTable` — opcode 0x0f, and 0x2d on the third and fourth Insider builds — shown `(object table destroyed)`)
+  and the table is not rebuilt at its place in the same transaction. On a volume upgraded to ReFS 3.14, refs.sys
+  rebuilds an old object's table with new keys and a new schema id when a mount that is not write-protected opens
+  it: that payload is `TABLE_REKEYED` (`object table rebuilt in place, schema 0x190 → 0x1f0`), and the object is
+  not deleted. Its time is the latest time of its other records, or none: the rebuild writes the object's data back
+  with its earlier times, which do not date the row (a row left with no time is not on the timeline). A row is a whole
   log payload, so the destroyed table is not necessarily the directory or file the row names, and a move in the same
   payload as a table deletion is labelled `DELETE`. A name removed with no new name for it is `ENTRY_REMOVE`
   (`no entry added for it`): that name was deleted (a file's, or a hard link's). An `ENTRY_REMOVE` that says
@@ -333,7 +359,13 @@ merge. The row is the directory's own entry only when that path has one componen
 embedded in one of the directory's rows (an alternate stream's name row, for one).
 
 A row that shows a name shows it in the directory that name entry was in; a payload's other changes are named after
-`also` (for reading: `--json` `Entries` is the machine form).
+`also` (for reading: `--json` `Entries` is the machine form). Its name is a directory entry's, or an object's own (its
+`$OBJ_LINK` row); a named stream's key names no row (the `--parse` name line marks it `a named stream`). A `MOVE`,
+`RENAME`, `MOVE_AND_RENAME` or `MOVE_OR_RENAME` row shows the name its payload removed (`Name`; its directory is `OID`):
+that name names nothing after the change, so the row has no `PathToday` or `ParentPathToday` (a row that is the
+renamed directory itself keeps its own path today); the new name and directory are in the detail and in `--json`
+`Entries.Pairs`. A row whose records change only system tables (the change journal's creation, `File System Metadata`)
+has no `PathToday` either: a system table's entry is not in the live tree.
 
 Checked against two operation logs the tool did not produce (the public sample's Generate-FSActivity logs, a lab
 volume's replay log): every
@@ -342,8 +374,8 @@ never renames, moves or deletes the directory, the directory shown is the log's.
 decide (`names not paired`) are not covered.
 
 `mlog --parse -v` prints each redo record as `opcode  name  target_oid  @PLCN.blk+offset  key`, so each redo record
-behind a row can be checked against the disk bytes (the row's time can come from the paired `$SI` update, which `-v`
-does not print):
+behind a row can be checked against the disk bytes (the row's time can come from the next log record's `$SI` update,
+which `-v` does not print):
 
 - `target_oid` is the record's table — its own path's, or marked `(inherited)` when it is the current table taken
   from an earlier record — and `(none)` when it is not determined (no table applies, or the record starts a redo
@@ -355,9 +387,18 @@ Without `--parse`, `mlog -v` prints a table of the redo records and the LogCore 
 record's **allocator clock** (record +0x20: the volume's allocator clock when the record was added, in decimal); it is
 not a table identifier: one value is shared by records of different tables.
 
-When the log holds opcode 0x2d, `mlog` (every mode) and `timeline` say once on stderr which of the builds read log a
+Every writable mount begins a new log generation (the high half of an LSN). When a mount begins one below the last one's
+records, as after a power-off, the older generation's records past the new log end stay in the data area until they
+are overwritten. `mlog` keeps their rows, in block order after the current generation's, and marks them `past the
+log end: left by an older log generation, out of log order`: in the `--parse` text, and in a `PastLogEnd` column of
+the CSV and the JSON transactions, present only when the log holds such records. A statement gives their count and
+LSN range, and `--stats` counts them; they are not a finding. Other records of older generations can lie past the
+log end too, in order (each older than all after it, as a wrapped log's previous lap): those are not marked, and
+they are not part of the current log either.
+
+When the log holds opcode 0x2d, `mlog` (every mode) and `timeline` say once on stderr which driver builds log a
 table deletion with it and which refuse it. The `Dispatch table:` line of the text view names the opcode table the
-volume's format selects, how many values it names and, for a value above 0x2b, which of the builds read dispatch it;
+volume's format selects, how many values it names and, for a value above 0x2b, which builds dispatch it;
 `mlog --info` lists the table per build.
 
 See [MLog redo records](../structures/mlog_redo.md#concrete-actions--grouping-redo-opcodes-into-what-a-user-did).
@@ -369,10 +410,10 @@ See [MLog redo records](../structures/mlog_redo.md#concrete-actions--grouping-re
 | `--stats` | record-integrity check (every data record and both control copies: each record's own integrity value recomputed as the driver does) + opcode-frequency section |
 | `--raw-scan` | per-page raw dump instead of the data-area summary |
 | `--info` | the static opcode/action reference text (every opcode with its mnemonic and handler), then the control area's statements; no record is read |
-| `--earlier-logs` | show only the records of earlier logs, in any mode above: another format magic is an earlier volume's log (the disk was formatted again), the volume's signature with another UUID an earlier log of this volume (the log was created again); each record carries its case (CSV/JSON `EarlierLogOf`: `earlier volume` / `this volume`, with the log's `FormatMagic` and `UUID`; in text `(an earlier volume's log)` / `(an earlier log of this volume)`); exit 0 |
+| `--earlier-logs` | show only the records of earlier logs, in any mode above: another format magic is an earlier volume's log (the disk was formatted again), the volume's signature with another UUID an earlier log of this volume (the log was created again); each record carries its case (CSV/JSON `EarlierLogOf`: `earlier volume` / `this volume`, with the log's `FormatMagic` and `UUID`; in text `(an earlier volume's log)` / `(an earlier log of this volume)`); a row of an earlier volume's log gives that volume's directories, its root included (OID 0x600, and 0x700 and up), as `<earlier volume 0x…>`: today's directory with the same OID is another object, and the earlier root is not today's (the system objects keep their labels); exit 0 |
 | `--id ID` | with `--parse`, `--csv` or `--json`: only the log payloads whose records name one object -- a directory's table (its OID), or a file's rows, by its file id (a FileId row, a backing, in its home directory: exact) or by one of its names (the names the live tree and the change journal give it); each row says which (`MatchedBy` in CSV and JSON, `{by ...; Seq n}` in the text, with the row's place in the whole log), and stderr counts them. A row kept by a name can be another object that had the same name in the same directory |
-| `--csv [FILE]` | one row per log payload: `Seq`, `Timestamp`, `TimeSource`, `DerivedAction`, `PathToday`, `ParentPathToday`, `Name`, `OID`, `Opcodes`, `OpcodesHex`, `RecordCount`, `PLCN`, `Block` |
-| `--json [FILE]` | one document: `ReFSVersion`, `View`, `LogInstance`, `Control`, `ControlCopies`, `MLogInfo`, `EarlierLogs`, `DataArea`, `Integrity`, `Records` (each redo record once: its place, `PLCN` / `Block` / `BlockIndex` / `RecordOffset`, its fields, and what was read from its key, `TargetOID` / `Key` / `Time`; `AllocatorClock`, the record's +0x20 in decimal; `InheritedTableOID`, for a record without a table path the current table it applies to, derived, else null) and `Transactions` (one per log payload, with the CSV row's fields; `Opcodes` / `OpcodesHex` are lists; it refers to its records by their positions in `Records`, from 0: `FirstRecordIndex` with `RecordCount` when they are contiguous, else `RecordIndices`; `Entries`: `Pairs`, the moves and renames read -- `Kind`, `OldParentOID`, `OldName`, `NewParentOID`, `NewName` -- and `Removed` / `Added`, the names no pair takes); the document is written as a stream, so memory does not grow with the log |
+| `--csv [FILE]` | one row per log payload: `Seq`, `Timestamp`, `TimeSource`, `DerivedAction`, `PathToday`, `ParentPathToday`, `Name`, `OID`, `Opcodes`, `OpcodesHex`, `RecordCount`, `PLCN`, `Block`. `OID` is the first user table the payload's records change, or the directory of the name the row shows (none when only system tables change), never the file; `PathToday` is that table's path today, joined with `Name` when the row has one (a row with no `Name` shows the changed table's path, not the object; a rename or move row, and a row that changes only system tables, has none) |
+| `--json [FILE]` | one document: `ReFSVersion`, `View`, `LogInstance`, `Control`, `ControlCopies`, `MLogInfo`, `EarlierLogs`, `DataArea`, `Integrity`, `Records` (each redo record once: its place, `PLCN` / `Block` / `BlockIndex` / `RecordOffset`, its fields, and what was read from its key, `TargetOID` (the table the record's key path names; null without one) / `Key` / `Time`; `AllocatorClock`, the record's +0x20 in decimal; `InheritedTableOID`, for a record without a table path the current table it applies to, derived, else null) and `Transactions` (one per log payload, with the CSV row's fields; `Opcodes` / `OpcodesHex` are lists; it refers to its records by their positions in `Records`, from 0: `FirstRecordIndex` with `RecordCount` when they are contiguous, else `RecordIndices`; `Entries`: `Pairs`, the moves and renames read -- `Kind`, `OldParentOID`, `OldName`, `NewParentOID`, `NewName` -- and `Removed` / `Added`, the names no pair takes); the document is written as a stream, so memory does not grow with the log |
 
 **What `mlog` checks** (the driver's side of each test is on the [MLog](../structures/mlog.md#how-refssys-finds-reads-and-opens-the-log)
 page). Only the log in use is read: the control copy refs.sys would use, each copy read as one 4 KiB record and
@@ -442,16 +483,18 @@ The **MLog** events use the same concrete-action classifier as `mlog --parse` ab
 - a row labelled `MOVE` comes from a name removed and a name inserted, not from a bare row removal;
 - a `DELETE` row means a table was destroyed within that log payload; the path shown is the row's directory and need
   not be the deleted object — confirm with the USN journal before reporting a deletion;
-- an MLog row's time is the latest time its log payload's records carry (or the paired `$SI` update's, for a rename
-  or delete that embeds none).
+- an MLog row's time is the latest time its log payload's records carry (or, for a rename, a move or a deletion that
+  embeds none, the next log record's `$SI` update of the same object).
+- an MLog row that an older log generation left past the log end, out of log order (the rows `mlog` marks), ends its
+  Event with ` [past the log end: left by an older log generation, out of log order]`, and keeps its place by time.
 
 | Option | Description |
 |--------|-------------|
 | `--fast` / `--no-si` | skip the $SI MACB walk (USN + MLog only — much faster) |
 | `-v, --verbose` | show the full name/path per event (no truncation) |
-| `--csv` / `--json` / `--jsonl [FILE]` | machine output, to stdout or FILE (a record count on stderr): `Timestamp`, `TimeSource` (`USN record`, `$SI field`; for an MLog row `latest FILETIME of the log payload` or `paired $SI update`), `Source`, `OID`, `Name` (the name the source carries), `PathToday` (the live tree's path; none on a USN row), `Event`; `--json` is an object with `SourceCounts`, `Statements`, `Events` |
+| `--csv` / `--json` / `--jsonl [FILE]` | machine output, to stdout or FILE (a record count on stderr): `Timestamp`, `TimeSource` (`USN record`, `$SI field`; for an MLog row `latest FILETIME of the log payload` or `next log record's $SI update`), `Source`, `OID`, `Name` (the name the source carries), `PathToday` (the live tree's path; none on a USN row), `Event`; `--json` is an object with `SourceCounts`, `Statements`, `Events` |
 | `--source S` | keep only one source: `USN` / `MLOG` / `SI` |
-| `--file SUB` | keep events whose path today (a USN row: its name) contains SUB; an MLog row's path is the directory the row names, as `mlog` gives it, so the file names a payload's records hold are listed by `mlog --parse` |
+| `--file SUB` | keep events whose path today (a USN row: its name) contains SUB; an MLog row's path is its `PathToday` in `mlog` (a rename or a move, or a row that changes only system tables, has none: its name is matched), so the file names a payload's records hold are listed by `mlog --parse` |
 | `--oid O` | keep the events filed under object O (0x hex or decimal): a directory's own events and those of the files created in it. The `OID` column (below the table) says where each event is filed |
 | `--id ID` | keep one object's events, by its id: a file's FileRef `HomeOID:FileID` (`files`' `ObjectRef`), a directory's OID (its rows carry `OID:0x0`): its `$SI` timestamps under every name, its USN records, and the MLog rows whose records name it: by its table (a directory), by its file id or by one of its names (a file), each row saying which; a name can be another object's that had the same name in the same directory |
 | `--limit N` | keep only the first N events after filtering/sorting |
@@ -461,7 +504,8 @@ The `OID` column says where each event is filed:
 
 - a directory's own OID;
 - a file's **home directory** (the first half of its FileRef), in `$SI` and USN alike;
-- for MLog, the directory the row names (as `mlog --parse` gives it).
+- for MLog, the first user table the payload's records change, or the directory of the name the row shows (as `mlog`
+  gives it); none when only system tables change.
 
 A file stays filed under its home directory after it is moved, or named again by a hard link elsewhere, so `--oid` of
 its *current* parent does not select it. Use `--id` for one file's `$SI`, USN and MLog events, or `--file`; an MLog
@@ -514,7 +558,7 @@ refreshes that name's entry and erases the difference.
 The default screen view shows **HIGH-confidence rows only**, with a trailer counting the lower tiers; `--min
 MEDIUM`, `--min LOW` or `--min INFO` reveals them (any other value exits 1). The CSV/JSON exports include every tier
 unless you pass `--min`. The screen's `Changed` column is the `$SI` change time — the time the tool compares, which
-a native-API stomp can set too, so it is not a proven last write. LOW is a tier no current signal reaches (`--min LOW`
+a call that passes a change time sets too (in our tests, `SetFileInformationByHandle`), so it is not a proven last write. LOW is a tier no current signal reaches (`--min LOW`
 shows HIGH, MEDIUM and LOW).
 
 The header states the change journal's state and the earliest time a surviving journal record carries: a change
@@ -528,13 +572,13 @@ every file, because installing an operating system produces it. The counts are k
 
 | Signal | Meaning | How often | Weight |
 |---|---|---|---|
-| `HARDLINK_MACB_MISMATCH` | two names of one file disagree on Created ([above](#timestomp--timestamp-anomaly-detection)). Journal-independent; its absence means nothing | rare | **HIGH** |
+| `HARDLINK_MACB_MISMATCH` | two names of one file disagree on Created ([above](#timestomp--timestamp-anomaly-detection)). Journal-independent; its absence means nothing | < 0.1 % (our tests) | **HIGH** |
 | `USN_BASIC_INFO_CHANGE` | the journal holds a record for this FileRef whose only reason is BASIC_INFO_CHANGE, and the file also carries `CHANGE_LATE`, `PRE_FORMAT` or `CREATE_GT_MODIFY` | — | **HIGH** |
 | `USN_CREATE_MISMATCH` | the journal's create record disagrees with `$SI` | — | **HIGH** |
-| `CHANGE_LATE` | change time post-dates create/modify | very common | MEDIUM **only without** `PRE_FORMAT` |
-| `PRE_FORMAT` | created before this volume existed | very common | **INFO** (ambiguous — see below) |
-| `CREATE_GT_MODIFY` | created after the last write | uncommon | **INFO** |
-| `ROUND_TIMESTAMPS` | whole-second Created **and** Modified | rare | INFO alone; never lifts a tier |
+| `CHANGE_LATE` | change time post-dates create/modify | ~1 % on lab volumes, ~90 % on the real installation (our tests) | MEDIUM **only without** `PRE_FORMAT` |
+| `PRE_FORMAT` | created before this volume existed | ~1 % on lab volumes, ~45-93 % on the real installation (our tests) | **INFO** (ambiguous — see below) |
+| `CREATE_GT_MODIFY` | created after the last write | ~1 % on lab volumes, ~5 % on the real installation (our tests) | **INFO** |
+| `ROUND_TIMESTAMPS` | whole-second Created **and** Modified | ~0.1 % or less (our tests) | INFO alone; never lifts a tier |
 
 `USN_BASIC_INFO_CHANGE` is a timestamp or attribute write with no content change.
 
@@ -552,18 +596,22 @@ change time of the write, so `CHANGE_LATE`. They are two halves of **one event**
 corroboration is wrong.
 
 **But the pair does not tell you what that event was.** Deliberately **backdating a creation time** can produce
-the same two signals (or `PRE_FORMAT` alone) — a lab volume whose generator backdates creation times through the
-file API carries this signature — so INFO must not be read as "legitimate, therefore innocent".
+the same two signals (or `PRE_FORMAT` alone) — a lab volume whose generator backdates creation times with .NET's
+`[System.IO.File]::SetCreationTimeUtc` carries this signature — so INFO must not be read as "legitimate, therefore innocent".
 
 INFO means **ambiguous: a legitimate time-setting and a backdated creation are indistinguishable from `$SI` alone.** Only an independent
 source separates them: the USN journal, a disagreement between the file's hard-link names, or the MLog's records of the
 file (its creating transaction, and the call that set the times) while they survive. It is a lower tier; it does not clear the file.
 
-Measured: the two occur together on almost every file that carries `CHANGE_LATE`; `CHANGE_LATE` occurs **without**
-`PRE_FORMAT` on a small fraction of the files carrying `CHANGE_LATE`, all on a real Windows installation. Read as
-corroboration, the pair would flag about a fifth of the test files and nearly every file of that real Windows volume
-at MEDIUM or above — a flag on almost every file of an installed system. Under these tiers that volume's reviewable
-set is a few hundred HIGH and a few hundred MEDIUM rows, against more than a hundred thousand.
+Measured: on the lab volumes the two always occur together. `CHANGE_LATE` occurs **without** `PRE_FORMAT` only on our
+one real Windows installation: on its first capture on a few hundred files whose access control, name or hard links
+changed after the installation (the journal records that operation for nearly all of them), on its second capture,
+taken months later, on about half of the files, from one servicing operation over the component store whose journal
+records were already overwritten. Read as corroboration, the pair would flag ~1 % of the lab volumes' files and
+~45-93 % of the real installation's at MEDIUM or above — a flag on most files of an installed system. Under these
+tiers the first capture's reviewable set is a few hundred HIGH and a few hundred MEDIUM rows, against more than a
+hundred thousand; on the second, that servicing operation puts about half of the files in MEDIUM, so a MEDIUM row
+there is read with the other files changed in the same minutes.
 
 What survives as evidence is `CHANGE_LATE` **without** `PRE_FORMAT` — a file created after this volume was formatted
 whose metadata changed later (a rename, an ACL change, or a timestamp-preserving copy of a file itself created on or
@@ -792,7 +840,8 @@ forefst.py disk.raw specials all --json   # every type, machine-readable
 Walks the tree for files with the REPARSE_POINT attribute and decodes each buffer (tag, target) and, for a WSL file,
 its UID/GID/mode. `--index` dumps the reparse index (OID `0x540`; its second copy, OID `0x541`, when the first cannot
 be read, as refs.sys reads the pair -- the view's title and total line then name OID `0x541` and a `Copy:` line
-says why, JSON `ReparseIndexCopy`). Each row names the object
+says why, JSON `ReparseIndexCopy`; when every page the run could not read is the first copy's, the closing warning
+says the listing is complete as the second copy holds it, and the run still exits 2). Each row names the object
 that carries the reparse point: a file by its ObjectRef (`HomeOID:FileID`), a directory (a junction, a directory
 symbolic link) as `files` names it, `<oid>:0x0`, with no HomeOID or FileID.
 
@@ -914,8 +963,15 @@ file of real zeros is therefore withheld as well; that is rare (measured at roug
 in several thousand) and the trade is deliberate — the record, name, size and timestamps are still reported, and an
 evidence tool should not hand you bytes it never read, nor assert which of two explanations produced them. Count the
 deleted files' recovered content by `ContentFile` in `deleted_files.csv`; each carve's account is in
-`recovery_manifest.json` (`Carve`: the declared clusters read, zero-filled and why, the map's gaps, and each
-cluster checked against the CRC-32C its map stores, where it stores one).
+`recovery_manifest.json` (`Carve`: the declared clusters read, zero-filled and why, the map's gaps, each cluster checked
+against the CRC-32C its map stores, where it stores one; `RunsRead`, the runs read as [PLCN, clusters, file VCN], to
+check against `dataruns`; `WhereNow`, where those clusters are now -- in which live files' extents, from every live file
+read once per run, or in none; and `MapReading` "key distances" when the map came only from a node whose header does not
+validate, its index words read as key distances). The recovery log says the last two on the carve's lines. A carve
+whose clusters a live file holds now is that file's bytes there, unless they were never rewritten. Two counts of zeros
+differ: `Carve.ZeroFilledClusters.sparse_hole` counts the file's own sparse holes (ranges its map says hold no data),
+while `holes.json` names the bytes that fell in the image's holes (not captured, or zero on the disk); one file can
+have both.
 
 > **Inline vs extent-backed — what you can restore.** An **inline** deleted file's *full content* is recovered
 > straight from the remnant (`content/<name>`).
@@ -1125,7 +1181,7 @@ The bytes are reported against the image's holes as `extract` reports them: see
 
 | Subverb | Gets out |
 |--------|-------------|
-| `export file <path>` \[`-o FILE`\|`DIR/`\|`-`\] \| `--oid O` | one file's live `$DATA` (inline / snapshot-shared / extents), read as `extract` reads it, written to `./<its name>` (with `-o DIR/` into DIR), never over a file: a name taken is written `<name>.dupN`; the name follows the bulk exports' rule (letters, digits, `.`, `_`, `-` and space kept, any other character `_`) and the stderr line gives the name on the volume when it differs; `-o FILE` writes FILE, `-o -` the screen |
+| `export file <path>` \| `--id HomeOID:FileID` \[`-o FILE`\|`DIR/`\|`-`\] (`--oid DIR` re-roots a bare-name search at that directory) | one file's live `$DATA` (inline / snapshot-shared / extents), read as `extract` reads it, written to `./<its name>` (with `-o DIR/` into DIR), never over a file: a name taken is written `<name>.dupN`; the name follows the bulk exports' rule (letters, digits, `.`, `_`, `-` and space kept, any other character `_`) and the stderr line gives the name on the volume when it differs; `-o FILE` writes FILE, `-o -` the screen |
 | `export ads "<path>:<stream>"` \[`-o FILE`\|`DIR/`\|`-`\] | one alternate data stream — inline (small) or reassembled from extents (on format 3.11+, ≥ 2 KiB) — written to `./<file>__<stream>` by the same rules |
 | `export reparse` \[`--json`\] \[`-o FILE`\] | the reparse-point inventory (decoded targets/tags/kind) — text by default (same as `reparse`), or `--json` — stdout or `-o` |
 | `export resident-all [dir]` | every file whose bytes are inline, and every snapshot-shared file, to a folder, tree preserved (0-byte and extent-backed files are skipped), with an `export_index.csv` |
@@ -1193,16 +1249,29 @@ forefst.py disk.raw dataruns -v --depth 5              # full per-file run dump
 forefst.py disk.raw dataruns --oid 0x705 -v            # scope to one subtree
 ```
 
-### `structure` — one bootstrap structure, field by field
+### `structure` — one structure, field by field
 
-One of the structures the volume is read from. `boot` (the boot sector), `supb` (the superblock) and `chkp` (the
-checkpoint in use, with the Container Table translation of its roots) decode it field by field, each field with its
-offset, raw bytes and value; their `--verify` gives the view's checks as a table, one row each, and exits 2 on any row
-that does not pass. `containers` gives the volume's capacity, the allocator tables' row counts and the compression
-configuration of the Container Table, and with `-v` the Container Table's rows. `boot` shows the checksum selector
-(`+0x2a`) as the one byte refs.sys reads and `+0x2b` on its own row (not decoded; a notice when it is not 0);
-`chkp` shows the page-header version (`+0x04`) as a byte and `+0x05..+0x07` as reserved; `containers -v` names the
-flags 0x0002, 0x0008, 0x0080 | 0x0800, 0x2000 and 0x4000 in its Type column.
+One of the structures the volume is read from, or one of its global and system tables. `boot` (the boot sector),
+`supb` (the superblock) and `chkp` (the checkpoint in use, with the Container Table translation of its roots) decode it
+field by field, each field with its offset, raw bytes and value; their `--verify` gives the view's checks as a table,
+one row each, and exits 2 on any row that does not pass. `containers` gives the volume's capacity, the allocator
+tables' row counts and the compression configuration of the Container Table, and with `-v` the Container Table's rows.
+The compression configuration prints `Compression: disabled` when the policy's flags say compression is disabled, and
+marks the chunk size `(the volume's default)` when the flags say it was left to the default, whatever its value
+([Compression](../concepts/compression.md)).
+`boot` shows the checksum selector (`+0x2a`) as the one byte refs.sys reads and `+0x2b` on its own row (not decoded; a
+notice when it is not 0); `chkp` shows the page-header version (`+0x04`) as a byte and `+0x05..+0x07` as reserved;
+`containers -v` names the flags 0x0002, 0x0008, 0x0080 | 0x0800, 0x2000 and 0x4000 in its Type column.
+
+The table views list a table's rows: `objects` the Object Table (each object's name, root page and its signature),
+`schema` the Schema Table (each table schema, and with `-v` its definition: the definition's size, the descriptor's
+offset, the key-rules selector, the value a new root takes at +0x06, the schema id), `parentchild` the Parent-Child
+Table (each link, and with `-v` the directory tree it gives), `allocators` the three allocator tiers (what the rows say
+and what each tier's summary says, then the volume's capacity), `upcase` the Upcase Table (the copy read, its
+counts, and with `-v` / `-vv` the case mappings) and `heat` the heat engine table (OID 0x30, from 3.10: the
+10-minute generations in which the volume had I/O, and each row's role). `--verify`, where a view has it, adds its
+checks and exits 2 when one does not pass. `all` runs every view in turn, each section as the view prints it alone, and
+exits with the most serious view's result.
 
 | View | Options |
 |---|---|
@@ -1210,20 +1279,30 @@ flags 0x0002, 0x0008, 0x0080 | 0x0800, 0x2000 and 0x4000 in its Type column.
 | `supb` | `-v` / `-vv`, `--verify`, `--raw` (the superblock page in hex), `-H` |
 | `chkp` | `-v` (the container-translation layout) / `-vv` (and the GPT, full detail), `--verify`, `--raw` |
 | `containers` | `-v` (the Container Table's rows) |
+| `objects` | `-v` (the root's physical LCNs, the page signatures) / `-vv` (every row in full), `--verify` (every root page's signature) |
+| `schema` | `-v` / `-vv` (the definitions, and their raw values), `--verify`, `-H` |
+| `parentchild` | `-v` (the directory tree) / `-vv` (and the raw rows), `--verify` |
+| `allocators` | `-v` (the first 12 rows of each tier) / `-vv` (every row), `--json` |
+| `upcase` | `-v` (sample mappings) / `-vv` (every mapping that is not the identity), `--verify`, `-H` |
+| `heat` | `-v` (every row's u64 fields) |
+| `all` | none |
 
 ```sh
 forefst.py disk.raw structure boot -vv                 # every boot-sector field, with the geometry arithmetic
 forefst.py disk.raw structure supb --verify            # every superblock and checkpoint copy, checked
 forefst.py disk.raw structure chkp -vv                 # the checkpoint in use, its roots and their translation
 forefst.py disk.raw structure containers -v            # capacity, allocators, and the Container Table's rows
+forefst.py disk.raw structure objects -v               # every object, its root page and signature
+forefst.py disk.raw structure allocators               # used and not allocated, per tier, and the capacity
+forefst.py disk.raw structure all > structure_dump.txt # every view, kept in a file
 ```
 
 ---
 
 ## Value forms
 
-Each kind of value has one form, the same in every command and every output format; `refsanalysis.py` writes
-the same forms.
+Each kind of value has one form, the same in every command and every output format, the `structure` views
+included.
 
 | Kind of value | Text | CSV and JSON |
 |---|---|---|
@@ -1259,7 +1338,7 @@ their opcodes the same way, as two lists: `Opcodes` (the mnemonics, `UPDATE_ROW`
 **A directory without a path.** `files`, `search` and `timestomp` list what the directory walk from the root
 reaches, so each of their rows has a path. `usn`, `mlog`, `timeline` and `deleted` also name directories
 the walk did not reach (a journal record's parent, a table a log record changes); such a directory is written as
-one of four labels:
+one of five labels:
 
 | Label | Meaning |
 |---|---|
@@ -1267,6 +1346,7 @@ one of four labels:
 | `<unlinked 0x…>` | the directory is in the Object Table, but the walk from the root, which read the whole tree, reached no name for it: unlinked from the namespace and not yet reclaimed |
 | `<undetermined 0x…>` | the Object Table, or the directory tree the walk reads, was read only in part (a page or a table could not be read, or the walk reached its depth limit), so whether the directory exists, or where it is, is not determined |
 | `<system 0x…>` | a system object (an OID below 0x700) without a known name |
+| `<earlier volume 0x…>` | `mlog --earlier-logs` only: a directory of an earlier volume's log (the disk was formatted again); today's directory with that OID is another object, so no path is looked up |
 
 **The change journal's state** is one of three words wherever a command reports it (`summary`, `usn`,
 `timeline`, `timestomp`): `Active` (the volume holds a change journal), `Inactive` (the system metadata table,
@@ -1416,7 +1496,7 @@ metadata state, so a change made after that checkpoint, before the next one comm
 
 ## Using forefst.py as a library
 
-`forefst.py` is Python 3.7+ standard library only (no pip packages) and exports the parsing primitives, imported by `refsanalysis.py` and available to any script:
+`forefst.py` is Python 3.7+ standard library only (no pip packages) and exports the parsing primitives, available to any script:
 
 | Function | Signature | Purpose |
 |----------|-----------|---------|
@@ -1506,7 +1586,8 @@ Python 3.7+ standard library only. No pip packages.
 - a structure the command needs missing from the volume (the Security Descriptor Stream, the root directory, the
   Upcase Table, the Schema or Parent-Child Table);
 - an integrity-stream CRC-32C mismatch;
-- journal records missing (files point past the last surviving record) or a journal re-created;
+- journal records missing (files point past the last surviving record), a journal numbering restarted, or a new
+  journal id;
 - a volume that was not cleanly dismounted.
 
 **Exit 2, work the command could not complete:**
@@ -1556,7 +1637,7 @@ its output and exits with its own code.
 
 ## Cross-References
 
-- [refsanalysis.py](refsanalysis.md) — the structure/lab analysis tool that imports this library
+- [refsanalysis.py](refsanalysis.md) — the tool built during the thesis to analyse the structures, archived at 1.14.0; most of its features are now `structure`
 - [Internals](internals.md) — how the tools read a volume, function by function, and the driver behaviour each step follows
 - [Bootstrap Chain](../concepts/bootstrap_chain.md) — the initialization sequence in detail
 - [Directory Entries](../structures/directory_entries.md) — key type 0x30 format

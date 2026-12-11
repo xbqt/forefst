@@ -1,12 +1,12 @@
 # ReFS Documentation
 
 Reverse engineering documentation for the Resilient File System (ReFS), covering versions 3.4 through 3.14 and the
-Insider builds 29574 to 29683.
+Insider builds 29574 to 29716.
 
 It began as a master thesis, and combines:
 
-- static analysis of `refs.sys`: twelve builds, eleven with Microsoft's published symbols (the list is in
-  [Driver builds](methodology/driver_builds.md));
+- static analysis of `refs.sys`: the builds listed in [Driver builds](methodology/driver_builds.md), with Microsoft's
+  published symbols where they are published;
 - raw disk analysis of 124 readable ReFS disk images (97 distinct once byte-identical copies are set aside) of five
   format versions.
 
@@ -18,7 +18,7 @@ It began as a master thesis, and combines:
 > - **[How this was verified](methodology.md)** — the dual-evidence methodology, evidence levels, and how to trace
 >   any claim to its provenance.
 
-**Known issues in 1.14.2:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [Known issues in 1.14.2](tools/known_issues.md).
+**Known issues in 1.14.3:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [Known issues in 1.14.3](tools/known_issues.md).
 
 **New to ReFS forensics?** Start with:
 
@@ -53,7 +53,7 @@ It began as a master thesis, and combines:
 | [Deletion Recovery](concepts/deletion_recovery.md) | Five recovery methods: Trash Table, checkpoint differential, orphan scan, stream-snapshot reconstruction, B+-tree node-slack carve |
 | [What Survives](concepts/what_survives.md) | Artifact-vs-event survival matrix (delete / format / upgrade / unmount / crash) |
 | [Carrier Categories](concepts/carrier_categories.md) | Carrier's five data categories applied to ReFS |
-| [Tool-to-Artifact Map](tools/tool_artifact_map.md) | For each forensic goal, which `forefst.py` / `refsanalysis.py` invocation surfaces it |
+| [Tool-to-Artifact Map](tools/tool_artifact_map.md) | For each forensic goal, which `forefst.py` command surfaces it |
 | [Hard Links](concepts/hard_links.md) | Multi-name files: shared FileRef identity, where the backing record's `$SI+0x70` holds the count |
 | [Snapshots and Versioning](concepts/snapshots_versioning.md) | `$SNAPSHOT` stream snapshots and prior-content recovery |
 | [Integrity Streams](concepts/integrity_streams.md) | Per-file opt-in block checksums (file attribute `0x8000`, `IntegrityStream`) |
@@ -155,7 +155,7 @@ Byte-level detail pages: [$DATA](attributes/DATA.md) · [$STANDARD_INFORMATION](
 |------|------|
 | [forefst.py in short](tools/forefst_short.md) | What it does, a quick start, every command on one line |
 | [forefst.py in long](tools/forefst.md) | Unified forensic tool — timeline-ready listings, deleted/CoW recovery, and the forensic suite (USN, MLog, timeline, timestomp, extract, security, reparse, deleted, recyclebin, snapshots, dataruns, integrity, export, specials) |
-| [refsanalysis.py](tools/refsanalysis.md) | Structure / lab tool — decode one on-disk structure at a time (VBR, SUPB, CHKP, object/schema/container tables, …) |
+| [refsanalysis.py](tools/refsanalysis.md) | The tool built during the thesis to analyse the structures, archived at 1.14.0: most of its features are now forefst's `structure`; its boot-sector and superblock editing and repair (`bootedit`) |
 
 ## Examples
 

@@ -36,7 +36,7 @@ ReFS Deleted File Finder
                                     bytes in  carve     metadata  directory  empty  total
                                     the row   possible  only
     DELETED                               0         2         2          7      0     11
-    DELETED, OR RENAMED                   0        89        70          0      0    159
+    DELETED, OR RENAMED                   0        87        72          0      0    159
     RENAMED                               0         0        42         14      0     56
     SAME FILE, OTHER CREATION TIME        0         0         3          0      0      3
     STILL PRESENT (the file is live)      4*        0       169         17      6    196
@@ -146,8 +146,6 @@ ReFS Deleted File Finder
     carve          2026-05-16T16:51:53.1644625Z  xbpt_romeo_output_514691.txt                     test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805
     carve          2026-05-16T16:51:52.8741521Z  xbpt_tango_archive_240492.tmp                    test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016
     carve          2026-05-16T16:51:55.9560528Z  xbpt_tango_victor_844323.json                    test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016
-    carve          2026-05-16T16:51:56.1710210Z  xbpt_uniform_cache_833806.bak                    test/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778/elvis_dir_record_901264
-    carve          2024-12-14T07:16:17.0178115Z  xbpt_victor_echo_253988.txt                      test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462
     carve          2026-05-16T16:51:55.0081884Z  xbpt_yankee_foxtrot_727835.bak                   test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_config_541148
     carve          2026-05-16T16:51:56.0317972Z  xbpt_zulu_trace_481495.md                        test/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778/elvis_dir_record_901264
     metadata only  2026-05-16T16:50:46.1897557Z  FVE2.{aff97bac-a69b-45da-aba1-2cfbce434750}.2    System Volume Information
@@ -181,7 +179,9 @@ ReFS Deleted File Finder
     metadata only  2026-05-16T16:51:55.2869184Z  xbpt_sync_echo_229861.md                         test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016
     metadata only  2026-05-16T16:51:52.9027556Z  xbpt_tango_lima_692288.json                      testsnapshots
     metadata only  2026-05-16T16:51:55.6735919Z  xbpt_uniform_backup_459285.xml                   test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016
+    metadata only  2026-05-16T16:51:56.1710210Z  xbpt_uniform_cache_833806.bak                    test/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778/elvis_dir_record_901264
     metadata only  2026-05-16T16:51:51.8781212Z  xbpt_uniform_lima_991753.md                      test
+    metadata only  2024-12-14T07:16:17.0178115Z  xbpt_victor_echo_253988.txt                      test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462
     metadata only  2026-05-16T16:51:53.1143630Z  xbpt_yankee_alpha_567882.json                    test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_config_541148
     metadata only  2026-05-16T16:51:56.4002296Z  xbpt_yankee_log_978386.xml                       test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462
     metadata only  2026-05-16T16:51:55.2514509Z  xbpt_yankee_mike_602825.log                      test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_index_592790
@@ -492,7 +492,7 @@ ReFS Deleted File Finder
         current content. FOUND IN is the directory whose page held the row (its path today), not necessarily
         where the file was deleted from. One line stands for every copy of a row.
   -v: each entry's locator, both times, the copies found, and why it cannot be carved
-  To recover: `export deleted DIR --full` carves the 91 whose extent map survives (best effort).
+  To recover: `export deleted DIR --full` carves the 89 whose extent map survives (best effort).
 ── Recovery methods ──
   Mode: full.  Ran: Trash table (0xd), checkpoint diff, B+-tree node-slack scan (live + orphan pages).
   This was `--full` (complete): live + whole-volume orphan-page slack. A view carves nothing:

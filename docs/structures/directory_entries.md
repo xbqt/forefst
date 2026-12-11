@@ -6,7 +6,8 @@ Directory entries (type 0x30) are B+-tree rows within a per-directory B+-tree. E
 
 ## B+-tree row header — 16 bytes
 
-Every row in a B+-tree leaf begins with this header:
+Every row of a directory's table begins with this header (a row with flag `0x40`, the leaf row of a file's extent
+map, has the short-header form instead: [B+-Tree Node](btree_node.md)):
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -15,8 +16,7 @@ Every row in a B+-tree leaf begins with this header:
 | 0x06 | 2 | Key length (u16) | -- |
 | 0x08 | 2 | Flags (u16) | Bit `0x4`: the row was removed from the key index, by a delete or by an update that replaced it; it stays in the data area (every unlisted row in the data areas of the test corpus carries it, no listed row does) |
 | 0x0A | 2 | Value offset (u16) | Byte offset from row start to value data |
-| 0x0C | 2 | Value length (u16) | -- |
-| 0x0E | 2 | Reserved (u16) | 0 |
+| 0x0C | 4 | Value length (u32) | -- |
 
 See [B+-Tree Node](btree_node.md) for the page-level node structure that holds these rows.
 
@@ -26,7 +26,10 @@ See [B+-Tree Node](btree_node.md) for the page-level node structure that holds t
 |--------|------|-------|-------------|
 | 0x00 | 2 | Entry type (u16) | Row type identifier (0x0030 = filename, 0x0020 = reverse index, 0x0040 = backing record of a split record) |
 | 0x02 | 2 | Key flags (u16) | Determines value interpretation |
-| 0x04 | var | Filename (UTF-16LE) | File or directory name |
+| 0x04 | var | Filename (UTF-16LE) | File or directory name, with no terminator: the key length is 4 + the name's bytes |
+
+A type-0x20 or 0x40 key starts with the u32 marker `0x80000020` / `0x80000040`, so its `+0x02` reads `0x8000`: the key
+flags below belong to the type-0x30 key only.
 
 ### Key flags
 
@@ -34,8 +37,8 @@ Only **two** key_flags values exist on disk (distribution {0x01, 0x02} only, zer
 
 | Value | The row is | Value Size | Description |
 |-------|-----------|-----------|-------------|
-| 0x01 | an **embedded record** | >84 bytes | The file's own metadata header follows in this row. Its `$DATA` may be inline **or** extent-backed — the flag does not say which |
-| 0x02 | an **index entry** | 84 bytes, or 72 (the size depends on the driver and the format it was written under, below) | A pointer; the record was split out into a type-0x40 row in the file's home directory. On a *file* this is the fingerprint of a move or a hard link |
+| 0x01 | an **embedded record** | >84 bytes | The row holds the file's record: its own metadata header follows in this row. Its `$DATA` may be inline **or** extent-backed — the flag does not say which |
+| 0x02 | an **index entry** (a link) | 84 bytes, or 72 (the size depends on the driver and the format it was written under, below) | A pointer to the record. For a *file*, its record is in a type-0x40 row (a backing) in the file's home directory; this is the fingerprint of a move or a hard link. For a *directory*, the record is the directory's own row (type 0x10) in its own table, and the link's file id is 0 |
 
 > **`key_flags` is not a residency flag.** Reading 0x01 as "resident" and 0x02 as "non-resident" is the
 > most common way to mis-parse this structure. Every kf=0x01 *file* row is extent-backed on ReFS 3.4–3.10
@@ -47,7 +50,7 @@ Only **two** key_flags values exist on disk (distribution {0x01, 0x02} only, zer
 
 A directory is stored with **key_flags 0x02** (the index-entry value layout) and is identified by the directory attribute bit `0x10000000` at value+0x40: `RefsAddFileNameIndexEntry` ORs the `0x10000000` bit into the attribute word. There is no separate 0x04 = directory flag.
 
-The index-entry value length is **72 or 84 bytes**. The Windows 11 24H2 and Insider drivers' `RefsAddFileNameIndexEntry` sets
+The index-entry value length is **72 or 84 bytes**. `RefsAddFileNameIndexEntry` (Windows 11 24H2; the first and third Insider builds) sets
 `0x54` (84) on a volume of format 3.9 or later and `0x48` (72) below; on the corpus, the volumes formatted at 3.4, 3.7
 and 3.9 by their own drivers hold 72-byte entries and those formatted at 3.10 or later hold 84.
 
@@ -79,7 +82,7 @@ structure.
 | 0x0C | 4 | Schema id (u32) | The record table's schema, by the format under which the file was created or last converted: 0x180 below 3.6, 0x1C0 from 3.6 to 3.10, 0x1E0 from 3.11 ([Schema Table](schema_table.md#which-id-a-record-carries)) |
 | 0x10 | 4 | Schema id, copy (u32) | Equal to 0x0C |
 | 0x14 | 2 | Checksum type (u16) | The volume's checksum type: 4 on a SHA-256 volume, 2 on the other volumes measured |
-| 0x16 | 2 | Integrity (u16) | 1 on a file whose data is in extents and carries integrity checksums (its file attribute 0x8000 set; a few files carry it without the attribute); 0 on a directory, and on an inline file, whose integrity is in its `$DATA` value |
+| 0x16 | 2 | Integrity checksum type (u16) | The record table's integrity-stream checksum type, 0 when it has none (a type, not a flag): set on a file whose data is in extents and carries integrity checksums (its file attribute 0x8000 set; a few files carry it without the attribute); 0 on a directory, and on an inline file, whose integrity is in its `$DATA` value |
 | 0x18 | 8 | Pages below the root (u64) | 0 while the node is in the value; 1 when the sub-record table moved to a child page ([below](#when-the-sub-record-table-moves-into-a-child-node)) |
 | 0x20 | 8 | Row count (u64) | The number of rows of the record's table: its sub-records ([below](#sub-record-row-count-offset-0x20-in-the-embedded-value)) |
 | 0x28 | 8 | Creation time | FILETIME (100 ns since 1601-01-01) |
@@ -89,16 +92,16 @@ structure.
 | 0x48 | 4 | File attributes (u32) | Win32 flags + ReFS extensions |
 | 0x4C | 4 | Internal flags (u32) | ReFS-specific state |
 | 0x50 | 8 | Security ID (u64) | Links to Security Descriptors table (OID 0x530) |
-| 0x58 | 8 | File size (u64) | Logical file/stream size, and nonzero even on USN-inactive images. It is a **cached copy** of the `$DATA` size, not the `$DATA` record itself: it agrees with it on nearly every row, and where it does not it is **stale-low on an actively-appended file** (a log or a database journal being written). Where the two disagree the `$DATA` record is authoritative. |
+| 0x58 | 8 | File size (u64) | Logical file/stream size, and nonzero even on USN-inactive images. It is a **cached copy** of the `$DATA` size, not the `$DATA` record itself: it agrees with it on all but a handful of ~620,000 rows in our tests, and where it does not it is **stale-low on a file still being extended**: a log or a database journal being written, or, in a lab, a file extended through a handle still open when the volume was captured, which kept the value it had before the write. Where the two disagree the `$DATA` record is authoritative. |
 | 0x60 | 8 | Allocated size (u64) | Roundup-to-cluster on most rows; inline byte count for tiny files. A cached copy like 0x58, and stale with it: on an actively-appended file it can carry less than the stream's own allocation (and its extent map). While the copy is current it is the file's allocation, and it can be **below the file size** on a sparse file, which counts only the clusters it has allocated (every such row measured carries the sparse attribute). Neither allocation field of the `$DATA` record reproduces it alone — it follows the disk allocation on a sparse file and the total allocation where blocks are shared ([extent records](extent_descriptors.md)). |
-| 0x68 | 8 | LastUsn (u64) | File's last USN = virtual byte offset of its most recent `$UsnJrnl:$J` record (OID 0x520). 0 if the journal is inactive. This (offset 0x68) is the per-file USN. |
-| 0x70 | 8 | UsnJournalId (u64) | The id of the change journal the file's LastUsn belongs to: the journal instance's id, which can change (`fsutil usn createjournal` over an existing journal keeps it; `deletejournal` then `createjournal` gives a new one, the new journal's creation time); 0 when no journal has recorded a change to the file. |
+| 0x68 | 8 | LastUsn (u64) | File's last USN = virtual byte offset of its last `$UsnJrnl:$J` record that carries CLOSE and not FILE_DELETE (the Change Journal file in the FS Metadata directory, OID 0x520), for a file closed when the volume was captured. 0 if the journal is inactive. This (offset 0x68) is the per-file USN. |
+| 0x70 | 8 | UsnJournalId (u64) | The id of the change journal the file's LastUsn belongs to: the journal's id, which can change ([USN journal](usn_journal.md#why-the-numbering-restarts-or-the-id-changes)): `fsutil usn createjournal` over an existing journal keeps it; `deletejournal` then `createjournal` gives a new one, the new journal's creation time; a mount whose checkpoint carries no journal position gives a new one, the mount's time. 0 when no journal has recorded a change to the file. |
 | 0x78 | 8 | PackedEaSize / ReparseTag (2 x u32) | `$SI+0x50` and `$SI+0x54` |
 | 0x80 | 8 | NextFileId (u64) | In a file's record, the file's own ordinal, assigned by its directory at creation: the low half of its 128-bit file id (`$SI+0x58`) |
 | 0x88 | 8 | Reference ordinal | `$SI+0x60`: with +0x90, the file's FileRef after its record moved whole (a volume without hard-link support, below); 0 otherwise |
 | 0x90 | 8 | Reference directory | `$SI+0x68`: the FileRef's directory, set only with +0x88 |
 | 0x98 | 4 | HardLinkCount | `$SI+0x70` (1 in an embedded record) |
-| 0x9C | 8 | NextStreamSetId | `$SI+0x74`; not on v3.4, whose `$SI` is 116 bytes and ends at `value+0x9B` |
+| 0x9C | 8 | NextStreamSetId | `$SI+0x74`: the highest stream-set id given to the file's named streams stored in extents (one kept inline in its row gets none), 0 when none was ([Standard Information](../attributes/STANDARD_INFORMATION.md)); not on v3.4, whose `$SI` is 116 bytes and ends at `value+0x9B` |
 | 0xA8+ | var | Embedded sub-record chain | $DATA / ADS / snapshot / EA / $EFS rows. **There is NO embedded $SI sub-record**: the `$SI` is the table's root data from 0x28, with the USN-journal fields at 0x68/0x70. Version-dependent; see below. |
 
 From `value+0x28` the value holds the file's `$STANDARD_INFORMATION` (a file has no type-0x10 row of its own): the
@@ -230,9 +233,10 @@ A directory is identified by the directory attribute bit `0x10000000` at offset 
 
 Its size depends on the driver that wrote the entry and the volume's format at the time:
 
-- **84 bytes** when a Windows 11 24H2 or Insider driver wrote it on a volume of format 3.9 or later, and on the corpus's volumes
+- **84 bytes** when a Windows 11 24H2 driver or the first or third Insider build wrote it on a volume of format 3.9
+  or later, and on the corpus's volumes
   formatted at 3.10 or later;
-- **72 bytes** when a Windows 11 24H2 or Insider driver wrote it below 3.9, and on the corpus's volumes formatted at 3.4, 3.7 and
+- **72 bytes** when a Windows 11 24H2 driver or the first or third Insider build wrote it below 3.9, and on the corpus's volumes formatted at 3.4, 3.7 and
   3.9 by their own drivers. The entry keeps that size after an upgrade, so an upgraded volume holds both sizes (see
   [Key flags](#key-flags)).
 
@@ -255,8 +259,8 @@ more bytes.
 | 0x38 | 8 | File size (u64) | Logical content length |
 | 0x40 | 4 | File attributes (u32) | Win32 flags + ReFS extensions (dir bit 0x10000000) |
 | 0x44 | 4 | Reparse tag (u32) | The object's reparse tag when its attributes carry `0x400` (reparse point), else 0 |
-| 0x48 | 2 | EA size (u16) | the object's packed EA size, capped at 0xFFFF |
-| 0x4A | 2 | (not decoded) | 0, or a small value on ReFS 3.14 entries that carry an EA size |
+| 0x48 | 2 | Packed EA size (u16) | the object's packed EA size, copied when the entry is written |
+| 0x4A | 2 | Unpacked minus packed EA size (u16) | the object's unpacked EA size minus its packed size (0 when that does not fit in 16 bits), copied with 0x48 |
 | 0x4C | 8 | Reserved | 0 on every such entry measured |
 
 The same rows as the 84-byte form up to 0x47; the entry ends there, with no EA size.
@@ -280,6 +284,13 @@ The times, sizes and attributes of a file's index entry are a **cached copy** of
 the size can be stale in either direction and the attributes can differ. Where they disagree, the record in the
 type-0x40 backing is authoritative: its `+0x48` attributes and, for the size, its `$DATA` record (the backing's
 own `+0x58` is a cached copy too). See [Hard links](#hard-links).
+
+The EA sizes at 0x48 / 0x4A are cached the same way, and only for the name the file was used through: another name of a
+hard-linked file can hold older sizes or 0 (in our tests, after an extended attribute was set through one name, the
+other name kept 0 and 0, and its own later change left the first name's entry as it was). The object's
+`$EA_INFORMATION` holds the current sizes. So a name whose entry holds newer times or sizes than another name's is the
+one the file was last used through; the reverse is not evidence, since any later use through another name refreshes
+that name's entry.
 
 ### Relocated files — the entry moves, the identity does not
 

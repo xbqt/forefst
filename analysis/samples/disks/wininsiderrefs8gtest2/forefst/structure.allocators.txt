@@ -1,0 +1,23 @@
+# forefst wininsiderrefs8gtest2.raw structure allocators
+# ----------------------------------------------------------------------------
+── Allocator Tables (schema 0xe010) — wininsiderrefs8gtest2.raw ──
+  ReFS 3.14, cluster 65536 bytes, volume 130048 clusters (7.9 GiB)
+
+  Medium tier (root 1, table 0x21, pages via virtual LCNs; rows keyed by physical cluster)
+    rows: 24  (14 bitmap, 10 compact)
+    from rows:    span 130048 clusters   allocated 22040 (1.3 GiB)   not allocated 108008 (6.6 GiB)
+    from summary: span 130048 clusters   not allocated 108008 (6.6 GiB)   [agrees]
+
+  Container tier (root 2, table 0x20, pages via virtual LCNs; rows keyed by physical cluster)
+    rows: 2  (2 bitmap, 0 compact)
+    from rows:    span 2048 clusters   allocated 4 (256 KiB)   not allocated 2044 (127.8 MiB)
+    from summary: span 2048 clusters   not allocated 2044 (127.8 MiB)   [agrees]
+
+  Small tier (root 12, table 0x22, pages via real LCNs; rows keyed by physical cluster)
+    rows: 2  (2 bitmap, 0 compact)
+    from rows:    span 1027 clusters   allocated 3 (192 KiB)   not allocated 1024 (64 MiB)
+    from summary: span 1027 clusters   not allocated 1024 (64 MiB)   [agrees]
+
+  Volume capacity (from the Medium tier's persisted summary):
+    used 1.3 GiB of 7.9 GiB (16.9%), 6.6 GiB not allocated
+    (not Windows' free figure: Windows keeps part of it in reserve, which the volume does not record)

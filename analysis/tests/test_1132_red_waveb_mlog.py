@@ -1419,7 +1419,7 @@ def test_n411_text_control_fields_on_image(rel):
 # that no control copy could be read and what that means for the listing, on stderr in export modes. 0 corpus
 # volumes. Three ways for both copies to be unreadable: zero bytes (no signature), image holes, and a signed record
 # whose own fold verifies but whose payload length is not 0xE48 (LogReadControlRecord refuses it: 26100.8115
-# refs_win11.decomp.c LogReadControlRecord, `*(int *)(_Dst + lVar8 + 0x20) == 0xe48` else 0xC03D0202).
+# refs_win11.decomp.c LogReadControlRecord, `_Dst[v8 + 0x20] (u32) == 0xe48` else 0xC03D0202).
 
 _N412_HOW = ["zeroed", "hole", "not-a-control-payload"]
 
@@ -2872,11 +2872,11 @@ def test_waveb_matchers_accept_a_sound_output_and_reject_todays():
 #   * LogWriteControlRecord writes the constant 1 at the control record header +0x08 and nothing reads it
 #     (LogValidateEntryHeader checks header +0x00, +0x04, +0x0C, +0x10..+0x1F, +0x20, +0x28, +0x30, +0x38/+0x3C and the
 #     entry header, never +0x08); the version the driver CHECKS is payload +0x40: MlLogOpenLog opens the log only when
-#     it is 1 (8115 refs_win11.decomp.c :284325, 9444 :283913, Insider :350940, 17134 `(int)puVar13[8] == 1`), else
+#     it is 1 (8115 refs_win11.decomp.c :284325, 9444 :283913, Insider :350940, 17134 `v13[+0x40] (u32) == 1`), else
 #     0xC0000032. 1 on 240/240 corpus copies, header +0x08 1 on 240/240 (part 1b, n411_summary.txt).
 #   * LogValidateEntryHeader accepts a record of the open log only when its header +0x04 equals handle+0x2FE8 and its
 #     header +0x10..+0x1F equal handle+0x28..+0x37 (8115 :134433-134447). handle+0x28 is the control payload's +0x28
-#     (the handle is a byte copy of the payload); handle+0x2FE8 is MlLogOpenLog's param_11 = CmsVolume+0xCF0, which
+#     (the handle is a byte copy of the payload); handle+0x2FE8 is MlLogOpenLog's arg11 = CmsVolume+0xCF0, which
 #     ReadSuperBlock sets to CalculateVolumeSignature(superblock + 0x50) -- the XOR of the four u32 of the volume GUID,
 #     1 when that is 0 (8115 :211353 / :213140 / :203716; 9444 :210658; Insider :280261; 17134 :53348). Measured on
 #     every corpus volume before these REDs (`fixes/waveB_fix_evidence/part3/n414_summary.txt`): that signature, over
@@ -3204,8 +3204,8 @@ def test_n413_n414_n415_matchers_accept_a_sound_output_and_reject_others():
 #     passed, +0x18 <= it (:284324-284330). InitializeVolumeRedoLog passes the Logfile Information Table (OID 0x9) row's
 #     data start LCN (value[0]) and size in clusters (value[2]) to CmsDurableLog::Start (0x1400fa751..0x1400fa796),
 #     which shifts them to bytes; MlLogOpenLog stores start >> 12 and (start + size) >> 12, 4 KiB log blocks. Start
-#     always sets param_9 bit 0 (0x140133403..0x14013340d) and passes &CHKP+0x70 of the checkpoint the volume is read
-#     from as param_14 (Insider: param_15); 17134 passes NULL, so there is no start test on 17134. Measured on every
+#     always sets arg9 bit 0 (0x140133403..0x14013340d) and passes &CHKP+0x70 of the checkpoint the volume is read
+#     from as arg14 (Insider: arg15); 17134 passes NULL, so there is no start test on 17134. Measured on every
 #     corpus MLog before these REDs (fixes/waveB_fix_evidence/part3b/n419_summary.txt): the range, flags-bit-0 and
 #     start tests pass on 240 of 240 copies of 120 volumes. N419 (LB52): a copy in use that fails one of them is
 #     stated -- the value read, what the driver requires -- and exits 2 in LB24's set and `timeline`'s MLog source.

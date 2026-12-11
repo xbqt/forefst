@@ -29,8 +29,9 @@ builds, is what makes a claim trustworthy.
 
 ## 2. Static analysis — the driver
 
-`refs.sys` was decompiled in Ghidra across **twelve builds** spanning the ReFS versions, eleven of them with
-Microsoft's published PDB symbols, so a fact can be checked for where it appeared and how it changed:
+`refs.sys` was decompiled in Ghidra across the builds below, spanning the ReFS versions, with Microsoft's published
+PDB symbols where they are published (26100.9974 has none), so a fact can be checked for where it appeared and how it
+changed:
 
 | Build | Windows | ReFS | Read |
 |-------|---------|------|------|
@@ -38,7 +39,8 @@ Microsoft's published PDB symbols, so a fact can be checked for where it appeare
 | `refs.sys` 26100.8115, .8521, .8972, .9444, .9549 (Win11 24H2) | Win11 | v3.14 | decompiled, symbols |
 | `refs.sys` 26100.9711, .9818 (Win11, 26100 line) | Win11 | v3.14 | decompiled, symbols |
 | `refs.sys` 26100.9974 (Win11, 26100 line) | Win11 | v3.14 | machine code compared with .9818 (no symbols published) |
-| `refs.sys` Insider 29574, 29659, 29683 | Insider | v3.14+ | decompiled, symbols |
+| `refs.sys` 26100.10068, .10248 (Win11, 26100 line) | Win11 | v3.14 | decompiled, symbols |
+| `refs.sys` Insider 29574, 29659, 29683, 29716 | Insider | v3.14+ | decompiled, symbols |
 
 Which of these builds also wrote test volumes, and which were read only, is in
 [Driver builds](methodology/driver_builds.md).
@@ -48,9 +50,10 @@ cross-check on structure semantics. Static findings are graded **E1** (a string 
 **E2** (decompiled code or a PDB symbol), or **E3** (a structural inference the code supports but does not
 state outright).
 
-Note the version coverage: the builds read are those that write formats **3.4 and 3.14**. The formats in between
-(**3.7, 3.9, 3.10**) are written by Windows 11 21H2, 22H2 and 23H2, whose drivers were not read, so they are
-validated **on disk only** (§3), not by static analysis.
+Note the version coverage: the builds in the table write formats **3.4 and 3.14**. The formats in between
+(**3.7, 3.9, 3.10**) are written by Windows 11 21H2, 22H2 and 23H2, whose drivers are held and were read for a few
+questions only (the log's redo dispatch, the change journal's set-up, the directory entry's writer), so those formats
+are validated **mostly on disk** (§3).
 
 ## 3. Raw-disk analysis — the corpus
 
@@ -84,16 +87,16 @@ The on-disk versions tested, and how each is obtained (pairs with the driver-bui
 | ReFS version | First shipped in | In the corpus | Statically-analysed driver |
 |--------------|------------------|---------------|----------------------------|
 | 3.4  | Windows 10 1803 (17134) | native format  | yes — 17134 |
-| 3.7  | Windows 11 21H2 (22000) | native format | disk only |
-| 3.9  | Windows 11 22H2 (22621) | native format | disk only |
-| 3.10 | Windows 11 23H2 (22631) | native format | disk only |
-| 3.14 | Windows 11 24H2 (26100) | native format, and upgraded from 3.4 and 3.9 | yes — 26100.8115 to .9974 |
-| 3.14 | Windows Insider (29574) | native format  | yes — 29574, 29659, 29683 |
+| 3.7  | Windows 11 21H2 (22000) | native format | held; read for a few questions |
+| 3.9  | Windows 11 22H2 (22621) | native format | held; read for a few questions |
+| 3.10 | Windows 11 23H2 (22631) | native format | held; read for a few questions |
+| 3.14 | Windows 11 24H2 (26100) | native format, and upgraded from 3.4 and 3.9 | yes — 26100.8115 to .10248 |
+| 3.14 | Windows Insider (29574) | native format  | yes — 29574, 29659, 29683, 29716 |
 
 The 3.7 and 3.9 volumes were formatted fresh by Windows 11 22000 and 22621 (the lab's `Format-Volume` transcripts;
 their backup boot sector equals the primary), and the 3.10 volumes carry the boot-sector flags of a 3.10 format
-(0x66, with bit 0x40), not those an upgrade leaves. No 3.7, 3.9 or 3.10 driver was read, so those rows are validated
-on disk rather than by a driver of their own.
+(0x66, with bit 0x40), not those an upgrade leaves. Their drivers were read for a few questions only, so those rows are
+validated mostly on disk.
 
 Claims were established by an **experimental cycle**: form a hypothesis from the static reading, decode the
 relevant bytes on one image, then **re-measure across the whole corpus**. A fact is **RD** (raw-disk
@@ -117,7 +120,7 @@ The claims the pages rely on aim for **E2 + RD**: confirmed in both the code and
 
 ## 5. The claim register — `reference_table.csv`
 
-Every finding is one row in **`analysis/reference_table.csv`** (503 rows), keyed by a stable **finding ID**,
+Every finding is one row in **`analysis/reference_table.csv`** (519 rows), keyed by a stable **finding ID**,
 normally of the form `<CATEGORY>_<STRUCTURE>[_RA|_SA]_<NNN>`. The categories map to Carrier's five data categories (`FS` file system, `CT` content,
 `MD` metadata, `FN` file name, `AP` application), plus `GN` for general/cross-cutting findings; `RA` marks a raw-disk-anchored finding,
 `SA` a static-analysis-anchored one. Each row records the claim, its source, the **static** status + notes,
@@ -169,8 +172,8 @@ Take the per-file USN link (the `LastUsn` field):
    id.
 3. **Decode on disk** (RD): the two fields are read at those offsets on journaling volumes.
 4. **Re-measure across the corpus**: every `LastUsn` value is 8-byte aligned, as the offsets of journal records
-   are, each volume carries a single journal id, and the fields are non-zero only on the volumes with
-   an active journal (on the images measured).
+   are, the files of a volume carry its journal's id (or an earlier one, where the journal's id changed), and the
+   fields are non-zero only on the volumes with an active journal (on the images measured).
 5. **Adversarial check**: a rival reading ("`$SI+0x30` holds the USN offset") is tested and **refuted** on disk
    (the slot is 0 in every directory own row measured, and in a file's record it holds a cached copy of the file
    size), and retired as an erratum.
@@ -247,6 +250,14 @@ reading across thousands of decompiled functions and corpus images and proposing
 decompiled code, the raw disk, or both, and the register records which; the model accelerated the search, it
 did not establish facts. The forensic tools (`forefst.py`, `refsanalysis.py`) are conventional
 Python and reproduce the on-disk measurements directly.
+
+## 12. What is published from the driver analysis
+
+The driver was decompiled to learn the on-disk format, so that an independent program can read ReFS volumes for
+forensic analysis. `forefst.py` is that program: it is written from the format's facts and holds no Microsoft code.
+The project publishes those facts -- each field's offset, width and meaning, the rules a reader needs, and where the
+driver applies them (the build, the function, its address) -- and describes what the driver does in its own words or
+in pseudo-code of its own notation. It publishes no decompiled code and no Microsoft file.
 
 ## Evidence
 

@@ -1,7 +1,7 @@
 # OID Allocation — Monotonic Counter and Deletion Estimation
 
 Every persistent ReFS **directory and system object** draws its 64-bit Object ID (OID) from a single per-volume
-counter: the Windows 11 24H2 and Insider drivers keep it on the volume, the Windows 10 1803 driver re-derives it at
+counter: the Windows 11 24H2 drivers and the first three Insider builds keep it on the volume, the Windows 10 1803 driver re-derives it at
 each mount ([At mount](#at-mount)). **Files are not allocated an OID** — a new file instead takes the next
 per-directory child ordinal (NextFileId) from its parent directory.
 
@@ -30,13 +30,12 @@ Windows 11 24H2) the driver clamps the counter so it can never sit below `0x700`
 compares the 128-bit counter (`+0x10` high half, `+0x18` low half) with 0x700 and, only when the counter is below it,
 sets it to 0x700 and marks the structure dirty:
 
-```c
-// MsSetMinimumNewObjectId (refs.sys, Windows 11 24H2, excerpt)
-uStack_40 = 0x700; // minimum value
-...                                        // only when the counter is below 0x700:
-*(undefined8 *)(lVar1 + 0x10) = 0;         // high half of the 128-bit counter
-*(undefined8 *)(lVar1 + 0x18) = 0x700;     // low half: counter = 0x700
-*(undefined1 *)(lVar1 + 0x20) = 1;         // mark dirty
+```text
+MsSetMinimumNewObjectId (Windows 11 24H2), at mount
+    if counter < 0x700:                 # the 128-bit counter: high half at +0x10, low half at +0x18
+        counter.high = 0
+        counter.low  = 0x700
+        dirty = 1                       # +0x20
 ```
 
 `0x700` is a *boundary*, never an assigned OID. Everything below it is reserved: OIDs `0x00–0x6FF` name
@@ -49,13 +48,12 @@ Descriptors, Reparse Index, FS Metadata, root) are catalogued on the
 **Allocation — `CmsObjectTable::GenerateIdentifier` (pre-increment).** Each new object reads the
 counter, atomically increments it under an `x86 LOCK` prefix, and returns `old_value + 1`:
 
-```c
-// CmsObjectTable::GenerateIdentifier
-LOCK();
-lVar2 = *(longlong *)(this + 0x18); // read counter
-*(longlong *)(this + 0x18) = lVar2 + 1; // atomic increment
-UNLOCK();
-*(longlong *)(param_2 + 8) = lVar2 + 1; // returned OID = old + 1
+```text
+CmsObjectTable::GenerateIdentifier
+    atomically (x86 LOCK):
+        old = counter.low               # +0x18
+        counter.low = old + 1
+    return old + 1                      # the new OID
 ```
 
 Because the counter is seeded at `0x700`, the first object generated receives **0x701**. After each draw the
@@ -65,13 +63,13 @@ high-water mark.
 **Deletion — `CmsObjectTable::DeleteIdentifier` (no rewind).** Deletion calls `CmsTable::DeleteRow` to
 remove the object's row from the B+-tree and *does not touch the counter*:
 
-```c
-// CmsObjectTable::DeleteIdentifier
-lVar3 = CmsTable::DeleteRow(*(CmsTable **)(this + 0x28), ...);
-// counter at this+0x18 is never decremented — OID retired forever
+```text
+CmsObjectTable::DeleteIdentifier
+    delete the object's row from the Object Table     # CmsTable::DeleteRow
+    # the counter (+0x18) is not changed: the OID is not issued again
 ```
 
-The removed row is gone from the live tree, and the Windows 11 24H2 and Insider drivers do not issue its OID
+The removed row is gone from the live tree, and the Windows 11 24H2 drivers and the first three Insider builds do not issue its OID
 again: they keep the counter across mounts. The Windows 10 1803 driver keeps it only within a mount; after a remount
 it resumes above the highest OID still in use, so an OID deleted above that one can be issued again (see
 [at mount](#at-mount)). This is the mechanical reason deletions leave
@@ -91,7 +89,7 @@ one deletion signal that needs *no* surviving record at all.
 
 ### At mount
 
-**The Windows 11 24H2 and Insider drivers store the counter.** `GenerateIdentifier` marks the Object Table dirty
+**The Windows 11 24H2 drivers and the first three Insider builds store the counter.** `GenerateIdentifier` marks the Object Table dirty
 each time it draws an OID, and the next checkpoint writes the counter into the table's root
 (`CmsVolume::PersistCheckpointCaches`). At mount `CmsObjectTable::InitializeTable` reloads it (when the root data holds
 one) and raises it to the table's largest key if that is higher, unless a volume state bit is set (bit 0x2 of the
@@ -120,7 +118,7 @@ that range, every OID in it was a directory the journal shows created and then d
 0x712 but none at 0x711, the counter issued 0x711 and no live object holds it: an object was created there and later deleted, or
 its creation failed after the identifier was drawn — refs.sys commits the counter in its own action, before the
 directory exists (the failed-creation case is not measured on the corpus). A slot below the largest live OID is never
-refilled, by any driver read.
+refilled, by Windows 10 1803, Windows 11 24H2 or the first three Insider builds.
 
 **Estimate the deleted-object count from OID density.** Define
 
@@ -135,7 +133,7 @@ above the highest surviving OID are not counted (pitfall 4), so it is neither a 
 bound. On a volume of 3.10 or later, take `max_OID` from the [stored counter](#at-mount) instead: the deletions above
 the highest surviving directory are then counted too (on one test volume, over a thousand OIDs above its largest live one).
 
-Density is **100% on fresh volumes** (near-definitional) and well under it on the worked volumes measured (the figure
+Density is **100% on fresh volumes** (near-definitional) and between ~55 % and 80 % on the worked volumes in our tests (the figure
 varies by volume) — so a volume showing
 density well under 100% has a deletion (or failed-creation) history even when no deleted records survive in any
 directory. The metric is independent of CoW or slack recovery: it works from the live Object Table alone.
@@ -165,7 +163,7 @@ unlike NTFS, where MFT-record reuse can place a newer file in an older record nu
 |----------|-----------------|----------|
 | Width | 48-bit | 64-bit |
 | Sequential | Yes | Yes |
-| Reused after deletion | **Yes** (sequence number bumps) | **No** on volumes the Windows 11 24H2 / Insider drivers write (stored counter), except once on a volume upgraded from 3.4; the Windows 10 1803 driver can re-issue the OIDs above the largest live one after a remount |
+| Reused after deletion | **Yes** (sequence number bumps) | **No** on volumes the Windows 11 24H2 drivers and the first three Insider builds write (stored counter), except once on a volume upgraded from 3.4; the Windows 10 1803 driver can re-issue the OIDs above the largest live one after a remount |
 | Chronology reliability | Partial (reuse obscures) | Strong (a new OID is above every live one) |
 | Scope | Per-MFT | Per-volume |
 | Deletion estimate from gaps | Unreliable (slots refill) | An estimate of deleted directories (neither a strict lower nor upper bound) |
@@ -187,17 +185,18 @@ record numbers cannot — see [NTFS comparison](ntfs_comparison.md) for the broa
 
 Verified in the driver builds where it was read (Windows 10 1803, Windows 11 24H2, an Insider build) and on the raw-disk
 corpus. The driver gives the same `0x700` boundary in `MsSetMinimumNewObjectId`, the same increment-and-return
-(`CmsObjectTable::GenerateIdentifier` on the Windows 11 24H2 and Insider builds, `MsAllocateObjectId` under a guarded mutex on
+(`CmsObjectTable::GenerateIdentifier` on Windows 11 24H2 and the first three Insider builds, `MsAllocateObjectId` under a guarded mutex on
 Windows 10 1803), and a `DeleteIdentifier` that removes the row and never decrements the counter. The 0x700/0x600 split is the
 `RefsIsSystemObjectId` predicate. The counter location is build-specific (`+0x40` of the Windows 10 1803 structure, `+0x18` of
 `CmsObjectTable` on Windows 11 24H2), but the mechanism is not.
 
-OID monotonicity, the gaps, and the density figures (100% fresh, well under it worked) are raw-disk decoded across
+OID monotonicity, the gaps, and the density figures (100 % fresh, between ~55 % and 80 % worked, in our tests) are raw-disk decoded across
 the test volumes; the four published samples' outputs hold no OID 0x700 and 40 to 2,316 occurrences of 0x701. That a failed
 creation leaves a gap is read in the driver (Windows 11 24H2), not measured.
 
-How the counter is kept across mounts is read in the driver on every build with symbols (stored and reloaded by the
-Windows 11 24H2 and Insider builds, re-derived at each mount by Windows 10 1803) and measured on the test volumes: the
+How the counter is kept across mounts is read in the driver on Windows 10 1803, Windows 11 24H2 and the first three
+Insider builds (stored and reloaded by Windows 11 24H2 and those Insider builds, re-derived at each mount by Windows
+10 1803) and measured on the test volumes: the
 stored counter is in both copies of the Object Table root on every volume of 3.10 and later, equal to the largest OID
 or above it, and zero on 3.4, 3.7 and 3.9; in the change journals measured, no directory OID is created again after its
 deletion. A re-issued

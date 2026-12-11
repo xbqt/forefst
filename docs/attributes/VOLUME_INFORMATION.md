@@ -85,7 +85,8 @@ The volume flags are one more native-versus-upgraded marker, alongside the check
 (0x2C) and GUID (0x48): a native-formatted 3.10 or later volume has neither 0x080 nor 0x100 set in these flags, while
 a volume upgraded from v3.4 keeps 0x180.
 
-A `0xf03` (Insider) driver stamp shows that the last writable mount was by an Insider build; its absence does not show
+A `0xf03` driver stamp (the first Insider build's constant) shows that the last writable mount was by an Insider
+build; its absence does not show
 that no Insider build ever mounted the volume.
 
 ## Cross-references
@@ -99,7 +100,7 @@ that no Insider build ever mounted the volume.
 Schema 0x150, the OID 0x500/0x501 storage, and the blob layout are read in the decompiled driver
 (`RefsGetVolumeInformation`, `SetVolumeMounted`, `InitializeVolumeInfoTable`) and measured on the corpus. The
 version stamp: `SetVolumeMounted` stores the mounting driver's own constant with no comparison, and only on a
-writable mount (read in six builds, Windows 10 1803 to an Insider build). The page is documented against the project's claim
+writable mount (read in Windows 10 1803, Windows 11 24H2 and the first Insider build). The page is documented against the project's claim
 register. See [how this was verified](../methodology.md).
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved

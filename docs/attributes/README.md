@@ -6,8 +6,6 @@ A file's or directory's metadata in ReFS is a set of typed attributes. This page
 - which NTFS attribute names have no ReFS attribute behind them;
 - which attributes matter most forensically.
 
-> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
-
 Most attributes have a detailed byte-level page linked from the catalog below.
 
 Every attribute's fields, one line each with a link to its page, are in one table on the site:
@@ -86,7 +84,7 @@ The ReFS attributes, by type code (the driver's attribute-definition table pairs
 | 0xC0 | `$REPARSE_POINT` | per-file reparse data (symlink / junction / mount / WSL node); no type-0x70 row is observed in user objects | v3.4+ (the 3.4 driver reads type 0xC0) | [REPARSE_POINT](REPARSE_POINT.md) |
 | 0xD0 | `$EA_INFORMATION` | extended-attribute size index | seen on v3.14 only (the first driver to write it is not known) | [EA_INFORMATION](EA_INFORMATION.md) |
 | 0xE0 | `$EA` | extended-attribute body (carries the WSL `$LX*` names) | as `$EA_INFORMATION` | [EA_INFORMATION](EA_INFORMATION.md) |
-| 0xF0 | USN `$Max` (unnamed) | journal-size metadata on the Change Journal file (OID 0x520) | v3.4+, when the journal is active | [structures/usn_journal](../structures/usn_journal.md) |
+| 0xF0 | USN `$Max` (unnamed) | journal-size metadata on the Change Journal file (in the FS Metadata directory, OID 0x520) | v3.4+, when the journal is active | [structures/usn_journal](../structures/usn_journal.md) |
 | 0x100 | `$EFS` (`$LOGGED_UTILITY_STREAM`) | EFS encryption metadata (DDF + wrapped FEK) | v3.11+ (the driver's gate; seen on v3.14) | [EFS](EFS.md) |
 
 Two pages of this section describe system tables rather than attributes of an object:
@@ -159,8 +157,8 @@ sub-record), is drawn on the website's
 Tools decode this directly:
 
 - `forefst.py <image> details 0x701` dumps the row types and `$SI` fields;
-- `refsanalysis.py <image> details <path>` decodes the sub-records of an embedded record (a split record's backing is
-  not decoded).
+- the archived `refsanalysis.py <image> details <path>` ([refsanalysis 1.14.0](../tools/refsanalysis.md)) decodes the
+  sub-records of an embedded record (a split record's backing is not decoded).
 
 The exact offsets are on each attribute's detail page.
 
@@ -208,8 +206,8 @@ The sources behind the text:
 - Type 0x70: zero sub-records in user objects across 111 images; the 3.4 driver reads reparse data as attribute
   type 0xC0.
 - Snapshots and EAs: the 17134 (3.4) driver has no stream-snapshot code and no EA set path (it looks up a file's
-  `$EA_INFORMATION` when the file is opened, and `RefsQueryEaInfo` returns a size from the in-memory file record); the 26100 and Insider drivers have both; no 3.7 to 3.10
-  driver is held, and snapshot and EA records are seen only on 3.14 volumes of the corpus.
+  `$EA_INFORMATION` when the file is opened, and `RefsQueryEaInfo` returns a size from the in-memory file record); the Windows 11 24H2 drivers and the first Insider build have both; the 3.7 to 3.10
+  drivers are held but were not read for either, and snapshot and EA records are seen only on 3.14 volumes of the corpus.
 - An attribute set continued in child pages: 1,329 files over 19 of 99 images (4,094 records).
 
 <!-- findings: FS_REPS_RA_002, FS_REPS_RA_003, FS_SNAP_RA_001, MD_ATTR_004, MD_ATTR_006, MD_ATTR_RA_010,

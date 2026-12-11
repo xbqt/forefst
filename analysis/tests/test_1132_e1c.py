@@ -149,7 +149,7 @@ def test_n329_attributes_wsl_values_are_the_one_decoders(tmp_path):
     assert "WSL Mode:    block rw-rw---- (0o660)" in blk and "WSL Dev:     7,0" in blk, blk
     rc, out, err = W._image_run(tmp_path, W.REFSANALYSIS, img, "attributes", "--filter", "wsl")
     assert len(re.findall(r"^  FILE ", out, re.M)) == 10, out[-2000:]
-    src = open(os.path.join(W.REPO, "refsanalysis.py"), encoding="utf-8").read()
+    src = open(os.path.join(W.REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py"), encoding="utf-8").read()
     assert "_forefst.wsl_metadata(" in src
 
 
@@ -170,7 +170,7 @@ def test_n346_a_fuzzed_checkpoint_count_is_said_once(tmp_path):
 def test_c7_n161_no_bare_resident_word_in_refsanalysis_text():
     import ast as _ast
     bare = re.compile(r"(?i)(?<![\w-])(?:non-?)?resident(?![\w-])")
-    tree = _ast.parse(open(os.path.join(W.REPO, "refsanalysis.py"), encoding="utf-8").read())
+    tree = _ast.parse(open(os.path.join(W.REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py"), encoding="utf-8").read())
     parents = {c: n for n in _ast.walk(tree) for c in _ast.iter_child_nodes(n)}
     bad = [(n.lineno, n.value[:90]) for n in _ast.walk(tree)
            if isinstance(n, _ast.Constant) and isinstance(n.value, str) and bare.search(n.value)
@@ -181,12 +181,12 @@ def test_c7_n161_no_bare_resident_word_in_refsanalysis_text():
 @pytest.mark.parametrize("cmd", ["summary", "summary++", "all", "files", "attributes", "details", "objects", "schema",
                                  "parentchild", "allocators", "upcase", "oid30", "bootedit", "forefst"])
 def test_n359_every_refsanalysis_help_entry_states_its_exit_codes(tmp_path, cmd):
-    rc, out, err = W._run([os.path.join(W.REPO, "refsanalysis.py"), "help", cmd], cwd=str(tmp_path))
+    rc, out, err = W._run([os.path.join(W.REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py"), "help", cmd], cwd=str(tmp_path))
     assert "Exit codes:" in out and re.search(r"^\s+2\s+a finding", out, re.M), out[-800:]
 
 
 def test_n162_refsanalysis_help_sentences(tmp_path):
-    src = open(os.path.join(W.REPO, "refsanalysis.py"), encoding="utf-8").read()
+    src = open(os.path.join(W.REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py"), encoding="utf-8").read()
     assert "384-byte block" not in src and "run all structure tools" not in src
     assert "usn/mlog/timeline/timestomp/extract/" + "\n" not in src     # the passthrough list that missed commands
 

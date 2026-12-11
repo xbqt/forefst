@@ -54,17 +54,17 @@ The size checks out: 0x10 + round8(0x18) + round8(0) = 0x28, and the value offse
 So the key is row 0x10..0x27 and the value is empty. **R1 = key bytes 0x00..0x03** and **R2 = key bytes 0x10..0x17**
 (the last 8 bytes of the key). READ.
 
-The writer builds exactly this 24-byte key with an empty value, READ, W11:389979-389992. The key is `local_58`..`local_40`:
+The writer builds exactly this 24-byte key with an empty value, READ, W11:389979-389992. The key is `tmp_58`..`tmp_40`:
 
 | key bytes | value written |
 |---|---|
 | +0x00 u32 | 0x80000001 |
-| +0x04 u32 | `param_5` |
+| +0x04 u32 | `arg5` |
 | +0x08 u64 | `[FCB+0x58]+0xf8` |
 | +0x10 u64 | `[FCB+0x58]+0x100` |
 
-The insert descriptor has key length `local_78 = 0x18`, key pointer `uStack_70 = &local_58`, value length = low half of
-`local_68` = 0, and value pointer `uStack_60 = 0`.
+The insert descriptor has key length `tmp_78 = 0x18`, key pointer `tmp_70 = &tmp_58`, value length = low half of
+`tmp_68` = 0, and value pointer `tmp_60 = 0`.
 
 ## (b) Writers
 
@@ -76,14 +76,14 @@ The insert descriptor has key length `local_78 = 0x18`, key pointer `uStack_70 =
   are the reparse index.
 
 ### R1 writers (READ)
-- W11:389979 `local_58 = 0x80000001;` in `RefsCreateReparsePointInternal`, then `MsInsertRow(..., VCB+0xb8, ..., 0x32)`.
+- W11:389979 `tmp_58 = 0x80000001;` in `RefsCreateReparsePointInternal`, then `MsInsertRow(..., VCB+0xb8, ..., 0x32)`.
   If the insert fails with 0xC0000035 (a row with the same key exists), the function deletes that row and retries
   (W11:389995-389998).
-- W11:390081 `local_48 = 0x80000001;` in `RefsDeleteReparsePointInternal`. It builds the same 0x18-byte key (tag =
-  `param_3`, same FCB fields, W11:390083-390095) and calls `MsDeleteRow` on VCB+0xb8. The callers pass the FCB's stored
+- W11:390081 `tmp_48 = 0x80000001;` in `RefsDeleteReparsePointInternal`. It builds the same 0x18-byte key (tag =
+  `arg3`, same FCB fields, W11:390083-390095) and calls `MsDeleteRow` on VCB+0xb8. The callers pass the FCB's stored
   tag `FCB+0x9c`: `PrepareToDeleteDirectoryOnDisk` (W11:66750), `DeleteFileOnDisk` (W11:191552) and
   `RefsRemoveReparsePoint` (W11:395806).
-- W10:285377 `local_58 = CONCAT44(param_5,0x80000001);` (insert) and W10:285615 (delete). INS:498736 and INS:498834 are
+- W10:285377 `tmp_58 = (arg5:0x80000001);` (insert) and W10:285615 (delete). INS:498736 and INS:498834 are
   the same.
 - Source: a compile-time constant, not taken from any object. The other `0x80000001` sites in W11 (`RefsRepairFile`
   W11:177029, `RefsWriteUsnReason` W11:426927, `RefsOpenAttribute` W11:492655) are unrelated values (an ETW triage flag, a
@@ -98,7 +98,7 @@ The comparator splits these 4 bytes into two u16 (next section). LE `01 00 00 80
 - No code in the three builds writes any other type into table 0x540. INFERRED from the only two writers.
 
 ### R2 writer (READ)
-W11:389981 `local_48 = *(u64*)([FCB+0x58] + 0x100)`. Key+8 comes from `[FCB+0x58] + 0xf8` (W11:389982).
+W11:389981 `tmp_48 = [[FCB+0x58] + 0x100] (u64)`. Key+8 comes from `[FCB+0x58] + 0xf8` (W11:389982).
 
 - `FCB+0x58` is the nonpaged FCB, created by `RefsCreateNonpagedFcb(fcb, fileRef)` (W11:473165-473166).
 - That function copies the `_REFS_FILE_REFERENCE` passed to `RefsCreateFcb`: `+0xf8 = ref[0..7]` and
@@ -108,8 +108,8 @@ W11:389981 `local_48 = *(u64*)([FCB+0x58] + 0x100)`. Key+8 comes from `[FCB+0x58
   uses those two fields (W10:285373-285375).
 - INS:498739-498740 is the same as W11.
 
-The tag at key+4 is `param_5`. In `RefsSetReparsePointInternal` it is the `ReparseTag` of the caller's
-`REPARSE_DATA_BUFFER` (`uVar19 = *(ulong*)param_6`, W11:173462), passed at W11:173730. READ.
+The tag at key+4 is `arg5`. In `RefsSetReparsePointInternal` it is the `ReparseTag` of the caller's
+`REPARSE_DATA_BUFFER` (`v19 = [arg6] (u32)`, W11:173462), passed at W11:173730. READ.
 
 ### What `_REFS_FILE_REFERENCE + 8` is
 - `RefsIsSystemObjectId(ref)` tests only `ref+8`: system iff `ref+8 < 0x700 && ref+8 != 0x600` (W11:103485-103488,
@@ -135,22 +135,22 @@ The tag at key+4 is `param_5`. In `RefsSetReparsePointInternal` it is the `Repar
      the 24-byte key into a `_REFS_REPARSE_INDEX_KEY_V0` (W11:460023-460028, 460139-460144).
    - `RefsQueryViewIndex` runs for FileInformationClass 0x21 (W11:399524), only on the reparse index file
      (`VCB+0x30` FCB, W11:399537, set at W11:489694). For each row it writes a 16-byte entry:
-     - `+8` = key+4, the tag (`local_78._4_4_`, W11:399568/399571);
+     - `+8` = key+4, the tag (`tmp_78[+4] (u32)`, W11:399568/399571);
      - `+0` = `RefsPackFileId(key+8)`, i.e. key+8 and R2 packed into 64 bits (W11:399574-399579);
      - stride 0x10 (W11:399582).
    - W10:275743-275746 and INS:581938-581944 are the same.
    - Class 0x21 = FileReparsePointInformation and the entry = `FILE_REPARSE_POINT_INFORMATION {FileReference, Tag}`:
      INFERRED from the Windows API.
-   - **R1 is never output.** Only the high dword of `local_78` is used. READ.
+   - **R1 is never output.** Only the high dword of `tmp_78` is used. READ.
 2. **B+-tree ordering and matching** (READ):
    - Schema 0x160 registers key rules **9**. On W11 this comes from the `RefsSchemaSet` data entry at RVA 0x208a18,
-     whose u32 at +4 = 9, through `RegisterSchema` → `GetKeyRulesInternal(*(short*)(entry+4))` (W11:154964-154966).
+     whose u32 at +4 = 9, through `RegisterSchema` → `GetKeyRulesInternal(entry[+4] (u16))` (W11:154964-154966).
      On W10 it is `InitializeSchema(vol,0x160,9,...)` (W10:125737).
    - Rules 9 is `CmsRulesKEY_PAIR` on every build:
      - W10: `AddKeyRules(9, CmsRulesKEY_PAIR vftable)` (W10:115769-115773).
-     - W11: table `DAT_1401cd370[9]` → vtable 0x1401cde00. Slot 1 = `CmsRulesKEY_PAIR::CompareKeys` @140034bd0. I
+     - W11: table `global@1401cd370[9]` → vtable 0x1401cde00. Slot 1 = `CmsRulesKEY_PAIR::CompareKeys` @140034bd0. I
        resolved this from the PE and the index.
-     - INS: `DAT_1401fe350[9]` → vtable 0x1401fef00. Slot 1 = `CmsRulesKEY_PAIR::CompareKeys` @140061020, the same.
+     - INS: `global@1401fe350[9]` → vtable 0x1401fef00. Slot 1 = `CmsRulesKEY_PAIR::CompareKeys` @140061020, the same.
    - `CmsRulesKEY_PAIR::CompareKeys` (W11:45379-45537):
      - It compares **u16 key+0 first** (W11:45415-45420).
      - If the **u16 at key+2 is negative as a signed short (bit 15 set)**, it compares the key from key+4 on as

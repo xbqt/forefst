@@ -7,11 +7,11 @@
 The project consists of:  
 - **The ReFS format reference**, documenting the structures, attributes, main concepts like addressing or checksum mechanisms and version-specific changes. Available as plain Markdown in docs/ but above all as a website, <a href="https://xbpt.gitlab.io/forefst/" target="_blank"><strong>xbpt.gitlab.io/forefst</strong></a>.
 - **The open-source forensic tool, forefst.py**, for analysing ReFS volumes, including file metadata, deleted data, journals, hard links and special files.
-- **The reproducible research methodology and lab materials**, combining reverse engineering of Microsoft’s refs.sys driver with analysis of 124 ReFS disk images (97 distinct once byte-identical copies are set aside) to validate the documented structures and behaviours. It also includes everything needed to reproduce and audit the structural analysis: hypervisor scripts, file-activity generators, tool output, some disk images and the refsanalysis.py tool.
+- **The reproducible research methodology and lab materials**, combining reverse engineering of Microsoft’s refs.sys driver with analysis of 124 ReFS disk images (97 distinct once byte-identical copies are set aside) to validate the documented structures and behaviours. It also includes everything needed to reproduce and audit the structural analysis: hypervisor scripts, file-activity generators, tool output, some disk images, and refsanalysis.py, the tool built during the master's thesis to analyse the structures (archived at 1.14.0; most of its features are now in forefst).
 
 And if you want a complete introduction to the project: <a href="https://xbpt.gitlab.io/refs/" target="_blank"><strong>xbpt.gitlab.io/refs</strong></a>.
 
-**Known issues in 1.14.2:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [docs/tools/known_issues.md](docs/tools/known_issues.md).
+**Known issues in 1.14.3:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [docs/tools/known_issues.md](docs/tools/known_issues.md).
 
 ## Quick start
 
@@ -47,7 +47,6 @@ The input is a raw image file (`dd` / `.raw`) of a whole disk or of one partitio
 ```
 forefst/
 ├── forefst.py                # forensic file lister + full forensic suite
-├── refsanalysis.py           # structure / lab tool — decode one on-disk structure at a time
 ├── docs/                     # standalone ReFS structural reference
 │   ├── structures/           #   25 byte-level on-disk layouts
 │   ├── concepts/             #   35 forensic concepts & mechanisms
@@ -57,11 +56,12 @@ forefst/
 │   ├── website/              #   Hugo site generator — publishes this reference as a static site
 │   ├── methodology.md        #   how every claim was verified
 │   └── KNOWLEDGE_MAP.md      #   topic -> authoritative-source index
-└── analysis/                 # lab materials + verification harness (the tools don't depend on it)
-    ├── reference_table.csv   #   the live claim register (503 findings)
-    ├── lab/                  #   VM setup, disk generation, activity generator + baseline
-    ├── samples/              #   captured tool output + samples/corpus/ (sample disk images: see Test images)
-    └── reports/              #   verification scripts, results, per-claim audit/ harness
+├── analysis/                 # lab materials + verification harness (the tools don't depend on it)
+│   ├── reference_table.csv   #   the live claim register (519 findings)
+│   ├── lab/                  #   VM setup, disk generation, activity generator + baseline
+│   ├── samples/              #   captured tool output + samples/corpus/ (sample disk images: see Test images)
+│   └── reports/              #   verification scripts, results, per-claim audit/ harness
+└── archive/                  # refsanalysis 1.14.0, the thesis's structure tool, archived (runs with the forefst 1.14.0 beside it)
 ```
 
 ## Test images
@@ -121,6 +121,12 @@ Deep dives: [NTFS vs ReFS](docs/concepts/ntfs_comparison.md) · [Tool-to-artifac
 | Decode `$RECYCLE.BIN` (`$I` metadata + `$R` payload) | `forefst.py disk.raw recyclebin` |
 | Extract one file's content, or dump all its attributes | `forefst.py disk.raw extract /path` · `details /path` |
 | Address a file by its stable identity, independent of path | `forefst.py disk.raw details --id <HomeOID>:<FileID>` |
+| Decode one on-disk structure, field by field (the boot sector to the heat engine table) | `forefst.py disk.raw structure chkp -vv` · `structure all` |
+
+refsanalysis, the tool built during the master's thesis to analyse the structures, is archived at 1.14.0 in
+[`archive/refsanalysis-1.14.0/`](archive/refsanalysis-1.14.0/) ([its page](docs/tools/refsanalysis.md)). Most of its
+features are now part of forefst, as `structure`, for the deep analysis of a targeted structure. Its editing and repair of
+a boot-sector or superblock copy (`bootedit`) is not in forefst; it could be added in a future version.
 
 ### Example — deleted-file recovery
 
@@ -134,8 +140,8 @@ $ python3 forefst.py disk.raw deleted
   ── What was found, and what can be recovered ──
                                     bytes in  carve     metadata  directory  empty  total
                                     the row   possible  only
-    DELETED                               0        15        27         18      0     60
-    DELETED, OR RENAMED                   0        17        49          0      3     69
+    DELETED                               0        13        29         18      0     60
+    DELETED, OR RENAMED                   0        16        50          0      3     69
     RENAMED                               0         0       121         58      4    183
     SAME FILE, OTHER CREATION TIME        0         0        24          0      0     24
     STILL PRESENT (the file is live)      4*        0       643         55    110    812
@@ -149,25 +155,24 @@ $ python3 forefst.py disk.raw deleted
     carve          2026-05-23T07:38:45.3130591Z  xbpt_draft_alpha_606314.cfg      test2/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_config_541148
     ...
   ...
-  To recover: `export deleted DIR --carve` carves the 32 whose extent map survives (best effort).
+  To recover: `export deleted DIR --carve` carves the 29 whose extent map survives (best effort).
 ```
 
 ReFS deletion recovery has **five methods** — the Trash table, a checkpoint differential, an orphan-object scan, stream-snapshot reconstruction, and a B+-tree node-slack scan. The `deleted` command runs three of them by default (Trash, checkpoint diff, node-slack on the live pages); **`--full`** extends the node-slack scan to the orphan pages of the whole volume (it reads the whole volume once), and `--orphans` adds the orphan-object scan. Stream-snapshot reconstruction — the one exact-content path — is exposed separately as `snapshots`, because it also recovers prior versions of files that still exist. Each entry says what it is — DELETED; DELETED, OR RENAMED; RENAMED; SAME FILE, OTHER CREATION TIME; STILL PRESENT — and what decided it, and what can be recovered from it: the bytes a row holds inline, an extent map a carve can use (`export deleted --full` carves it, best effort, as `content/<name>.carved`), or the metadata only. `export deleted DIR` writes the index (`deleted_files.csv` / `.json`) and the content.
 
-## refsanalysis.py — the analysis tool
-
-Where `forefst.py` answers *"what happened on this volume?"*, `refsanalysis.py` answers *"what does this structure look like?"* — it decodes one on-disk structure at a time: the boot chain (`boot`, `supb`, `chkp`), the B+-tree system tables (`objects`, `schema`, `containers`, `parentchild`, …), file-system content (`files`, `attributes`, `details`), quick volume overviews (`summary`, `summary++`, `all`), and boot-sector inspection/repair (`bootedit`). It is the companion for learning the format, validating the forensic tool, and adapting to new ReFS builds. Run `python3 refsanalysis.py <image> --list` for the full set with per-command options.
-
-1.14.0 is its last release: it runs only with forefst 1.14.0 and exits 1 with a later one, so to use it take both tools from the 1.14.0 release (tag `v1.14`). Its structure views are to move into `forefst`.
-
 ## How it was built
 
-forefst and its documentation exist to make ReFS analysis *forensically sound* — the core goal of my master's thesis: give analysts an auditable, open-source tool and enough documentation to understand what it reads. refsanalysis and the lab procedures are what keep it that way; ReFS evolves quickly, so both the tools and the knowledge have to stay re-testable against every new build.
+forefst and its documentation exist to make ReFS analysis *forensically sound* — the core goal of my master's thesis: give analysts an auditable, open-source tool and enough documentation to understand what it reads. The lab procedures are what keep it that way; ReFS evolves quickly, so both the tools and the knowledge have to stay re-testable against every new build.
 
 A note on how it was built: the code was written with heavy LLM assistance — I'm a security engineer and forensic analyst, not a developer. What makes it trustworthy is not how it was generated but how it was verified. Every structural claim behind these tools is checked in two independent places wherever both can be read — the decompiled `refs.sys` driver ([which builds, and what changed between them](docs/concepts/driver_builds.md)) and a lab corpus of 124 ReFS disk images — and the [claim register](analysis/reference_table.csv) records which of the two supports each one; the tools are regression-tested against that whole corpus. It is certainly not error-free, but every fact it emits is traceable to evidence you can re-inspect yourself. The method is detailed in [docs/methodology.md](docs/methodology.md). Feedback and bug reports are very welcome.
 
 ## License
 
 Written by Baptiste Bonnet and released under the GNU General Public License v3.0 or later — see [LICENSE](LICENSE).
+
+The license covers this project's own code and documents. Where they refer to the refs.sys driver, they cite its
+build, the function and its address, and describe what the code does in the project's own words; no Microsoft code
+or file is part of the repository. ReFS, Windows and Microsoft are trademarks of Microsoft Corporation; this project
+is not affiliated with or endorsed by Microsoft.
 
 This project started as my master’s thesis (*"Forensic Analysis of the Resilient File System (ReFS) Version 3.14"*, University of Mons, 2026). The thesis provided a solid foundation, but the work was not quite finished. I therefore continued it beyond the thesis, consolidating the findings into a more complete and reproducible reference and further improving the practical tool for forensic analysis. I hope I have built and documented a solid understanding of current ReFS and provided a forensic tool built on knowledge that others can inspect, verify, and improve.

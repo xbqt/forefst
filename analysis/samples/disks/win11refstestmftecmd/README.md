@@ -31,15 +31,16 @@ the journal was created with `fsutil usn createjournal` before population).
     originally UTF-16LE). Same journal as the image: each of its 9 367 records (USN 0–1 261 000) is in
     the image with the same USN, file name and reason, and the image holds 4 more, from USN 1 261 144 (the
     export's own Next USN) to 1 261 568, written after the export was read. Cross-check against
-    `refsanalysis/usn.txt`.
+    `forefst/usn.records.txt`.
   - `fsactivity/` — the 4 `Generate-FSActivity` reports that shaped this volume, with their replay
     logs and replay inputs.
   - `usn_queryjournal_first.txt`, `usn_readjournal_first.txt`, `usn_queryjournal_last.txt` — the
     journal's state as `fsutil` reported it. See **Ground truth** below for every provenance file.
 - `manifest.md` — every output file mapped to the exact command that produced it.
 - `forefst/` — every forefst command's output (the `USN` column in the CSV is populated from `$SI` LastUsn).
-- `refsanalysis/` — every subcommand at default + fullest verbosity, plus the option variants.
-  Start with **`usn.txt`** (9 371 records) — the reason this image is here.
+- `refsanalysis/` — the archived refsanalysis 1.14.0's views that forefst has no form of: `summary`,
+  `summary++`, `files`, `files -v`, `attributes`; its structure views are `forefst/structure.<view>.txt`.
+  Start with **`forefst/usn.records.txt`** (9 371 records) — the reason this image is here.
 
 ## Reproduce (from the repo root)
 
@@ -48,9 +49,8 @@ the journal was created with `fsutil usn createjournal` before population).
 zstd -dc refs-main.tar.zst | tar -xSf -
 IMG=refs-main/images/github_samples/win11refstestmftecmd.raw
 python3 forefst.py      "$IMG" usn --stats
-# refsanalysis 1.14.0 runs only with forefst 1.14.0: take both from the v1.14 release
-python3 refsanalysis.py "$IMG" forefst usn
-python3 refsanalysis.py "$IMG" forefst usn -v
+python3 forefst.py      "$IMG" usn --list
+python3 forefst.py      "$IMG" usn --list -v
 # compare the tool's output to provenance/usn_readjournal_export.txt (fsutil's own readjournal)
 ```
 
@@ -91,9 +91,9 @@ What the files show, when compared with each other and with this sample's tool o
   (`dotnet-sdk-9.0.314-win-x64.exe`, `dotnet-sdk-10.0.300-win-x64.exe`: 19 records, USN
   1 258 480–1 261 000, 07:54:48–07:55:54 UTC).
 - **The export's time stamps are the lab VM's local time, UTC+2.** USN 0 reads 09:38:44 in the
-  export, 07:38:44 UTC in `refsanalysis/usn.v.txt`, and the `test2` replay log's first action is at
+  export, 07:38:44 UTC in `forefst/usn.records.v.txt`, and the `test2` replay log's first action is at
   07:38:44.449 UTC.
-- **The image holds the whole export.** `refsanalysis/usn.v.txt` contains every one of the export's
+- **The image holds the whole export.** `forefst/usn.records.v.txt` contains every one of the export's
   9 367 records with the same USN, file name, reason, time stamp (to the second), file ID and parent
   ID (the export's 128-bit IDs split into the tool's `OID:ordinal` form). The image's journal has 4
   more records (USN 1 261 144–1 261 568, 11:15:52 UTC: `MountPointManagerRemoteDatabase` and

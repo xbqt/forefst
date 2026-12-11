@@ -24,7 +24,7 @@ the bytes are still there:
 
 ReFS does not scrub a deleted file. The cleanup path (`RefsCommonCleanup` → `RefsDeleteFile` / `DeleteFileOnDisk`,
 and `DeleteDirectoryOnDisk` for directories) removes the directory row with `MsDeleteRow`. What happens to the
-object then depends on a gate (the Windows 11 24H2 driver; Insider builds the same):
+object then depends on a gate (the Windows 11 24H2 driver; the first Insider build the same):
 
 - it **reparents the object to the [Trash Table](../structures/trash_table.md)** (OID 0x0D, schema 0xe0d0) via
   `MsReparentFileToTrash` and `CmsTrashTable::AddFileTable` only when `RefsCheckDataSetsForDeletion` finds that one
@@ -257,7 +257,9 @@ best-effort — the clusters may have been reallocated).
 A carve is only written when the extent map forms a complete, in-bounds picture of the file and at least some of its
 clusters are still readable; a map that points outside the volume or has been zeroed yields metadata only, never an
 empty stand-in file. A carved file can still hold another file's bytes where its clusters were reused — see the CRC
-check below.
+check below. The export says, for each carve, where its clusters are now: in which live files' extents, or in none
+(stream snapshots and metadata pages are not checked). Clusters a live file holds are that file's bytes now, so the
+carve holds this version's bytes there only if they were never rewritten.
 
 **One carve plan decides what is carved.** Each surviving map goes through the same plan, which says what would be
 carved and, when nothing is, why (`NoCarveReason`): every run unwritten, only sparse holes, above the size limit,
@@ -333,7 +335,7 @@ A gap-analysis run on one modestly active 2 GiB volume illustrates this. The fra
 measured on a single volume (small denominators); they are not general survival rates. Across a window of
 a few hundred transactions, of the extent-backed files that had been modified, **about half still had their old
 data fully intact**, a small share of old clusters carried a Block Refcount count of 2 or more, and
-**most** old metadata pages remained valid (the table is kept in the project's records).
+**~60 %** of old metadata pages remained valid (the table is kept in the project's records).
 
 ## Gaps in the OID sequence
 
@@ -393,10 +395,10 @@ edges as `(parent OID, child OID)` pairs. When a directory is deleted its edge i
 table — but, exactly like a directory-entry row, the edge's **body survives in the table's page slack** until a
 CoW rewrite. Recovering those slack edges yields an **OID-exact ancestry chain** for a deleted directory
 (`parent → grandparent → … → root`), which is far more reliable than reconstructing a path from slack *names*:
-the Windows 11 24H2 and Insider drivers, which keep the OID counter on the volume, do not reuse an object ID, so an OID edge
+the Windows 11 24H2 drivers and the first three Insider builds, which keep the OID counter on the volume, do not reuse an object ID, so an OID edge
 is unambiguous even when rename/move churn left several conflicting names for the same directory (on a volume the
 Windows 10 1803 driver writes, a deleted directory whose OID was above every live one can have its OID issued again
-after a remount, and the 3.7 to 3.10 drivers were not read; see
+after a remount, and the 3.7 to 3.10 drivers were not read for it; see
 [OID Allocation](oid_allocation.md#at-mount)). On disk this recovered every deleted directory's parent edge on lightly-used
 volumes and a decreasing fraction as churn rose (and nothing where the table's own root page had been reclaimed)
 — so it is a **best-effort** enhancement to the `$DELETED/DIR_OID_0x<oid>` grouping, to be reported with explicit
@@ -463,7 +465,7 @@ identically to the live extract path — validated on live files, and on deleted
 `$DELETED/DIR_OID_0x<oid>/` (present on 30 of the corpus's ReFS images; the name-candidate ambiguity is corroborated
 against the fsactivity generation logs, which record the `RENAME_DIR` events that leave multiple names per OID in
 slack). The survival metrics and recovery categories are RD on a gap analysis over a few hundred transactions. OID
-monotonicity, no-reuse, and the density of worked volumes are RD. The `$R`/`$I` structure (the 188-byte inline `$I` is one
+monotonicity, no-reuse, and the density of worked volumes (between ~55 % and 80 % in our tests) are RD. The `$R`/`$I` structure (the 188-byte inline `$I` is one
 volume's example), and `Remove-Item` bypassing the bin under USN reason `0x80000200`, are registered findings too.
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved

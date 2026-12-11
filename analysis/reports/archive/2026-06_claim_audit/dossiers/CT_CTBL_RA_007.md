@@ -4,7 +4,7 @@
 
 **Canonical claim (reference_table.csv):** Content: Address translation shift = CPC.bit_length() = 15 (4K) / 11 (64K), NOT log2(CPC) = 14/10. Driver stores log2(CPC) at volume+0x50 and adds 1 before shifting (GetContainerIdFromRealRange). Errata E18.
 
-**Re-verification verdict (all-disk, 2026-06-18):** **CONFIRMED-ALLDISK** — shift==CPC.bit_length()==15(4K)/11(64K) on 113/113 images; addr translate (cid<<shift -> phys start) ok on 113/113. E2: win11 GetContainerIdFromRealRange @0x1400b3e64 = '*param_4 = *param_3 >> ((char)*(...+0x50)+1U & 0x3f)', i.e. >> (log2(CPC)+1) = CPC.bit_length(). Verified driver source.
+**Re-verification verdict (all-disk, 2026-06-18):** **CONFIRMED-ALLDISK** — shift==CPC.bit_length()==15(4K)/11(64K) on 113/113 images; addr translate (cid<<shift -> phys start) ok on 113/113. E2: win11 GetContainerIdFromRealRange @0x1400b3e64 = '*arg4 = *arg3 >> (*(...+0x50)+1U & 0x3f)', i.e. >> (log2+1) = CPC.bit_length(). Verified driver source.
 
 **Original audit verdict:** CONFIRMED-ALLDISK (disk held 112/112 at audit time) · **Registry status:** CONFIRMED · **Evidence:** E2+RD
 

@@ -75,13 +75,13 @@ data.
 
 ## OID Allocation
 
-- 64-bit, issued above every live one; not reused after deletion on the volumes the Windows 11 24H2 and Insider
-  drivers write (the exceptions, the Windows 10 1803 driver and a volume upgraded from 3.4, are below and in
+- 64-bit, issued above every live one; not reused after deletion on the volumes the Windows 11 24H2 drivers and the
+  first three Insider builds write (the exceptions, the Windows 10 1803 driver and a volume upgraded from 3.4, are below and in
   [OID Allocation](../concepts/oid_allocation.md))
 - Counter maintained at `CmsObjectTable+0x18`; `CmsObjectTable::GenerateIdentifier` increments it atomically (`LOCK`
   prefix) and returns its new value, in its own top-level action (Windows 11 24H2), so the counter holds the last OID
   issued
-- **At mount**, the Windows 11 24H2 and Insider drivers reload the counter from the table's root data (below) and
+- **At mount**, the Windows 11 24H2 drivers and the first three Insider builds reload the counter from the table's root data (below) and
   raise it to the table's largest key if that is higher (unless a volume state bit is set). The Windows 10 1803 driver stores nothing there and
   restarts at each mount from the largest key, so after a remount a deleted directory whose OID was above every live
   one has its OID issued again (read in the driver, not observed)
@@ -95,7 +95,7 @@ See [System OIDs](system_oids.md) for the 13 known system OIDs and their roles.
 ### Root data: the stored counter (v3.10+)
 
 On the root page, after the 40-byte root descriptor at page+0x50, the table's root data starts at page+0x78 (512
-bytes). The Windows 11 24H2 and Insider drivers write the counter there at each checkpoint that follows a draw
+bytes). The Windows 11 24H2 drivers and the first three Insider builds write the counter there at each checkpoint that follows a draw
 (`CmsVolume::PersistCheckpointCaches`):
 
 **Root data** (512 bytes):
@@ -121,7 +121,7 @@ volumes of 3.4, 3.7 and 3.9 the 512 bytes are zero (the 3.7 and 3.9 drivers were
   about files, which draw no OID
 - **Stored counter above the largest OID**: OIDs were drawn after the largest live one for directories that are gone,
   deleted or never completed (on the corpus, where a change journal covered them, each was a directory created and then deleted)
-- **OID density**: `present_OIDs / (max_OID - min_OID + 1)` -- fresh volumes are 100%; worked volumes show well under 100%
+- **OID density**: `present_OIDs / (max_OID - min_OID + 1)` -- fresh volumes are 100%; worked volumes show between ~55 % and 80 % in our tests
 
 See [OID Allocation](../concepts/oid_allocation.md) for the deletion estimate and its limits.
 
@@ -131,7 +131,7 @@ See [OID Allocation](../concepts/oid_allocation.md) for the deletion estimate an
 |----------|----------------|----------|
 | Size | 48-bit | 64-bit |
 | Sequential | Yes | Yes |
-| Reused after deletion | Yes | **No** (the Windows 11 24H2 and Insider drivers; see OID Allocation for the Windows 10 1803 driver and the 3.4-upgrade case) |
+| Reused after deletion | Yes | **No** (the Windows 11 24H2 drivers and the first three Insider builds; see OID Allocation for the Windows 10 1803 driver and the 3.4-upgrade case) |
 | Chronology reliability | Partial (reuse obscures) | **Strong** (a new OID is above every live one) |
 | Scope | Per-MFT | Per-volume |
 
@@ -172,7 +172,8 @@ and the four-slot LCN tuple are read by `CmsObjectTable::GetObjectRecordOfIdenti
 The OID-allocation behaviour (monotonic, 0x701 user floor, 0x600 root exception) is proven both statically —
 `CmsObjectTable::GenerateIdentifier` (atomic increment), `DeleteIdentifier` (never decrements),
 `MsSetMinimumNewObjectId`, `RefsIsSystemObjectId` — and on disk. The stored counter and the mount-time reload are read
-on every driver build with symbols (stored by the Windows 11 24H2 and Insider builds, not by Windows 10 1803) and on the test volumes
+in Windows 10 1803, Windows 11 24H2 and the first three Insider builds (stored by Windows 11 24H2 and those Insider
+builds, not by Windows 10 1803) and on the test volumes
 (both copies; stored on every volume of 3.10 and later, zero on 3.4, 3.7 and 3.9); in the change journals measured, no
 directory OID is issued twice. The 16-byte key, its high half 0, is measured on both copies of the same volumes, except one copy of one volume, whose
 rows have another shape.

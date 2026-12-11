@@ -1,18 +1,18 @@
 # Driver Evolution
 
-The ReFS driver, `refs.sys`, changes between most of the builds read even where the on-disk format does not. This
+The ReFS driver, `refs.sys`, changes from build to build even where the on-disk format does not. This
 page says what changed between the builds read, which driver functions decide how a file is stored, and what this
 means when you read a volume.
 
 - The builds read, and how each one was read, are listed on [Driver builds analysed](../methodology/driver_builds.md).
 - The changes between on-disk formats (3.4 to 3.14) are on [Version Evolution](version_evolution.md).
 
-For every Windows 11 24H2 update read, the changes are servicing work and the on-disk format is untouched. The
-Insider builds change how a few records are written (below).
+Across the Windows 11 24H2 updates, the changes are servicing work and the on-disk format is untouched. The first to
+fourth Insider builds change how a few records are written (below).
 
 ## What changed between the builds read
 
-Across the Windows 11 24H2 updates read, the changes are servicing work, and nothing on disk changed:
+Across the Windows 11 24H2 updates, the changes are servicing work, and nothing on disk changed:
 
 - **fixes behind servicing flags**: a range check in the memory-mapped read path (a security fix: an offset must be
   non-negative, must not run past the end, and offset plus length must land exactly on the end), an access-violation
@@ -24,22 +24,22 @@ Across the Windows 11 24H2 updates read, the changes are servicing work, and not
   refuse to mount, a ReFS volume on a USB, 1394 or removable disk; it writes nothing to the volume;
 - **a paced merge on deletion**: when the log is full, the merge that releases a deleted tree's references is retried
   later instead of failing; the compression library was updated;
-- **renames that change no behaviour**. What one update called "does this stream have checksums" a later one calls
-  "does this stream use copy-on-write": the code is identical, and the field it reads means *uses copy-on-write*.
+- **renames that change no behaviour**. One update renamed "does this stream have checksums" to "does this stream use
+  copy-on-write": the code is identical, and the field it reads means *uses copy-on-write*.
   `EfsSameDesKeyBlob` became `EfsSameAesKeyBlob`. `RefsUpgradeVolume` did not disappear: it was folded into its one
   caller, and volume upgrade works as before -- a diff that lists only added and removed names would report a removed
   capability, which would be wrong.
 
-Insider builds (development builds, which may change) are rebuilt widely from one to the next, so each statement was
-read in each of them. The choice of the checkpoint copy, the two clocks a log record carries, the checks made when the
-log is opened, the checkpoint's flag bits, the hard-link switch and the boot sector's tests are the same in all. What
-changed:
+The first to fourth Insider builds (development builds, which may change) are rebuilt widely from one to the next, so
+each statement was read in each build it names. The two clocks a log record carries are the same in the first to
+fourth; the choice of the checkpoint copy, the checks made when the log is opened, the checkpoint's flag bits, the
+hard-link switch and the boot sector's tests are the same in the first, second and third. What changed:
 
-- **the latest Insider build read logs a table deletion with record number 0x2D**, where Windows 11 24H2 and the
-  earlier Insider builds use 0x0F; its replay is the same, and those builds refuse a 0x2D record;
-- the later Insider builds no longer read record 0x16's value (Windows 11 24H2 and the first Insider build read it
-  as a range and do not use it), and read a log record's object id from its key when they decide whether to replay
-  it, and no longer replay a record of the table {0, 0x100} without testing its log position.
+- **the third and fourth Insider builds log a table deletion with record number 0x2D**, where Windows 11
+  24H2 and the first and second Insider builds use 0x0F; their replay is the same, and those builds refuse a 0x2D record;
+- the second, third and fourth Insider builds no longer read record 0x16's value (Windows 11 24H2 and the first Insider build read it
+  as a range and do not use it); the second and third also read a log record's object id from its key when they decide
+  whether to replay it, and no longer replay a record of the table {0, 0x100} without testing its log position.
 
 Which update each change came with is kept in the project's records (`analysis/site_values.md` in the repository).
 
@@ -51,8 +51,9 @@ These are two different numbers, and they are easily confused:
 
 - **The volume's format** — what the filesystem on the disk actually is; the newest format any released
   Windows writes is **3.14**.
-- **The driver's version** — which build of `refs.sys` is doing the reading. A preview driver (an Insider build)
-  reports a *maximum supported version* of **3.15**.
+- **The driver's version** — which build of `refs.sys` is doing the reading. The first Insider build
+  (a preview driver) reports a *maximum supported version* of **3.15**, and the first, second and third accept a
+  volume version of 3.15 at mount.
 
 A driver also records itself on the volume: `$VOLUME_INFORMATION` keeps the driver of the last mount that wrote to
 the volume, separately from the volume's own format (a mount that writes nothing, such as one through a write
@@ -60,25 +61,26 @@ blocker, leaves it, and a later writing mount by another driver replaces it). So
 mount was by a preview build carries format 3.14 and driver 3.15 — a signal that a preview build wrote to it, which
 says nothing about the format.
 
-**3.15 is the highest format an Insider build reports it can write, not the format of any volume measured.**
+**3.15 is a driver version (the first Insider build reports it; the first, second and third accept it at mount), not
+the format of any volume measured.**
 
 See [Volume Information](../structures/volume_info.md) for the two fields and
 [Format Support](../format_support.md) for what has been measured on what.
 
 ## What this means for reading a volume
 
-Nothing on disk changed across the Windows 11 24H2 updates. Every structure this site documents is identical in all
-of them, among them:
+Nothing on disk changed across the Windows 11 24H2 updates. Every structure this site documents is identical in
+each of them, among them:
 
 - how a record is framed, and where a directory's flag lives;
 - the limit on storing a file's bytes inside its record;
 - the checksum algorithm and the journal's dispatch table;
 - the way containers translate addresses, and the tree search that walks into an embedded sub-tree.
 
-So **a volume written by any of these builds is read the same way**, and an
+So **volumes written by the Windows 11 24H2 updates are read the same way**, and an
 examiner does not need to know which servicing update wrote a volume in order to interpret it. A volume an
-Insider build wrote can hold what no released build writes: Insider checkpoint records carry an attestation area
-([Checkpoint](../structures/chkp.md)), and a log written by the latest Insider build read records a table deletion as 0x2D.
+Insider build wrote can hold what Windows 11 24H2 does not write: Insider checkpoint records carry an attestation area
+([Checkpoint](../structures/chkp.md)), and a log written by the third or fourth Insider build records a table deletion as 0x2D.
 
 ## The functions that change a file's storage
 
@@ -111,6 +113,10 @@ functions that change a file's storage, what each one changes, which builds have
 | `RefsTelemetryUnsupportedADS` | none — reports the 128 KiB **named-stream** cap | Windows 10 1803 | — |
 | `RefsCheckValidResidentDataAttribute` | none — validates a resident `$DATA` | v3.14-era only | — |
 
+*all* in the Builds column: Windows 10 1803, Windows 11 21H2, 22H2, 23H2 and 24H2 and the first to fourth Insider
+builds, each of which has the function (a name search of each build's decompilation; a build without published
+symbols, by its machine code aligned with a symbolled build).
+
 The rows marked "residency" are exactly the callers of `RefsConvertToNonResident` — the complete set, taken
 from every call site in the v3.14 decompilation.
 
@@ -119,7 +125,8 @@ Windows 10 1803, by a scan control-tested against six known callers. Nor is `Ref
 written first and given integrity afterwards stays inline, while a file *created* in a directory that already has
 integrity on is extent-backed from the start (a creation path, not a conversion).
 
-There is no `ConvertToResident` in any build: a stream converted to extents is not converted back.
+None of Windows 10 1803, Windows 11 21H2, 22H2, 23H2 and 24H2 and the first to fourth Insider builds has a
+`ConvertToResident`: a stream converted to extents is not converted back.
 
 ### The gate
 
@@ -135,7 +142,7 @@ else
     convert to extents;
 ```
 
-Because the field is the volume's, a current driver mounting an older volume takes the older path — and an
+Because the field is the volume's, a driver with this gate takes the older path on an older volume — and an
 upgrade changes only future writes. On a v3.4 volume upgraded to v3.14, no pre-existing file changed
 residency.
 

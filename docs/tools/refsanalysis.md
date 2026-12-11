@@ -1,6 +1,10 @@
 # refsanalysis.py
 
-ReFS **structure and lab** analysis tool. It decodes:
+The tool built during the **thesis** to analyse the ReFS structures, archived at 1.14.0 in
+`archive/refsanalysis-1.14.0/`. Most of its features are now part of forefst, as
+[`structure`](forefst.md#structure--one-structure-field-by-field), for the deep analysis of a targeted structure; its
+editing and repair of a boot-sector or superblock copy (`bootedit`) is not in forefst, and could be added in a future
+version. This page documents refsanalysis 1.14.0. It decodes:
 
 - the boot sector, the superblock and the checkpoint;
 - the object, schema and container tables, the allocator tables, the upcase table, the parent-child relationships and
@@ -9,21 +13,29 @@ ReFS **structure and lab** analysis tool. It decodes:
 
 It also has a boot-sector editor and a repair command for the bootstrap copies (`bootedit`).
 
-It imports its parsing layer from [`forefst.py`](forefst.md) and never modifies it.
+It imports its parsing layer from the forefst 1.14.0 beside it and never modifies it.
 
-> **Status.** refsanalysis is a lab tool, and 1.14.0 is its last release. It runs only with forefst 1.14.0: with
-> another forefst it writes one line naming both versions and exits 1 (the command does not run), so it does not run
-> with a later forefst. To use it, take both tools from the 1.14.0 release (tag `v1.14`). Four of its views run in
-> forefst: `forefst.py IMG structure boot|supb|chkp|containers` prints what `boot`, `supb`, `chkp` and `containers`
-> print here, with the same options, the superblock's +0x68 labelled its generation and its self-descriptor length
-> by its size, and the boot sector's +0x2a, its flag texts and `--verify`'s checks, the checkpoint's version byte
-> and the Container Table's flag 0x2000 read as refs.sys reads them
-> ([`structure`](forefst.md#structure--one-bootstrap-structure-field-by-field)).
+> **Status.** 1.14.0 is the last release of refsanalysis, kept unchanged in `archive/refsanalysis-1.14.0/` with the
+> forefst 1.14.0 it imports (it runs only with that forefst: with another, it writes one line naming both versions and
+> exits 1). Where each of its features is in forefst:
+>
+> | refsanalysis 1.14.0 | forefst |
+> |---|---|
+> | `boot`, `supb`, `chkp`, `containers`, `objects`, `schema`, `parentchild`, `allocators`, `upcase` | `structure boot` ... `structure upcase`, with the same options |
+> | `oid30` | `structure heat` |
+> | `all` | `structure all` |
+> | `summary`, `summary++` | `summary` |
+> | `files`, `attributes`, `details` | `files`, `details`, `specials` |
+> | `bootedit` (read, edit, `repair`) | not in forefst; could be added in a future version |
+>
+> What `structure` corrects in the views it took over (labels and readings that follow refs.sys) is in the
+> [changelog](../changelog.md).
 
 > **Known issues of refsanalysis 1.14.0.** Two: compressed and compacted containers are not read
 > (`containers` lists them with the reason, and a read into one is a recorded skip); and `objects` names every
-> Object Table entry from 0x700 up "Directory/File", where those entries are directories (a file has no object id). The full list, with what to do,
-> of forefst is in [Known issues in 1.14.2](known_issues.md).
+> Object Table entry from 0x700 up "Directory/File", where those entries are directories (a file has no object id;
+> forefst's `structure objects` names them directories). The known issues of forefst are in
+> [Known issues](known_issues.md).
 
 ## Invocation
 
@@ -37,6 +49,7 @@ refsanalysis.py --list                         # list all subcommands
 refsanalysis.py <image> forefst <cmd> [opts]   # run a forefst subcommand on a disk image (passthrough — see below)
 ```
 
+`refsanalysis.py` stands for `python3 archive/refsanalysis-1.14.0/refsanalysis.py`, run from the repository's root.
 Every subcommand accepts `--partition-start <offset>` to override GPT/volume detection (decimal or `0x` hex).
 
 The **structure** commands draw from a common verbosity vocabulary. **Not every command accepts every flag**: each
@@ -393,8 +406,8 @@ has its own action dispatcher, and `all` calls the other handlers in turn.
 | `checkpoint_select`, `container_table_read` | the checkpoint copy in use, the Container Table |
 | `flag_text` with `FILE_ATTR_FLAGS` | the single canonical flag-word and attribute decoder (shared) |
 
-`forefst.py` is the forensic file lister and forensic suite; `refsanalysis.py` is the structure/lab tool. Both share
-the same bootstrap and parsing layer.
+`forefst.py` is the forensic file lister and forensic suite; `refsanalysis.py` was the thesis's structure tool. The two
+1.14.0 tools share the same bootstrap and parsing layer.
 
 Flag words and attributes are written by the **same canonical helper** in both tools: an attribute word is written
 `0x420 (Archive|ReparsePoint)`, the hex, then the names joined with `|`.

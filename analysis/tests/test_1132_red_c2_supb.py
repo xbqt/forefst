@@ -9,7 +9,7 @@ Read first: `analysis/reports/v1.13.2/fixes/WAVEC_BRIEF.md` (settlements Q2-Q6),
                      .9444, .9549, Insider 29574): its self-checksum; the 32 bytes +0x20..+0x3F = {its LCN, 0, 0, 0};
                      byte +0x04 != 0; u32 +0x74 = 2; u32 +0x70 >= 0xC0 and +0x70 + 0x10 <= the cluster; both
                      checkpoint LCNs, signed, in [0x1F, N - 3] (N = the volume's clusters; 26100.8115
-                     refs_win11.decomp.c:216525-216540: `lVar2 < 0x1f || N - 3 < lVar2` rejects). There is no
+                     refs_win11.decomp.c:216525-216540: `v2 < 0x1f || N - 3 < v2` rejects). There is no
                      `SUPB` signature test (S5, bootstrap N-6): the signature only selects, among copies that FAIL,
                      the copy decisions 26 / 27.1 read.
   B15 choice (Q3)    the primary when it is valid, whatever the backups' +0x68 (N450, S3); else end-2 (N - 2), unless

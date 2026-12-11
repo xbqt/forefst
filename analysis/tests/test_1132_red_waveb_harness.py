@@ -497,6 +497,9 @@ def _fake_tools(tmp_path_factory):
     d = tmp_path_factory.mktemp("golden_fake_tools")
     for name in ("forefst.py", "refsanalysis.py"):
         (d / name).write_text(_FAKE)
+    # 1.14.3: golden_gen.sh runs refsanalysis from TOOLDIR/archive/refsanalysis-1.14.0/ (else the published tree's)
+    (d / "archive" / "refsanalysis-1.14.0").mkdir(parents=True)
+    (d / "archive" / "refsanalysis-1.14.0" / "refsanalysis.py").write_text(_FAKE)
     return gg, d
 
 

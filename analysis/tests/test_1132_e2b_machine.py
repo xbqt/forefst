@@ -295,6 +295,14 @@ _AFTER_RA_PIN = {"VolumeInfoFlagsHex", "VolumeInfoChecksumType", "ReparseIndexCo
 
 def test_n306_refsanalysis_summary_states_forefst_summarys_facts(outs):
     fs, ra = _doc(outs, "summary-json"), _doc(outs, "ra-summarypp-json")
+    # 1.14.3 (identity fix): each FSMetadata child gains its FileRef, "ObjectRef" = 0x520 (the metadata directory's
+    # OID) : its FileID. refsanalysis is pinned to forefst 1.14.0, so its children cannot carry it: that one key is
+    # checked here and set aside; any other difference still fails.
+    if isinstance(fs.get("FSMetadata"), dict):
+        kids = fs["FSMetadata"].get("Children") or []
+        assert all(c.get("ObjectRef") == "0x520:%s" % c.get("FileID") for c in kids), kids
+        fs = dict(fs, FSMetadata=dict(fs["FSMetadata"], Children=[
+            {k: v for k, v in c.items() if k != "ObjectRef"} for c in kids]))
     missing = sorted(set(fs) - set(ra) - {"Tool"} - _AFTER_RA_PIN)
     assert not missing, "facts forefst summary states that refsanalysis summary does not: %r" % missing
     differ = sorted(k for k in set(fs) & set(ra) if fs[k] != ra[k] and k not in ("Tool", "SummaryMode"))

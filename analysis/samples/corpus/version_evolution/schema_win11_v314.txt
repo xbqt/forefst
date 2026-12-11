@@ -1,4 +1,4 @@
-# refsanalysis win11refsmini.raw schema   (refsanalysis.py 1.14.0; gen_corpus_samples.sh)
+# forefst win11refsmini.raw structure schema   (forefst.py 1.14.3; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ReFS Schema Table
@@ -20,26 +20,26 @@ System table schemas (13 entries)
   0xe100   Container Index Table                               0   0xe100
   0xe110   Read Cache Metadata                                 0   0xe110
   0xe120   Candidate Table (Dirty Ranges)                      0   0xe120
-  0xe130   Heat Engine Persistence                             0   0xe130
+  0xe130   Heat Engine Table                                   0   0xe130
 
 ------------------------------------------------------------------------------
-Attribute table schemas (16 entries)
+Object and table schemas (16 entries)
 ------------------------------------------------------------------------------
   TypeID   Name                                           u32[8]   SelfID
   -----------------------------------------------------------------------
-  0x110    Directory Entry List                                1    0x110
-  0x120    File Stream                                         1    0x120
-  0x130    $FILE_NAME (dir entry)                              1    0x130
-  0x140    $FILE_NAME (long)                                   1    0x140
-  0x150    Volume Information                                  1    0x150
-  0x160    Reparse Index                                       1    0x160
-  0x170    Reparse Point                                       1    0x170
-  0x180    $DATA                                               1    0x180
-  0x190    schema of type 0x90                                 1    0x190
-  0x1a0    schema of type 0xa0                                 1    0x1a0
-  0x1b0    Stream Snapshot ($SNAPSHOT) (ReFS 3.7+)             1    0x1b0
-  0x1c0    $REPARSE_POINT (ReFS 3.7+)                          1    0x1c0
-  0x1d0    $EA_INFORMATION (ReFS 3.7+)                         1    0x1d0
-  0x1e0    $EA (ReFS 3.14+)                                    1    0x1e0
-  0x1f0    $UsnJrnl:$Max (ReFS 3.14+)                          1    0x1f0
-  0x200    $LOGGED_UTILITY_STREAM ($EFS) (ReFS 3.14+)          1    0x200
+  0x110    File record table, older set (17134)                1    0x110
+  0x120    Data stream table, older set (17134)                1    0x120
+  0x130    Directory (the B+-tree of its names)                1    0x130
+  0x140    Security-descriptor table                           1    0x140
+  0x150    Volume-information table                            1    0x150
+  0x160    Reparse index                                       1    0x160
+  0x170    Directory own-row table, older set (17134)          1    0x170
+  0x180    File record table (format < 3.6)                    1    0x180
+  0x190    Directory own-row table (format < 3.6)              1    0x190
+  0x1a0    Data stream table (format < 3.11)                   1    0x1a0
+  0x1b0    Role not read (file-record shape)                   1    0x1b0
+  0x1c0    File record table (format 3.6-3.10)                 1    0x1c0
+  0x1d0    Directory own-row table (format 3.6-3.10)           1    0x1d0
+  0x1e0    File record table (format 3.11+)                    1    0x1e0
+  0x1f0    Directory own-row table (format 3.11+)              1    0x1f0
+  0x200    Data stream table (format 3.11+)                    1    0x200

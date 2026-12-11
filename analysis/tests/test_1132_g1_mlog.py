@@ -39,7 +39,7 @@ import test_1132_red_waveb_mlog as WB                    # noqa: E402  (log buil
 from test_image_holes_and_page_refs import _corpus_image  # noqa: E402
 
 FOREFST = os.path.join(REPO, "forefst.py")
-RA = os.path.join(REPO, "refsanalysis.py")
+RA = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")
 MINI = "step1/win11refsmini.raw"
 
 
@@ -188,8 +188,8 @@ def test_n554_every_mlog_mode_prints_the_0x2d_note_once_on_stderr(monkeypatch, t
     flat = " ".join(n.split())
     assert flat.startswith("NOTE: 1 record carries redo opcode 0x2d, RedoDeleteTable"), flat
     # the maintainer, 2026-11-12: the short form
-    assert "Of the refs.sys builds read, only Insider 29683 logs a table deletion as 0x2d" in flat, flat
-    assert "Windows 11 26100 (the 8 builds read) and Insider 29574 / 29659 log it as 0x0f" in flat, flat
+    assert "Of the refs.sys builds read, only Insider 29683 / 29716 log a table deletion as 0x2d" in flat, flat
+    assert "Windows 11 26100 (the 10 builds read) and Insider 29574 / 29659 log it as 0x0f" in flat, flat
     assert "refuse 0x2d when they replay a log" in flat, flat
     assert "Builds not read (later ones, or ones between 29659 and 29683) may log 0x2d too" in flat, flat
     for line in n.split("\n"):
@@ -213,23 +213,23 @@ def test_n554_the_note_and_info_row_come_from_the_per_build_table(monkeypatch, t
     monkeypatch.setattr(F, "REDO_DISPATCH_BUILDS", tuple(F.REDO_DISPATCH_BUILDS) + (extra,))
     flat = " ".join(F.redo_0x2d_note(3).split())
     assert flat.startswith("NOTE: 3 records carry redo opcode 0x2d"), flat
-    assert "only Insider 29683 / 99999 log a table deletion as 0x2d" in flat, flat
+    assert "only Insider 29683 / 29716 / 99999 log a table deletion as 0x2d" in flat, flat
     info = " ".join(F._gen_redo_opcode_table().split())
-    assert "only Insider 29683 / 99999 log it, for a table deletion" in info, info[-1500:]
+    assert "only Insider 29683 / 29716 / 99999 log it, for a table deletion" in info, info[-1500:]
 
 
 def test_n554_mlog_info_says_what_0x16_does_on_each_build():
     """Review F9: 26100 and 29574 call no handler for 0x16 either: they parse its value as a range, unused."""
     info = " ".join(F._gen_redo_opcode_table().split())
     assert "(Windows 11 26100 and Insider 29574 parse its value as a range and use it no further; Insider 29659 / " \
-           "29683 call no handler)" in info, info[:3000]
+           "29683 / 29716 call no handler)" in info, info[:3000]
 
 
 def test_n554_mlog_info_states_the_0x2d_scope():
     info = " ".join(F._gen_redo_opcode_table().split())
     m = re.search(r"0x2d DELETE_TABLE RedoDeleteTable \(([^)]*)\)", info)
     assert m, info[-2500:]
-    assert "of the builds read, writers searched for a fixed opcode, only Insider 29683 logs it, for a table deletion" \
+    assert "of the builds read, writers searched for a fixed opcode, only Insider 29683 / 29716 log it, for a table deletion" \
         in m.group(1), m.group(1)
     assert "Windows 11 26100 and Insider 29574 / 29659 refuse it" in m.group(1), m.group(1)
     assert "builds not read may log it too" in m.group(1), m.group(1)
@@ -269,7 +269,7 @@ def _canonical_insider_table():
     if not os.path.isfile(p):
         pytest.skip("the canonical redo table is not in this layout")
     text = open(p, encoding="utf-8").read()
-    i = text.index("## Insider 29659 and 29683")
+    i = text.index("## Insider 29659, 29683 and 29716")
     rows = [l for l in text[i:].split("\n")[1:] if l.startswith("|")][:7]
     hdr = [c.strip() for c in rows[0].strip("|").split("|")]
     out = {}
@@ -288,7 +288,7 @@ def test_n554_the_per_build_table_agrees_with_the_canonical_dispatch_reading():
     redo_opcode_complete.md (range dispatched, 0x16, 0x2C, 0x2D, who writes a table deletion)."""
     canon = _canonical_insider_table()
     col = {"Windows 11 26100": "26100.x", "Insider 29574": "Insider 29574", "Insider 29659": "Insider 29659",
-           "Insider 29683": "Insider 29683"}
+           "Insider 29683": "Insider 29683", "Insider 29716": "Insider 29716"}
     for b in F.REDO_DISPATCH_BUILDS:
         if b["table"] != "3.14":
             continue
@@ -307,9 +307,9 @@ def test_n554_the_per_build_table_agrees_with_the_canonical_dispatch_reading():
 
 @pytest.mark.parametrize("vmin, want", [
     (14, "Dispatch table:    the ReFS 3.14 table (45 opcodes: 0x0-0x2b, and 0x2d, which of the builds read only "
-         "Insider 29683 dispatches; per build: `mlog --info`)"),
+         "Insider 29683 / 29716 dispatch; per build: `mlog --info`)"),
     (10, "Dispatch table:    the ReFS 3.14 table; names inferred for ReFS 3.10 (45 opcodes: 0x0-0x2b, and 0x2d, which "
-         "of the builds read only Insider 29683 dispatches; per build: `mlog --info`)"),
+         "of the builds read only Insider 29683 / 29716 dispatch; per build: `mlog --info`)"),
     (4, "Dispatch table:    the ReFS 3.4 table (29 opcodes: 0x0-0x1c)")])
 def test_n554_the_dispatch_table_line_states_the_values_and_their_builds(monkeypatch, tmp_path, vmin, want):
     """The group-1 golden (2026-11-13): the line printed the table's length alone, "the ReFS 3.14 table (45 opcodes)"
@@ -327,7 +327,7 @@ def test_n554_the_dispatch_table_line_follows_the_per_build_table(monkeypatch, t
              0x2C: "no handler"}, "delete_table": 0x2D}
     monkeypatch.setattr(F, "REDO_DISPATCH_BUILDS", tuple(F.REDO_DISPATCH_BUILDS) + (extra,))
     rc, out, err = run(monkeypatch, _delete_log(tmp_path, 0x0F), "mlog", "--stats")
-    assert "and 0x2d, which of the builds read only Insider 29683 / 99999 dispatch; per build: `mlog --info`)" in out, \
+    assert "and 0x2d, which of the builds read only Insider 29683 / 29716 / 99999 dispatch; per build: `mlog --info`)" in out, \
         out[:3000]
 
 
@@ -416,13 +416,17 @@ def test_n533_the_parse_v_legend_names_no_handle(monkeypatch, tmp_path):
 
 def test_n533_a_rename_row_shows_its_name_in_the_name_rows_directory(monkeypatch, tmp_path):
     """Review F4: a row that shows a name shows it in that name row's own directory, not in the payload's first user
-    table (here the unrelated update of DIR_C)."""
+    table (here the unrelated update of DIR_C). F1210B PATHTODAY (1.14.3): the row shows the old name, which names
+    nothing after the rename: no PathToday / ParentPathToday (they read `dirA/old.txt`, `dirA`); the row's directory is
+    its OID and the text label."""
     rc, out, err = run(monkeypatch, _rename_log(tmp_path), "mlog", "--csv",
                        paths={DIR_A: "/dirA", DIR_C: "/dirC"})
     rows = csv_rows(out)
     assert len(rows) == 1 and rows[0]["DerivedAction"] == "RENAME", rows
-    assert rows[0]["PathToday"] == "dirA/old.txt" and rows[0]["ParentPathToday"] == "dirA" \
+    assert rows[0]["PathToday"] == "" and rows[0]["ParentPathToday"] == "" and rows[0]["Name"] == "old.txt" \
         and rows[0]["OID"] == "0x700", rows[0]
+    rc, out, err = run(monkeypatch, _rename_log(tmp_path), "mlog", "--parse", paths={DIR_A: "/dirA", DIR_C: "/dirC"})
+    assert [l for a, l in parse_rows(out)] == ["dirA → old.txt  (names not paired; same parent 0x700; also added new.txt (0x700))"], out[-1500:]
 
 
 def test_n533_a_one_character_rename_is_a_rename(monkeypatch, tmp_path):

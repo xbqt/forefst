@@ -42,9 +42,10 @@ a release.
 ## Raw tool dumps
 
 Reference output of the tools on known images (for comparison when validating your own parse):
-`vbr_win10.txt`, `vbr_win11.txt`, `schema_win11.txt`, `summary_win10.txt`, `summary_win11.txt` -- the standard
-output of refsanalysis 1.14.0: `boot` and `summary` on `win10refs2tspecials` (ReFS 3.4) and `win11refs2tspecials`
-(ReFS 3.14), `schema` on `win11refs2tspecials`.
+`vbr_win10.txt`, `vbr_win11.txt`, `schema_win11.txt` -- the standard output of `forefst.py structure boot` on
+`win10refs2tspecials` (ReFS 3.4) and `win11refs2tspecials` (ReFS 3.14), and of `structure schema` on
+`win11refs2tspecials`; `summary_win10.txt`, `summary_win11.txt` -- the summary of the archived refsanalysis 1.14.0 on
+the same two volumes.
 
 The volumes behind these dumps are described in [test_baseline_images.md](../test_baseline_images.md).
 

@@ -54,18 +54,27 @@ change is journaled (below).
 The record sits outside every row, so a parser that only walks rows will not see it: the root page's bytes must be
 read directly.
 
-The offsets below hold when the Container Table root is a single leaf page, as on every volume measured except a few
-large volumes whose root is an inner node; where the record lives on those is not established.
+The offsets below hold on every Container Table root page read, a leaf or an inner node: the root data always follows
+the 40-byte descriptor, at page+0x78.
 
 | Offset | Size | Field | Values |
 |--------|------|-------|--------|
 | `0xA0` | u32 | flags word (container-manager state, not part of the policy) | `0x07` on a v3.4-format volume, `0x0F` from v3.7 on |
-| `0xA4` | u16 | format | ReFS 3.14 (Windows 11 24H2 and Insider): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX |
+| `0xA4` | u16 | format | ReFS 3.14 (Windows 11 24H2): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX. **Windows Insider:** the 3.14 values |
 | `0xA6` | i16 | level | signed (e.g. 9 for LZ4) |
 | `0xA8` | u32 | chunk size | bytes (e.g. `0x10000` = 64 KiB) |
+| `0xD0` | u32 | heat-engine settings word | set to 1 at a writable mount; the heat engine is started only when it is at most 1 (below) |
+| `0xD4` | u32 | compress threshold | a percentage (0-100) of the volume's compression pass, applied to containers not yet compressed (below); 70 on every compressed volume measured |
+| `0xD8` | u32 | decompress threshold | a percentage, applied to compressed containers; 30 on every compressed volume measured |
+| `0xDC` | u32 | recompress threshold | a percentage, applied to compressed containers; 40 on every compressed volume measured |
+| `0xE0` | u32 | compression flags | bit 0: the chunk size was left to the volume's default; bit 1: compression is disabled |
+| `0xF0` | u32 | heat-engine history window | seconds; 432,000 (5 days) by default |
+| `0xF4` | u32 | heat-engine records per container | 20 by default |
+| `0xF8` | u32 | heat-engine generation length | seconds; 600 by default |
 
-The two drivers number their codecs differently, so the format is read with the numbering of the volume's format
-version. No driver of ReFS 3.5–3.10 has been read, and every such volume of the corpus reads 0.
+The Windows 10 1803 and Windows 11 24H2 drivers number their codecs differently, so the format is read with the numbering of the volume's format
+version. The Windows 11 21H2, 22H2 and 23H2 drivers (formats 3.7 to 3.10) were not read for it, and every such volume
+of the corpus reads 0.
 
 On ReFS 3.14 the format enum has four real values; `3 = LZ4QAT` is LZ4 compressed through the driver's `CfQat` device,
 not a reserved slot (see [algorithm dispatch](#algorithms-and-driver-dispatch) below).
@@ -82,18 +91,45 @@ The same parameters live in memory as a small 0x18-byte struct, validated by
 | `0x00` | u16 | format |
 | `0x02` | i16 | level |
 | `0x04` | u32 | chunk_size (bytes) |
-| `0x08` | u32 | ratio/percentage field A (≤100) |
-| `0x0C` | u32 | ratio/percentage field B (≤100) |
-| `0x10` | u32 | ratio/percentage field C (≤100) |
-| `0x14` | u32 | flags (bit0, bit1 checked) |
+| `0x08` | u32 | compress threshold (≤100) |
+| `0x0C` | u32 | recompress threshold (≤100) |
+| `0x10` | u32 | decompress threshold (≤100) |
+| `0x14` | u32 | flags: bit 0 the chunk size left to the default, bit 1 compression disabled |
 
-The three `≤100` fields are percentage thresholds (exact per-field meaning is not labelled in the driver). In the
-`CmsVolumeContainer` (in memory) these land at `+0x7c` (format), `+0x7e` (level), `+0x80` (chunk),
-`+0xac`/`+0xb0`/`+0xb4` (ratios), and `+0xb8` (flags), written by `SetDefaultCompressionParameters` and read back by
-`MsGetVolumeCompressionParameters`.
+In the `CmsVolumeContainer` (in memory) these land at `+0x7c` (format), `+0x7e` (level), `+0x80` (chunk), `+0xac`
+(compress), `+0xb0` (decompress: the struct's `+0x10`), `+0xb4` (recompress: the struct's `+0x0C`) and `+0xb8`
+(flags), written by `SetDefaultCompressionParameters` and read back by `MsGetVolumeCompressionParameters`. The Windows
+11 24H2 drivers and the first Insider build write `CmsVolumeContainer+0x50` onwards as the root data, so on the page the three
+thresholds and the flags sit at `0xD4`, `0xD8`, `0xDC` and `0xE0`, the decompress threshold before the recompress
+one: the page is not in the struct's order. Measured on every volume read: 0 on the volumes never configured for
+compression, the values above on the compressed ones.
 
-The Windows 11 24H2 and Insider drivers fill `CmsVolumeContainer+0x50` onwards from the root data, so on the page the three
-thresholds and the flags sit at `0xD4`, `0xD8`, `0xDC` and `0xE0` (a driver reading, not measured on disk).
+**The thresholds.** They are read only by the control code that queries the parameters and by the compression pass
+that the volume-compression control code starts (format 3.8 or later). The pass compares each container's heat with
+the containers' mean heat plus a multiple of their spread taken from a table of the standard normal distribution, so
+a threshold of P % selects the coldest (or the hottest) P % of the containers if their heat is normally distributed;
+the exact share depends on that distribution. When the thresholds are set, the driver adjusts the compress threshold
+so that it and the decompress threshold sum to between 90 and 100 (lowered when they sum above 100, raised by 10 when
+they sum below 90). A value above 100 is refused.
+
+**The flags.** Bit 0 means the chunk size was left to the volume's default (a chunk size of 0 is accepted only with
+it); it is set on the volumes measured whose level and chunk are the defaults, and clear on those whose parameters
+were chosen, including volumes whose parameters were set after formatting. Bit 0 does not mean "compressed". Bit 1
+means compression is disabled: the driver sets it when compression is turned off with no format set, and clears it
+when it is turned on. A dedup job can set the volume's parameters itself (on a lab volume it set LZ4 level 1 with the
+default chunk).
+
+> **Volumes an Insider build wrote.** The two Insider system volumes measured carry no format, bit 1 set (compression disabled) and
+> compress thresholds the adjustment above would give from a decompress threshold of 0 (a reading, not measured).
+
+**The heat engine's settings** sit after them in the same root data: the history window (432,000 seconds by default),
+the number of records each container keeps (20: each container keeps its newest metric records, one per generation in
+which it saw I/O) and the generation length (600 seconds). They are written at a mount that is not write-protected, by
+the Windows 11 23H2 and 24H2 drivers (not by 22H2 or older, which write no heat-engine code), each set to its default
+when it is 0, together with the settings word at `0xD0`. The volume's I/O-metrics control code can change the three
+(within bounds: the window 3,600 to 1,814,400 seconds, 5 to 50 records, a generation of 10 to 3,600 seconds); a value
+of 0 means the default. The heat engine keeps window / generation generations of metrics in its table
+([System OIDs](../structures/system_oids.md)).
 
 Each algorithm has its own default level and validity window:
 
@@ -181,16 +217,16 @@ The constants below come from the driver's constructor; the field meanings from 
 
 The constructor sets the two structural constants and derives the checksum flag directly:
 
-```c
-// _SmsContainerCompressionHeader ctor (Win11 v3.14)
-*(this + 0x0c) = 7;
-*(this + 0x38) = 0x40;
-*(this + 0x3c) = param_6;            // checksum type
-if (param_6 != 0)
-    *(this + 0x30) = param_7 | 2;    // flag bit 0x2 = per-unit checksums present
+```text
+_SmsContainerCompressionHeader constructor (Windows 11, v3.14)
+    header[+0x0C] = 7
+    header[+0x38] = 0x40                         # where the end-position array starts
+    header[+0x3C] = the checksum type            # given to the constructor
+    if the checksum type is not 0:
+        header[+0x30] = the flags | 0x2          # bit 0x2: per-unit checksums present
 ```
 
-**End-position array.** Immediately after the 64-byte header (at `header + *(u32*)(header+0x38)`, i.e.
+**End-position array.** Immediately after the 64-byte header (at `header + header[+0x38] (u32)`, i.e.
 `header + 0x40`) sits one **u32 per unit**, with `[+0x34]` units in total. Each entry is the position where that
 unit's compressed bytes **end** (the same origin as `+0x20`), so unit *i*'s compressed length is entry[*i*] −
 entry[*i*−1], with entry[−1] = the low 32 bits of `+0x20`.
@@ -321,9 +357,9 @@ Still open:
   per-unit checksum type are read on Windows 11 24H2 (`MakeNextHeader`, `CompressContainerBufferWithSoftware`,
   `CompactedRangeToCompressedRange`, `ReadAndDecompressCompressedRange`, `GetChecksumTypeForStreams`,
   `CompressVolume`). None of this is checked against disk.
-- **The journaling opcodes**: `0x27` (`RedoSetDefaultCompressionParameters`, Windows 11 24H2 and Insider builds) for the policy,
+- **The journaling opcodes**: `0x27` (`RedoSetDefaultCompressionParameters`, Windows 11 24H2 and the first to fourth Insider builds) for the policy,
   and `0x1a` for header-row inserts, whose writer `InsertContainerCompressionHeaders` names it on Windows 11 24H2 and
-  on the latest Insider build read.
+  on the third Insider build.
 - **The visibility and the dedup-engine requirement** are measured in the lab, on five stages of one v3.14 volume
   (the policy set with `refsutil compression /c`, then a dedup job): `fsutil` and `Get-Volume` showed nothing; the job
   deduplicated 35.8 MiB and compressed 0 bytes; `Get-ReFSDedupStatus` printed LZ4, level 1, chunk 0 B where the policy
@@ -332,4 +368,5 @@ Still open:
 See [how this was verified](../methodology.md) to trace these statements to the exact
 images and measurements in `analysis/`.
 
-<!-- findings: AP_REDO_026, AP_REDO_037, CT_COMP_RA_001, CT_COMP_RA_002, CT_COMP_RA_003, GN_COMP_SA_001 -->
+<!-- findings: AP_REDO_026, AP_REDO_037, CT_COMP_RA_001, CT_COMP_RA_002, CT_COMP_RA_003, CT_CTBL_RA_008,
+               GN_COMP_SA_001 -->

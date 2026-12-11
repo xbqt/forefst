@@ -203,7 +203,7 @@ page.
 | 0x30 | 4 | Owner ID | File size: 8 bytes, 0x30 to 0x37 |
 | 0x34 | 4 | Security ID | (the file size's high half) |
 | 0x38 | 8 | Quota charged | Allocated size |
-| 0x40 | 8 | USN | LastUsn: the file's last change-journal record, as on NTFS |
+| 0x40 | 8 | USN | LastUsn: the file's last change-journal record that carries CLOSE and is not a deletion, for a file closed when the volume was captured |
 
 What differs:
 
@@ -232,8 +232,8 @@ timestamps exist:
 | Timestomping detection | Compare `$SI` vs `$FN` (different update rules) | Single-named file: the change time, the USN journal and the volume-creation time (below). Hard-linked file: compare Created across the names |
 | Corroborating ordinal | — | The file's ordinal from its creation directory (the low half of its File ID) |
 
-The classic NTFS timestomping check — comparing the `$STANDARD_INFORMATION` set against the `$FILE_NAME` set, which
-the high-level APIs cannot reach — has no equivalent on ReFS **for a single-named file**, because there is only one
+The classic NTFS timestomping check — comparing the `$STANDARD_INFORMATION` set against the `$FILE_NAME` set, NTFS's
+second set of times — has no equivalent on ReFS **for a single-named file**, because there is only one
 `$SI` set and no `$FN` twin to compare it against.
 
 A **hard-linked file differs**: each of its names caches the file's times in its own index entry, and the copies
@@ -241,7 +241,7 @@ A **hard-linked file differs**: each of its names caches the file's times in its
 own times, so the ReFS per-name copies are closer to those. The difference can be used, but only within limits, and
 a later read can erase it:
 
-- A `SetFileTime` through one name writes the file's **own record**, which every name shares, so the file's own
+- A time set through one name writes the file's **own record**, which every name shares, so the file's own
   times change at once; what can disagree is each name's **index entry**, a copy the driver refreshes for a name when the
   file is opened, read and closed through it.
 - A sibling nobody has opened since the stomp still carries the pre-stomp times — and the next read through it, an
@@ -255,9 +255,8 @@ See [Hard Links](hard_links.md).
 
 For single-named files, timestomping is nonetheless detectable by three other means:
 
-- The metadata-change time (`$SI`+0x10) is filesystem-controlled and not reachable through the high-level APIs
-  common tools use (`SetFileTime`, PowerShell), so back-dating Created and Modified leaves the change time far later
-  than both.
+- The metadata-change time (`$SI`+0x10): in our tests, back-dating Created and Modified through PowerShell's time properties or .NET's `Set…TimeUtc` calls
+  left the change time at the moment of the call, far later than both; a call that passes a change time sets it too.
 - The USN journal, when the volume has one that covers the period, records the edit itself (`BASIC_INFO_CHANGE`) and
   the true creation (`FILE_CREATE`). Of the three, the USN journal is the most robust.
 - The volume-creation time is a floor for a file created on the volume (a copy or a restore that keeps the creation

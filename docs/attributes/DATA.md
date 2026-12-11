@@ -181,8 +181,9 @@ a copy and this sub-record disagree, the sub-record is authoritative; see the cr
 
 Type 0x80 and the inline layout are read from the driver (`RefsCheckValidAttributeAccess`,
 `GetChecksumTypeForStreams`, `SetResidentStreamSummary`) and decoded on 3.14 volumes; the extent-bearing layout is
-decoded on disk across 3.4 to 3.14, among them that allocated_size is not a fixed round-up (rounded up to 8 on most
-values read) and that the `$SI+0x38` slot of a file's record holds the stream's allocated size. The page is
+decoded on disk across 3.4 to 3.14, among them that allocated_size is not a fixed round-up (in our tests it is the size on
+most values read, and the size rounded up to 8 on ~2 %: the last handle's cleanup trims a larger allocation to that
+size) and that the `$SI+0x38` slot of a file's record holds the stream's allocated size. The page is
 documented against the project's claim register. See [how this was verified](../methodology.md).
 
 The measurements behind the text:
@@ -194,7 +195,7 @@ The measurements behind the text:
 - The 3.4 key (14 bytes, no marker) and the +4 shift of the size fields are measured on the 3.4 corpus volumes.
 - refs.sys sets bit 31 when it makes a stream sparse and clears it when it makes it not sparse, and sets bit 30 when
   it encrypts a stream and clears it when it decrypts it (read in Windows 11 24H2 and
-  Insider builds); the Windows 10 1803 driver keeps the word before the sizes.
+  the first Insider build); the Windows 10 1803 driver keeps the word before the sizes.
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 off these pages, in the project's records: `analysis/site_values.md` in the repository.

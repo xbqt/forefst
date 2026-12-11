@@ -3,8 +3,6 @@
 **Goal:** Read every field of a ReFS Volume Boot Record straight out of a raw hexdump -- no parser -- and derive
 cluster size, container size, version, and checksum mode, then confirm the by-hand values against the tool.
 
-> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
-
 ## Setup
 
 Two images, both GPT-partitioned, so we can contrast a 4 KiB-cluster volume with a 64 KiB-cluster volume:
@@ -70,7 +68,7 @@ Output (4 KiB image):
 Annotation: bytes `52 65 46 53` at +0x03 spell `ReFS`; `46 53 52 53` at +0x10 spell `FSRS`. Those two ASCII tags
 identify a ReFS VBR: if either is missing, you are not looking at one.
 
-The jump instruction at +0x00 is `00 00 00`: no x86 jump (outside the Insider builds, Windows does not boot from
+The jump instruction at +0x00 is `00 00 00`: no x86 jump (outside Windows Server Insider builds, Windows does not boot from
 ReFS).
 
 ### Step 3 -- Decode each scalar field (little-endian)
@@ -195,13 +193,14 @@ identical. This is the entire difference between a "4K" and a "64K" ReFS volume 
 
 ### Step 7 -- Cross-check with the tool
 
-The quick summary of `refsanalysis`, for the 4 KiB image (excerpt):
+The fast summary of `forefst`, for the 4 KiB image (excerpt):
 
 ```text
-$ refsanalysis.py win11refsmini.raw
+$ forefst.py win11refsmini.raw fastsummary
 [...]
   ReFS version:       3.14
   Volume GUID:        d2f386c7-2a6c-491c-addf-8fd1c98ca1ce
+  Volume serial:      0x504a8ba64a8b8804
   Volume label:       minirefs
   Volume size:        2080374784 bytes (1.9 GiB)
   Cluster size:       4 KiB
@@ -213,10 +212,11 @@ $ refsanalysis.py win11refsmini.raw
 And for the 64 KiB image:
 
 ```text
-$ refsanalysis.py win11refs5g64k.raw
+$ forefst.py win11refs5g64k.raw fastsummary
 [...]
   ReFS version:       3.14
   Volume GUID:        aa9f9d43-2a11-4e50-8127-13cf741d34a5
+  Volume serial:      0x0c8cc1fc8cc1e076
   Volume label:       win11refs5g64k
   Volume size:        5301600256 bytes (4.9 GiB)
   Cluster size:       64 KiB

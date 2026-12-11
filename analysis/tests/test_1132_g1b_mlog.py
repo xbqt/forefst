@@ -234,12 +234,18 @@ def test_n556_r13_a_delete_row_names_the_rename_beside_it(monkeypatch, tmp_path)
 # ═══ N557: the row's directory ═══════════════════════════════════════════════════════════════════════════════════
 
 def test_n557_r6_a_move_after_an_unrelated_first_record_shows_the_old_directory(monkeypatch, tmp_path):
-    """lab314_main t10_b: the payload starts with an update of dirA's own row in dirC; the row printed dirC/t10_b.bin."""
+    """lab314_main t10_b: the payload starts with an update of dirA's own row in dirC; the row printed dirC/t10_b.bin.
+    F1210B PATHTODAY (1.14.3): the row stays the old directory's (OID, text label); the old name names nothing after
+    the move, so no PathToday / ParentPathToday (they read dirA/t.bin, dirA)."""
     first = [(0x03, [comp_table(DIR_C)], [dir_key("dirA", 2), ENTRY_VALUE])]
     rows = _csv(monkeypatch, tmp_path, _blocks(first, split_txn(DIR_A, "t.bin", 4),
                                                change_txn(DIR_A, "t.bin", 4, DIR_B, "t.bin")))
     assert len(rows) == 1 and rows[0]["DerivedAction"] == "MOVE", rows
-    assert rows[0]["ParentPathToday"] == "dirA" and rows[0]["PathToday"] == "dirA/t.bin", rows[0]
+    assert rows[0]["OID"] == "0x700" and rows[0]["Name"] == "t.bin", rows[0]
+    assert rows[0]["ParentPathToday"] == "" and rows[0]["PathToday"] == "", rows[0]
+    rows, out = _parse(monkeypatch, tmp_path, _blocks(first, split_txn(DIR_A, "t.bin", 4),
+                                                      change_txn(DIR_A, "t.bin", 4, DIR_B, "t.bin")))
+    assert rows == [("MOVE", "dirA → t.bin  (parent 0x700 → 0x800)")], rows
 
 
 def test_n557_r12_a_name_row_after_a_files_objlink_row_gives_the_directory(monkeypatch, tmp_path):

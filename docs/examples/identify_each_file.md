@@ -22,7 +22,7 @@ A hard-linked file on the special-files sample:
 ```
 $ forefst.py win11refs2tspecials.raw details --path "test/[...]/xbpt_romeo_output_531365.cfg"
 [...]
-  ObjectRef:          0x7e6:0x8   (FileRef = HomeOID:FileID, the directory the file was CREATED in)
+  ObjectRef:          0x7e6:0x8   (FileRef = HomeOID:FileID; HomeOID is the directory the file was CREATED in)
 [...]
   Created:            2022-08-02T07:16:28.1705690Z
   Modified:           2026-05-16T16:41:30.2089469Z

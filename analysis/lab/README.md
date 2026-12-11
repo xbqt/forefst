@@ -2,7 +2,7 @@
 
 This directory is the harness for producing **reproducible ReFS disk images**: real volumes created on
 Windows VMs, populated with controlled file-system activity, then detached as raw images you can parse
-on the host with `forefst.py` / `refsanalysis.py`. Every sample and corpus image in this repo was made
+on the host with `forefst.py`. Every sample and corpus image in this repo was made
 this way.
 
 Why VMs at all: since Windows 10 version 1709, only the **Enterprise** and **Pro for Workstations** editions of
@@ -57,7 +57,7 @@ Set-Disk -Number 1 -IsOffline $true
 # 6. HOST — detach and analyze
 virsh detach-disk win11 sdr
 python3 forefst.py      /mnt/usb/disks/mytest.raw summary
-python3 refsanalysis.py /mnt/usb/disks/mytest.raw boot -vv
+python3 forefst.py      /mnt/usb/disks/mytest.raw structure boot -vv
 ```
 
 ## Before imaging: record the ground truth (`Inventory_RefsVolume.ps1`)

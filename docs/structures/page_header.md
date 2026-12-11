@@ -70,7 +70,7 @@ On every page walked the slots (NULLs dropped) equal the LCNs of the page refere
 whose slots name another address belongs to another table. The driver checks these bytes, with `0x00`, `0x04` and
 `0x0C`, each time it reads a metadata page whose checksum verifies (`CmsBPlusTable::CheckPage`). The check is on by
 default; on the Windows 11 24H2 driver the registry value `RefsEnableMetadataValidation` can turn it off, and the
-Windows 10 driver always makes it. Insider builds (development builds; may change): as Windows 11 24H2. A page
+Windows 10 driver always makes it. The first Insider build (a development build): as Windows 11 24H2. A page
 copied to another address fails the read.
 
 For SUPB/CHKP, only slot 0 is meaningful. For MSB+ pages the slots list the page's clusters: four on a 16 KiB page

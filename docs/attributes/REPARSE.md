@@ -58,7 +58,8 @@ Schema 0x160 and the OID 0x540 / 0x541 index are read in the decompiled driver
 corpus. The row is inserted once per object by `RefsCreateReparsePointInternal` when the 0xC0 attribute is created,
 and deleted by `RefsDeleteReparsePointInternal` / `RefsRemoveReparsePoint`. A duplicate insert is deleted and inserted
 again on the Windows 11 24H2 driver and does nothing on the Windows 10 driver; a tag change is refused on both.
-Insider builds (development builds; may change): a caller that passes the expected old tag has the old row deleted
+The first, second and third Insider builds (development builds; may change): a caller that passes the expected old
+tag has the old row deleted
 and the new one inserted. Every insert and delete runs on 0x540 then 0x541; the enumeration reads 0x540 unless it
 fails. The page is documented against the
 project's claim register. See [how this was verified](../methodology.md).

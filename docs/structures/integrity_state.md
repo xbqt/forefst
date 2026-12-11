@@ -15,8 +15,8 @@ holds a single row spanning the whole volume.
 
 ## Value format — an allocator row
 
-The table is an allocator: the Windows 11 24H2 and Insider drivers build it as one (`CmsIntegrityState::Initialize` creates a
-`CmsAllocator`; Windows 11 24H2, an Insider build), so
+The table is an allocator: Windows 11 24H2 and the first Insider build construct it as one
+(`CmsIntegrityState::Initialize` creates a `CmsAllocator`), so
 its rows are the [allocator tables](allocators.md)' rows, a bit per cluster. A uniform range is a 24-byte compact row;
 a mixed range is a bitmap row, the 24-byte header followed by one bit per cluster.
 

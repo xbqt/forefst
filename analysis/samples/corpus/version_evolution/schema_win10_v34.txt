@@ -1,4 +1,4 @@
-# refsanalysis win10refs2g.raw schema   (refsanalysis.py 1.14.0; gen_corpus_samples.sh)
+# forefst win10refs2g.raw structure schema   (forefst.py 1.14.3; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ReFS Schema Table
@@ -25,19 +25,19 @@ System table schemas (15 entries)
   0xe110   Read Cache Metadata                                 0   0xe110
 
 ------------------------------------------------------------------------------
-Attribute table schemas (12 entries)
+Object and table schemas (12 entries)
 ------------------------------------------------------------------------------
   TypeID   Name                                           u32[8]   SelfID
   -----------------------------------------------------------------------
-  0x4      Allocator Medium Table (legacy)                     0      0x4
-  0x6      Allocator Large Table (legacy)                  57376      0x6
-  0x110    Directory Entry List                                1    0x110
-  0x120    File Stream                                         1    0x120
-  0x130    $FILE_NAME (dir entry)                              1    0x130
-  0x140    $FILE_NAME (long)                                   1    0x140
-  0x150    Volume Information                                  1    0x150
-  0x160    Reparse Index                                       1    0x160
-  0x170    Reparse Point                                       1    0x170
-  0x180    $DATA                                               1    0x180
-  0x190    schema of type 0x90                                 1    0x190
-  0x1a0    schema of type 0xa0                                 1    0x1a0
+  0x4      Legacy fixed-format                                 0      0x4
+  0x6      Legacy variable-format                          57376      0x6
+  0x110    File record table, older set (17134)                1    0x110
+  0x120    Data stream table, older set (17134)                1    0x120
+  0x130    Directory (the B+-tree of its names)                1    0x130
+  0x140    Security-descriptor table                           1    0x140
+  0x150    Volume-information table                            1    0x150
+  0x160    Reparse index                                       1    0x160
+  0x170    Directory own-row table, older set (17134)          1    0x170
+  0x180    File record table (format < 3.6)                    1    0x180
+  0x190    Directory own-row table (format < 3.6)              1    0x190
+  0x1a0    Data stream table (format < 3.11)                   1    0x1a0

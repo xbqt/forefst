@@ -3,7 +3,7 @@
 The on-disk structures are one source of evidence; the code that writes them is the other.
 
 This page is the static-analysis companion to the [Driver Architecture](architecture.md) model. It reads the
-`refs.sys` binary across three builds (Windows 10 1803 for v3.4, Windows 11 24H2 for v3.14, an Insider build) and reports
+`refs.sys` binaries of Windows 10 1803 (v3.4), Windows 11 24H2 (v3.14) and the first Insider build, and reports
 what the imports, embedded libraries, class tables, and IRP dispatch reveal about *which features a given driver can
 produce*.
 
@@ -22,15 +22,15 @@ Almost every function carries its own name from Microsoft's symbol file: 3,723 o
 the Windows 11 24H2 ones; the rest are unnamed (`FUN_*`, about 5 % on both) or thunks. The names quoted on this site are
 those names, not guesses.
 
-So what is known about the v3.4 structures remains a baseline, but each build can write metadata the previous one
-could not.
+So what is known about the v3.4 structures remains a baseline, but the 3.14 drivers can write metadata the v3.4
+driver could not.
 
 ## Imports: the driver's external dependencies
 
 The import table is the cleanest external evidence of what a driver build can do, because a feature that needs a kernel
 service must import the API that provides it. The v3.4 driver imports 415 functions from just two libraries —
-`ntoskrnl.exe` (core kernel services) and `HAL.dll` (one performance-counter call). The Windows 11 24H2 driver imports 566
-(+36%) from seven libraries — adding five (a later 24H2 update: 567; two Insider builds: 564 and 572, from six) — and each
+`ntoskrnl.exe` (core kernel services) and `HAL.dll` (one performance-counter call). The Windows 11 24H2 drivers import 566 or
+567, by update (+36%), from seven libraries — adding five (564 and 572, from six, in the first and third Insider builds) — and each
 addition maps to a specific new capability, read from its callers on Windows 11 24H2:
 
 | Library | Purpose | Capability it gates |
@@ -64,8 +64,8 @@ on disk: if the binary contains a ZSTD decompressor, the volume can hold ZSTD-co
 
 Note that the v3.14 *checksum* consolidation does **not** rely on an embedded crypto library — CRC32-C/CRC64 are
 computed in-driver via ClMul intrinsics and XXH64 (the `CmsChecksum` class), with SHA-256 delegated to
-`cng.sys`/`CmsBCrypt`. The embedded SymCrypt library (153 functions) is in the Insider builds read
-and in no Windows 10 1803 or Windows 11 24H2 build read: in them it computes the volume attestation's HMAC-SHA256 of checkpoint and
+`cng.sys`/`CmsBCrypt`. The embedded SymCrypt library (153 functions) is in the first, second and third Insider
+builds and not in Windows 10 1803 or Windows 11 24H2: in them it computes the volume attestation's HMAC-SHA256 of checkpoint and
 log records and checks the PKCS#7 / RSA signatures of attestation certificates.
 
 ## Where the growth landed
@@ -126,9 +126,9 @@ ownership, and count is verified against the function catalog.
 
 ### B+-tree infrastructure
 
-| Class | v3.4 | v3.14 | Insider | Role |
+| Class | v3.4 | v3.14 | Insider (first) | Role |
 |-------|------|-------|---------|------|
-| `CmsTable` | 16 | 17 | 14 | B+-tree **base** class — owns the row operations `FindRow` / `InsertRow` / `DeleteRow` / `UpdateRow` (there is no `ModifyRow` in any build) |
+| `CmsTable` | 16 | 17 | 14 | B+-tree **base** class — owns the row operations `FindRow` / `InsertRow` / `DeleteRow` / `UpdateRow` (there is no `ModifyRow` in Windows 10 1803, Windows 11 24H2 or the first to fourth Insider builds) |
 | `CmsBPlusTable` | 186 | 160 | 166 | B+-tree layer over `CmsTable` — adds iteration: `FindFirstIndexEntry` / `FindNextIndexEntry` |
 | `CmsTableCursor` | 2 | 2 | 2 | Cursor / iterator |
 | `CmsFailoverBPlusTable` | 47 | 27 | 27 | Redundant B+-tree for dual-copy tables (see [redundancy](redundancy.md)) |
@@ -142,7 +142,7 @@ reads and writes every [B+-tree node](../structures/btree_node.md) on the volume
 
 ### Container and allocation classes
 
-| Class | v3.4 | v3.14 | Insider | Role |
+| Class | v3.4 | v3.14 | Insider (first) | Role |
 |-------|------|-------|---------|------|
 | `CmsVolumeContainer` | 72 | 130 | 133 | [Container Table](../structures/container_table.md) management — the VLCN→PLCN map |
 | `CmsContainerRangeMap` | 26 | 22 | 23 | Container range operations |
@@ -157,7 +157,7 @@ documented from the on-disk side on the [Allocators](../structures/allocators.md
 
 ### Checksum classes
 
-| Class | v3.4 | v3.14 | Insider | Role |
+| Class | v3.4 | v3.14 | Insider (first) | Role |
 |-------|------|-------|---------|------|
 | `CmsChecksumNone` | 8 | — | — | Stub: `VerifyChecksum` always returns TRUE (v3.4) |
 | `CmsCrc32` | 47 | — | — | CRC32-C computation templates (v3.4) |
@@ -172,7 +172,7 @@ metadata checksum table that their page reference names. All the checksums are d
 
 ### Volume and checkpoint classes
 
-| Class | v3.4 | v3.14 | Insider | Role |
+| Class | v3.4 | v3.14 | Insider (first) | Role |
 |-------|------|-------|---------|------|
 | `CmsVolume` | 143 | 180 | 179 | Volume-level state; also owns the checkpoint ops (`ReadLatestCheckpoint`, `ValidateCheckpointRecord`, `ChooseCheckpointRecord`) — there is **no** separate `CmsVolumeCheckpoint` class |
 | `CmsRestarter` | 29 | 28 | 28 | Crash recovery via log replay |
@@ -210,7 +210,8 @@ pages.
 
 ## Insider-only subsystems
 
-The Insider build adds subsystems that are genuinely absent from production Windows 11 24H2, and they signal
+The first Insider build adds subsystems that are genuinely absent from production Windows 11 24H2 (the second, third
+and fourth have their attestation and boot-volume functions too), and they signal
 the direction of ReFS development:
 
 | Subsystem | Marker | Purpose |
@@ -221,11 +222,11 @@ the direction of ReFS development:
 Two classes that *look* Insider-only are not, and getting this right matters for dating a volume:
 
 - `CmsRollbackProtection` (NVRAM checkpoint-clock rollback detection) is present in **Windows 11 24H2 (14 methods)** and
-  Insider (13);
-- `CmsVolumeHeatEngine` is in **Windows 11 24H2 (24)** and Insider (20).
+  the first Insider build (13);
+- `CmsVolumeHeatEngine` is in **Windows 11 24H2 (24)** and the first Insider build (20).
 
-Neither is exclusive to the Insider build. The embedded cryptographic libraries the Insider subsystems rely on
-(SymCrypt, MinCrypt) are present in the Insider binary.
+Neither is Insider-only. The embedded cryptographic libraries the Insider subsystems rely on (SymCrypt, MinCrypt) are
+present in the first, second and third Insider builds.
 
 ## Cross-references
 
@@ -241,13 +242,13 @@ Neither is exclusive to the Insider build. The embedded cryptographic libraries 
 
 ## Evidence
 
-- **Static analysis** of the three `refs.sys` builds with their PDB symbols gives the binary inventory, import tables,
-  embedded-library set, subsystem counts, IRP handler set, Minstore class tables, and Insider subsystems.
+- **Static analysis** of the `refs.sys` binaries of Windows 10 1803, Windows 11 24H2 and the first Insider build, with
+  their PDB symbols, gives the binary inventory, import tables, embedded-library set, subsystem counts, IRP handler set, Minstore class tables, and Insider subsystems.
 - **Catalog-verified** against `function_catalog.csv`: the Minstore class names, method ownership and per-build method
   counts; the named handlers (`RefsCommonCreate`, `RefsCommonCleanup`); the row primitives (`FindRow` / `InsertRow` /
   `DeleteRow` / `UpdateRow`); the checkpoint ops (`ReadLatestCheckpoint`, `ValidateCheckpointRecord`,
   `ChooseCheckpointRecord`); `CmsChecksumNone::VerifyChecksum`; and the presence of `CmsRollbackProtection` and
-  `CmsVolumeHeatEngine` outside the Insider build.
+  `CmsVolumeHeatEngine` in Windows 11 24H2.
 - **On disk:** the configuration-register offsets are corroborated across the corpus.
 
 See [how this was verified](../methodology.md) to

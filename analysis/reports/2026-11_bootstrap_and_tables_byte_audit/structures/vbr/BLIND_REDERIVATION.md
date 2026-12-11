@@ -26,19 +26,19 @@ logic, in all three builds inspected in full:
 
 - `driver_export/vbr/RefsIsBootSectorOurs/17134.c:17-21` (build 10.0.17134.1):
   ```
-  17:        ((*(char *)(param_1 + 3) == 'R' && (*(char *)(param_1 + 4) == 'e')))) &&
-  18:       ((*(char *)(param_1 + 5) == 'F' &&
-  19:        ((*(char *)(param_1 + 6) == 'S' && (*(char *)(param_1 + 7) == '\0')))))) &&
-  20:      (*(char *)(param_1 + 8) == '\0')) &&
-  21:     ((((*(char *)(param_1 + 9) == '\0' && (*(char *)(param_1 + 10) == '\0')) &&
+  17:        ((arg1[+3] (u8) == 'R' && (arg1[+4] (u8) == 'e')))) &&
+  18:       ((arg1[+5] (u8) == 'F' &&
+  19:        ((arg1[+6] (u8) == 'S' && (arg1[+7] (u8) == '\0')))))) &&
+  20:      (arg1[+8] (u8) == '\0')) &&
+  21:     ((((arg1[+9] (u8) == '\0' && (arg1[+10] (u8) == '\0')) &&
   ```
 - `driver_export/vbr/RefsIsBootSectorOurs/26100.9818.c:18-22` (build 10.0.26100.9818, Win11 24H2):
   ```
-  18:      (((param_1[3] == (_REFS_BOOT_SECTOR)0x52 && (param_1[4] == (_REFS_BOOT_SECTOR)0x65)) &&
-  19:       ((param_1[5] == (_REFS_BOOT_SECTOR)0x46 &&
-  20:        ((param_1[6] == (_REFS_BOOT_SECTOR)0x53 && (param_1[7] == (_REFS_BOOT_SECTOR)0x0)))))))) &&
-  21:     ((param_1[8] == (_REFS_BOOT_SECTOR)0x0 &&
-  22:      ((param_1[9] == (_REFS_BOOT_SECTOR)0x0 && (param_1[10] == (_REFS_BOOT_SECTOR)0x0)))))) {
+  18:      (((arg1[3] == 0x52 && (arg1[4] == 0x65)) &&
+  19:       ((arg1[5] == 0x46 &&
+  20:        ((arg1[6] == 0x53 && (arg1[7] == 0x0)))))))) &&
+  21:     ((arg1[8] == 0x0 &&
+  22:      ((arg1[9] == 0x0 && (arg1[10] == 0x0)))))) {
   ```
 - `driver_export/vbr/RefsIsBootSectorOurs/29574.c:18-22` (Insider build 10.0.29574.1000): identical to the
   26100.9818 lines quoted above, same offsets 3,4,5,6,7,8,9,10, same constants 0x52/0x65/0x46/0x53/0/0/0/0.
@@ -57,7 +57,7 @@ this export tree *writes* these bytes; only `RefsIsBootSectorOurs` reads/validat
 ### (b) What the driver does with the value
 
 It is a pure equality **test**, short-circuited: the whole chain of per-byte compares is ANDed together with
-every other mount-validity check in the function (sector-size sanity on `param_2+0x114`, the boot-sector
+every other mount-validity check in the function (sector-size sanity on `arg2+0x114`, the boot-sector
 length field at `+0x14`, the Fletcher-style checksum at `+0x16`, `BytesPerSector` at `+0x20`,
 `SectorsPerCluster` at `+0x24`, and the `+0x18` range covered below). If **any** of the 8 bytes differs from
 the fixed pattern, the whole `if` is false and the function falls through to `return '\0'` (26100.9818:48 /
@@ -109,14 +109,14 @@ Three functions touch this exact range, across the same three builds, all treati
 **Read + validate — `RefsIsBootSectorOurs`:**
 - `driver_export/vbr/RefsIsBootSectorOurs/26100.9818.c:40-41`:
   ```
-  40:          ((*(ulonglong *)(param_1 + 0x18) != 0 &&
-  41:           (*(ulonglong *)(param_1 + 0x18) <= *(ulonglong *)(param_2 + 0x1f0))))) &&
+  40:          ((arg1[+0x18] (u64) != 0 &&
+  41:           (arg1[+0x18] (u64) <= arg2[+0x1f0] (u64))))) &&
   ```
 - `driver_export/vbr/RefsIsBootSectorOurs/17134.c:41-42` (same test, VCB field is at `+0x198` on this build
   instead of `+0x1f0` — a VCB-layout difference between builds, not a boot-sector difference):
   ```
-  (*(ulonglong *)(param_1 + 0x18) != 0 &&
-     (*(ulonglong *)(param_1 + 0x18) <= *(ulonglong *)(param_2 + 0x198)))
+  (arg1[+0x18] (u64) != 0 &&
+     (arg1[+0x18] (u64) <= arg2[+0x198] (u64)))
   ```
   (quoted from the file; line numbers 41-42 in `17134.c`)
 - `driver_export/vbr/RefsIsBootSectorOurs/29574.c:38-39`: identical to 26100.9818 (same `+0x1f0`).
@@ -125,51 +125,51 @@ Three functions touch this exact range, across the same three builds, all treati
 above):
 - `driver_export/vbr/InitializeVcbFromBootSector/26100.9818.c:22-23`:
   ```
-  22:  lVar4 = *(longlong *)(param_3 + 0x18);
-  23:  *(longlong *)(param_1 + 0x1f0) = lVar4;
+  22:  v4 = arg3[+0x18] (u64);
+  23:  arg1[+0x1f0] (u64) = v4;
   ```
-  and then, `:44`: `lVar4 = (longlong)((ulonglong)uVar2 * lVar4) >> (bVar5 & 0x3f);` where `uVar2` is
-  `BytesPerSector` (read from boot-sector offset 0x20 at line 17) and `bVar5` is `log2(BytesPerCluster)`
-  (`BytesPerCluster = SectorsPerCluster(0x24) * BytesPerSector(0x20)`, line 20) — i.e. `lVar4` becomes
+  and then, `:44`: `v4 = (v2 * v4) >> (v5 & 0x3f);` where `v2` is
+  `BytesPerSector` (read from boot-sector offset 0x20 at line 17) and `v5` is `log2(BytesPerCluster)`
+  (`BytesPerCluster = SectorsPerCluster(0x24) * BytesPerSector(0x20)`, line 20) — i.e. `v4` becomes
   `(NumberOfSectors * BytesPerSector) >> log2(BytesPerCluster)` = total cluster count, stored at VCB `+0xf0`
   and `+0x108` (lines 45-46).
 - `driver_export/vbr/InitializeVcbFromBootSector/17134.c:21-22,44-46`: the same two statements
-  (`lVar4 = *(longlong*)(param_3+0x18); *(longlong*)(param_1+0x198)=lVar4;` ... `lVar4 =
-  (ulonglong)uVar2*lVar4 >> bVar5; *(longlong*)(param_1+0xf0)=lVar4; *(longlong*)(param_1+0x108)=lVar4;`).
+  (`v4 = arg3[+0x18] (u64); arg1[+0x198] (u64)=v4;` ... `v4 =
+  v2*v4 >> v5; arg1[+0xf0] (u64)=v4; arg1[+0x108] (u64)=v4;`).
 - `driver_export/vbr/InitializeVcbFromBootSector/29574.c:20-21,44-46`: same again (VCB field `+0x1f0`, like
   26100.9818).
 
 **Write — `RefsChangeVolumeSize`** (volume-extend FSCTL handler; the only writer of this field found):
 - `driver_export/vbr/RefsChangeVolumeSize/26100.9818.c:352-357`:
   ```
-  352:        *(_CCB **)(p_Var19 + 0xf0) = local_a0;
-  353:        lVar18 = ((ulonglong)*(uint *)(p_Var19 + 0x110) / (ulonglong)*(uint *)(p_Var19 + 0x114)) *
-  354:                 (longlong)local_a0;
-  355:        *(longlong *)(p_Var19 + 0x1f0) = lVar18;
-  356:        *(longlong *)(p_Var19 + 0x1e8) = local_98 / (longlong)(ulonglong)*(uint *)(p_Var19 + 0x114);
-  357:        *(longlong *)(p_Var9 + 0x18) = lVar18;
+  352:        v19[+0xf0] = tmp_a0;
+  353:        v18 = (v19[+0x110] (u32) / v19[+0x114] (u32)) *
+  354:                 tmp_a0;
+  355:        v19[+0x1f0] (u64) = v18;
+  356:        v19[+0x1e8] (u64) = tmp_98 / v19[+0x114] (u32);
+  357:        v9[+0x18] (u64) = v18;
   ```
-  (`p_Var19` is the mounted VCB; `p_Var19+0x110` is `BytesPerCluster`, `p_Var19+0x114` is `BytesPerSector`
-  — both set by `InitializeVcbFromBootSector` above; `local_a0` is the new total cluster count just returned
-  by `MsQueryVolumeClusterCounts()`. `p_Var9` is the in-memory copy of the on-disk boot sector, typed
-  `_REFS_BOOT_SECTOR *` and obtained a few lines earlier via `RefsReadWriteBootSector(...,'\x03',p_Var9)`,
+  (`v19` is the mounted VCB; `v19+0x110` is `BytesPerCluster`, `v19+0x114` is `BytesPerSector`
+  — both set by `InitializeVcbFromBootSector` above; `tmp_a0` is the new total cluster count just returned
+  by `MsQueryVolumeClusterCounts()`. `v9` is the in-memory copy of the on-disk boot sector, typed
+  `_REFS_BOOT_SECTOR *` and obtained a few lines earlier via `RefsReadWriteBootSector(...,'\x03',v9)`,
   i.e. a boot-sector *read*, line 282.) After this, the checksum at offset 0x16 is recomputed over the whole
   record excluding bytes 0x16/0x17 themselves (lines 358-366, same Fletcher-style algorithm as in
   `RefsIsBootSectorOurs`), and the modified sector is written back with
-  `RefsReadWriteBootSector(param_1,param_2,p_Var19,'\x04',p_Var9)` (line 386, mode `'\x04'` = write, mirroring
+  `RefsReadWriteBootSector(arg1,arg2,v19,'\x04',v9)` (line 386, mode `'\x04'` = write, mirroring
   the `'\x03'` = read mode used to fetch it).
 
 **Where the comparison bound comes from — `InitializeDevice`** (sets VCB `+0x1f0`/`+0x198` *before*
 `RefsIsBootSectorOurs` runs, from the real device geometry, not from the boot sector):
 - `driver_export/vbr/InitializeDevice/26100.9818.c:135-138`:
   ```
-  135:    *(longlong *)(*(longlong *)p_Var13 + 0x1f0) =
-  136:         local_38[0] / (longlong)uVar8 &
-  137:         -SUB168((ZEXT816(0) << 0x40 | ZEXT816(0x4000000)) / auVar1,0);
-  138:    if ((*(ulonglong *)(*(longlong *)p_Var13 + 0x1f0) < 0x11) ||
+  135:    [[v13] (u64) + 0x1f0] (u64) =
+  136:         tmp_38[0] / v8 &
+  137:         -low64(0x4000000 (as u128) / v1);
+  138:    if (([[v13] (u64) + 0x1f0] (u64) < 0x11) ||
   ```
-  (`local_38[0]` is the device length in bytes from `GetDiskProperties`, `uVar8`/`auVar1` carry
-  `BytesPerSector` (`+0x114`); the `&`/`SUB168` term is a divide-by-zero guard, not relevant to the value's
+  (`tmp_38[0]` is the device length in bytes from `GetDiskProperties`, `v8`/`v1` carry
+  `BytesPerSector` (`+0x114`); the `&`/`low64` term is a divide-by-zero guard, not relevant to the value's
   meaning.) The 17134 build has the same computation at `InitializeDevice/17134.c:68-71`, writing VCB `+0x198`
   instead of `+0x1f0`.
 

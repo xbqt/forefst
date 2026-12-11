@@ -39,7 +39,10 @@ Variable length. Maps a child index to a UTF-16LE filename.
 | 0x0A | 2 | Name byte length (u16) | The name's UTF-16LE length in bytes, without a terminator |
 | 0x0C | var | Filename | UTF-16LE, not NUL-terminated |
 
-Value sizes range 24--104 bytes depending on filename length.
+Value sizes range 24--104 bytes depending on filename length. The value is rounded up to 8 bytes, and the writer
+copies the name only: **the 0 to 6 bytes after the name are not cleared and are not part of it**. They often hold
+leftover bytes (a few characters of an unrelated string, not an earlier name of the file); read the name by its
+length at `+0x0A`.
 
 ## Value Format B — Linked Entry (24 bytes)
 
@@ -76,8 +79,8 @@ Object-Table OID: an embedded record carries its table descriptor's flags (1) an
 split record's name row carries its home-dir backref there — a real *directory* OID, not an OID of its own.)
 
 A home directory whose files were moved out keeps their type-1 rows after their names have gone, so it can hold
-more type 0x20 rows than names (seen on the volumes with moved records); elsewhere each row has a record beside it, except a few rows on damaged or
-rebuilt volumes.
+more type 0x20 rows than names (on two test volumes: 15 of 34 and 32 of 149 directories); elsewhere each row has a
+record beside it, except 65 rows on two damaged or rebuilt test volumes.
 
 Case-sensitive files that differ only in case get distinct FileIds and distinct type 0x20 child indices, so they coexist as separate B+-tree entries.
 

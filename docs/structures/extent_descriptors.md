@@ -13,7 +13,11 @@ A VLCN is not a physical address: it must be translated through the [Container T
 to obtain the physical cluster where the data actually lives.
 
 Every extent, even a single contiguous run, is one record: a 24-byte fixed part, followed by one 4-byte
-CRC32-C per cluster when the run carries per-cluster checksums.
+CRC32-C per cluster when the run carries per-cluster checksums. The record is a B+-tree row in the **short-header
+form** (row flag `0x40`, set in every flags value below): it has no key offset or value length, its key is the 12
+bytes at `+0x0C` (the file VCN and the run length), its value is the row itself, and `+0x0A` gives its length (see
+[B+-Tree Node](btree_node.md)). The rows of an index node of the map, the references to its child pages, have the
+common 16-byte row header.
 
 > **Do not sanity-check a VLCN against the volume's cluster count.** The virtual address space is *wider*
 > than the physical one — it starts above the first container and runs roughly twice as far — so a valid
@@ -48,10 +52,15 @@ checksummed record's constant begins with its own size: `0x1C00D0` for a 28-byte
 | 0x0050 | 24 | Data run, **written** (bit 0x10 set) — its clusters hold the file's bytes |
 | 0x0060 | 24 | **Sparse hole** — identified by **bit 0x20**. Its run is a zero-filled hole, never read from disk (see below) |
 | 0x00d0 | 24 + run*4 | **Per-cluster checksums present** (bit 0x80 set, over the 0x0050 run flags): one CRC32-C (Castagnoli poly `0x82f63b78`) per cluster of the run, after the 24-byte fixed part |
+| 0x0850 | 24 | **The run's range is encrypted** (bit 0x800 set, over the 0x0050 run flags): a run of an encrypted stream; while a stream is being encrypted or decrypted, only the part already converted. A clear bit does not prove the stream unencrypted |
 
 Measured across every extent record of the volumes measured: the record size is `24 + (bit 0x80 ? run*4 : 0)`
 in **every** case, with no exception. In that census the flag values were `0x0040`, `0x0050`, `0x0060`
-(plain) and `0x00d0` (checksummed).
+(plain), `0x00d0` (checksummed) and `0x0850` (encrypted: on exactly the volumes holding encrypted files).
+
+**Bit 0x800** is set by the driver when it adds an allocation to a range it reports as encrypted, and set or cleared
+per range when a stream is converted; no path from compression, sparse files or integrity sets it (read in the
+driver). On a lab volume every extent of an encrypted stream carried it and no extent of a plain one did.
 
 **Bit 0x04** (`0x0044`, `0x0054`, `0x0064`) marks, on the rows read, a slot the node's key index does not
 list: a superseded row, not part of the current map (see [below](#where-the-extent-records-live--a-b-tree-node)).
@@ -81,8 +90,8 @@ Two qualifications follow from that measurement:
   live row can carry `0x00D0` (written) while the remnant carries `0x0040` (not written). Recovering that
   remnant zero-fills the run — which is what the file held at that moment — even though the clusters hold
   data now, and a carve reports how many non-zero bytes lie under the zeros it wrote.
-- **A flags word of 0 is unknown, not "unwritten".** The heuristic marker-scan decoder recovers no flags,
-  so its runs carry 0; treating 0 as "not written" would zero real content. Only a positively known flags
+- **A flags word of 0 is unknown, not "unwritten".** A run whose flags word was not recovered carries 0;
+  treating 0 as "not written" would zero real content. Only a positively known flags
   word with bit 0x10 clear marks a run unwritten.
 
 **Records are 8-byte aligned**, so the step from one record to the next is `record_size` rounded up to a
@@ -156,7 +165,7 @@ other, never both.
 | 0x00 | 4 | Inner header size (u32) | Typically 0x88 (all versions) |
 | 0x0C | 4 | Summary size (u32) | 0x200 on v3.14+, **0x1A0** on v3.4–v3.10 (the inline-form $DATA record uses 0x30) |
 | 0x2C | 2 | Flags offset (u16) | 0x28: the stream flags are at 0x28 + this value |
-| 0x30 | 8 | Total allocated (u64) | The file's whole allocation, blocks shared with a snapshot included |
+| 0x30 | 8 | Total allocated (u64) | The file's whole allocation, blocks shared with a snapshot and a sparse file's holes included |
 | 0x38 | 8 | Stream size (u64) | Logical file size |
 | 0x40 | 8 | Valid data length (u64) | -- |
 | 0x48 | 8 | Disk allocated (u64) | What this stream's own extents cover (see below) |
@@ -214,13 +223,13 @@ separate word.
 
 Rows are addressed by that **trailing index** of 4-byte slots — a 2-byte row offset plus a 2-byte word: on an
 extent map whose node carries bit 0x8, the index word is the row's file VCN minus the node's base (`+0x18`), so the
-VCN itself when the base is 0; without the bit it is `0xFFFF`. Read the file VCN from inside the row. Worked case, on a v3.7 volume: OID 0x701, sub_id 0x1000, count 1, key-index
+VCN itself when the base is 0; without the bit it is `0xFFFF`. Read the file VCN from inside the row. Worked case, on a v3.7 volume: the extent node of a file in directory 0x701, sub_id 0x1000, count 1, key-index
 bytes `28 00 ff ff` — row offset 0x28, the word 0xFFFF, and that row's file VCN is 0 with run 1.
 
 Two further consequences for anyone walking these rows:
 
 * **The extent area is not `0x28 + 24 × count`.** The node header's `+0x04` disagrees with that formula on
-  **about one extent-node header in five**. On a SHA-256 volume, OID 0x707's header says count 2 and end
+  **about one extent-node header in five**. On a SHA-256 volume, the header of a file's extent node in directory 0x707 says count 2 and end
   `0x70`, and the area holds **three** 24-byte slots (`0x28`, `0x40`, `0x58`) of which the key index lists
   only two — the slot at `0x28` is **unindexed**.
 * **Rows are not a contiguous array in key-index order** on **about half the multi-row nodes**.
@@ -250,23 +259,22 @@ the file as though it were the current one.
 
 Every extent map is the same B+-tree node. forefst has three readings of it and tries them in this order:
 
-1. the node walk through the key index, as described above;
-2. an embedded index-array reading — on a v3.4 record, whose `$DATA` key carries no instance marker, this is
-   the reading that answers;
+1. the node walk through the key index, as described above, on both `$DATA` key forms (the v3.4 key carries no
+   instance marker);
+2. an embedded index-array reading;
 3. a positional reading of the rows as a contiguous array.
 
-The node walk decodes nearly every extent-backed stream and the index-array reading the rest (the 3.4
-records); the positional reading decodes none. A share is a property of the order the readings are tried in,
-not of the volume.
+The node walk decodes every extent-backed stream in our tests; the two other readings answer only where it gives no map.
+A share is a property of the order the readings are tried in and of what each reads, not of the volume.
 
 **Where the `$DATA` holder sits** is a separate question:
 
-| holder location | how common |
+| holder location | share (our tests) |
 |---|---|
-| the object's embedded attribute tree | common |
-| a separate record in the home object's tree | common |
-| a separate record in the directory's own tree | common |
-| inline in the name row | rare |
+| the object's embedded attribute tree | ~38 % |
+| a separate record in the home object's tree | ~35 % |
+| a separate record in the directory's own tree | ~25 % |
+| inline in the name row | ~2 % |
 
 A reader cannot choose how to parse a map from where the record lives: it reads the node the record contains.
 
@@ -324,12 +332,12 @@ same as a file's own zeros; `extract` names such ranges — see the note on imag
 ## Evidence
 
 The reading shares are measured through the shipped order (node walk, then index array, then positional
-array) over every readable test volume; a few streams were not attributed to a reading. A share measured under
-another order is a different number, so any figure must name the order it was taken under.
+array) over every readable test volume. A share measured under another order, or with other versions of the
+readings, is a different number, so any figure must name the order and the tool it was taken under.
 
 An extent map's holder can sit in four places: the object's embedded attribute tree, a separate record in the home
 object's tree, a separate record in the directory's own tree, or inline in the name row; the first three are all
-common, the inline form is rare, and a map can outgrow one node.
+common (25-40 %), the inline form is rare (~2 %), and a map can outgrow one node.
 
 The extent record's fixed part (VLCN at `0x00`, flags at `0x08`, record size at `0x0A`, file VCN at `0x0C`,
 run length at `0x14`) is decoded from the disk and corroborated in the driver: `CmsStream::LookupAllocation`

@@ -12,12 +12,12 @@ given, `whole-decompilation line`.
 The driver parses a leaf row header like this (26100.9818 `GetObjectRecordOfIdentifier`, export lines 81-87 =
 whole file 66855-66861; the same in 29574 export lines 53-56):
 
-    uStack_84 = *(ushort *)(local_38 + 8);                          // +0x08 u16 flags
-    if ((uStack_84 & 0x40) == 0) {
-      local_78 = *(uint *)(local_38 + 0xc);                         // +0x0C u32 value length
-      puStack_80 = (uint *)((ulonglong)*(ushort *)(local_38 + 4) + local_38);   // key = row + u16(+0x04)
-      local_88 = (uint)*(ushort *)(local_38 + 6);                   // +0x06 u16 key length
-      lStack_70 = (ulonglong)*(ushort *)(local_38 + 10) + local_38; // value = row + u16(+0x0A)
+    tmp_84 = tmp_38[+8] (u16);                          // +0x08 u16 flags
+    if ((tmp_84 & 0x40) == 0) {
+      tmp_78 = tmp_38[+0xc] (u32);                         // +0x0C u32 value length
+      tmp_80 = (tmp_38[+4] (u16) + tmp_38);   // key = row + u16(+0x04)
+      tmp_88 = tmp_38[+6] (u16);                   // +0x06 u16 key length
+      tmp_70 = tmp_38[+10] (u16) + tmp_38; // value = row + u16(+0x0A)
 
 All 8 rows have flags 0 (bit 0x40 clear), key at 0x10 (16 bytes), value at 0x20, and value offset + value length
 = the stated row size (8/8). The key is 16 bytes (two u64; the second is the object id).
@@ -44,18 +44,18 @@ represented in the sample):
 Which driver build last wrote any row is not determinable from these bytes.
 
 What every located writer stores in value bytes 0x00..0x17 (the context both ranges sit in), e.g. 26100.9818
-`ConstructObjectRecord` whole file 133929-133937 (export 46-54); `puVar3` = the value pointer (`_CmsRow + 0x18`):
+`ConstructObjectRecord` whole file 133929-133937 (export 46-54); `v3` = the value pointer (`_CmsRow + 0x18`):
 
-    *puVar3 = 0;                                   // value 0x00..0x07 = 0   (8-byte store)
-    puVar3[1] = 0;                                 // value 0x08..0x0F = 0   (8-byte store)
-    puVar3[2] = 0;                                 // value 0x10..0x17 = 0   (8-byte store)
-    *(undefined1 *)puVar3 = 2;                     // value 0x00 = 2         (1-byte store)
-    *(undefined4 *)(puVar3 + 1) = 0x18;            // value 0x08 = 0x18      (4-byte store)
-    *(undefined4 *)((longlong)puVar3 + 0xc) = 0x30;// value 0x0C = 0x30      (4-byte store)
-    *(uint *)(puVar3 + 2) = uVar1 + 0x48;          // value 0x10 = checksum length + 0x48
-    *(uint *)((longlong)puVar3 + 0x14) = local_28; // value 0x14 = payload length
-    *(undefined8 *)(lVar2 + 0x18) = param_6;       // value 0x18 = u64 (the LSN argument)
-    memmove((void *)(lVar2 + 0x20),param_4,(ulonglong)uVar1 + 0x28);   // page reference, checksum length + 0x28 bytes
+    *v3 = 0;                                   // value 0x00..0x07 = 0   (8-byte store)
+    v3[1] = 0;                                 // value 0x08..0x0F = 0   (8-byte store)
+    v3[2] = 0;                                 // value 0x10..0x17 = 0   (8-byte store)
+    [v3] (u8) = 2;                     // value 0x00 = 2         (1-byte store)
+    v3[+1] (u32) = 0x18;            // value 0x08 = 0x18      (4-byte store)
+    v3[+0xc] (u32) = 0x30;// value 0x0C = 0x30      (4-byte store)
+    v3[+2] (u32) = v1 + 0x48;          // value 0x10 = checksum length + 0x48
+    v3[+0x14] (u32) = tmp_28; // value 0x14 = payload length
+    v2[+0x18] (u64) = arg6;       // value 0x18 = u64 (the LSN argument)
+    memmove((v2 + 0x20),arg4,v1 + 0x28);   // page reference, checksum length + 0x28 bytes
 
 What the readers use (no reader touches 0x04..0x07 or 0x0C..0x0F, section 3):
 - v+0x08 (u32) as an offset: u64 at `value + u32(v+0x08)` (returned as the record's LSN) and the page reference at
@@ -66,43 +66,43 @@ What the readers use (no reader touches 0x04..0x07 or 0x0C..0x0F, section 3):
 
 (a) Width and type as the code reads/writes it. No store addresses value+0x04 on its own. The four bytes are
 written only as part of the 8-byte zero store `*puVarN = 0;` that covers value 0x00..0x07; the following 1-byte
-store `*(undefined1 *)puVarN = 2;` rewrites byte 0x00 only. So the code writes 0x04..0x07 = 0 and imposes no width
+store `[puVarN] (u8) = 2;` rewrites byte 0x00 only. So the code writes 0x04..0x07 = 0 and imposes no width
 or type on them: they could be the upper half of a u64 at 0x00, a separate u32, or unused bytes after a u8 at 0x00.
 No reader exists to decide it.
 
 (b) Writers (every located build; same statements in each):
 - 17134 `CmsObjectTable::FormatObjectRecord` (export FormatObjectRecord/17134.c:23 and :28 = whole file 2092, 2097):
-  `*puVar1 = 0;` ... `*(undefined1 *)puVar1 = 2;`. Reached from `ConstructObjectRecord` (whole 2064), whose callers
+  `*v1 = 0;` ... `[v1] (u8) = 2;`. Reached from `ConstructObjectRecord` (whole 2064), whose callers
   are `PreCowIdentifier` (2182), `AddIdentifierAtLcn` (2238), `UpdateIdentifierLcn` (2325; called by
   `UpdateObjectTableWorker`, 65060).
 - 26100.8115 / .8521 / .8972 / .9444 / .9549 / .9711 / .9818 `CmsObjectTable::ConstructObjectRecord`
-  (export :46 `*puVar3 = 0;`, :49 `*(undefined1 *)puVar3 = 2;`; whole 26100.9818 133929, 133932). Callers in
+  (export :46 `*v3 = 0;`, :49 `[v3] (u8) = 2;`; whole 26100.9818 133929, 133932). Callers in
   26100.9818: `AddIdentifierAtLcn` (232475), `CommitBoundSetUpdate` (75174).
 - 26100.8115 ... .9818 and .9974 `CmsBPlusTable::UpdateObjectTableWorker` (inline copy of the same layout;
-  export :87 / :90, 9974 :81 / :84; whole 26100.9818 52378, 52381): `*puVar6 = 0;` `*(undefined1 *)puVar6 = 2;`.
+  export :87 / :90, 9974 :81 / :84; whole 26100.9818 52378, 52381): `*v6 = 0;` `[v6] (u8) = 2;`.
 - 29574 / 29659 / 29683 `ConstructObjectRecord` (export 29574.c:88/:91 = whole 117614/117617; 29659.c:83/:86;
   29683.c:85/:88) and `UpdateObjectTableWorker` (29574.c:129/:132 = whole 119417/119420; 29659.c:153/:156;
   29683.c:155/:158).
 - 26100.9974: `ConstructObjectRecord` not located in the export; only `UpdateObjectTableWorker` was.
 
 Readers: none found. The readers of this value read only +0x08, +0x10, +0x14 (and fields inside the page reference):
-- 17134 `GetDurableLsnFromRow` (whole 1710-1716): `if (*(uint *)(in_R8 + 0x10) < 0x35) ... = 0; else ... *(uint
-  *)(*(longlong *)(in_R8 + 0x18) + 8) + *(longlong *)(in_R8 + 0x18)` - selects on the value LENGTH, reads +0x08.
-- 17134 `GetLcnWithChecksumFromRow` (1693-1694): `if (0x34 < *(uint *)(param_1 + 0x10)) return p_Var1 + (ulonglong)
-  *(uint *)(p_Var1 + 8) + 8;`.
-- 17134 `GetPayloadBufferFromRow` (1734-1746): `puVar2[5]` (+0x14), `puVar2[4]` (+0x10); short-row branch +0xA8/+0xAC.
+- 17134 `GetDurableLsnFromRow` (whole 1710-1716): `if (reg_R8[+0x10] (u32) < 0x35) ... = 0; else ... [reg_R8[+0x18] (u64) + 8] (u32)
+  + reg_R8[+0x18] (u64)` - selects on the value LENGTH, reads +0x08.
+- 17134 `GetLcnWithChecksumFromRow` (1693-1694): `if (0x34 < arg1[+0x10] (u32)) return v1 + 
+  v1[+8] (u32) + 8;`.
+- 17134 `GetPayloadBufferFromRow` (1734-1746): `v2[5]` (+0x14), `v2[4]` (+0x10); short-row branch +0xA8/+0xAC.
 - 17134 `GetObjectRecordOfIdentifier` (2708-2714), `GetLastFlushedLsnOfIdentifier` (197678), `GetObjectRecordPayload`
   (197735): only through the three helpers above.
 - 26100.9818 `GetObjectRecordOfIdentifier` (export 101, 106, 107, 122, 124, 126 = whole 66875, 66880, 66881, 66896,
-  66898, 66900): `uVar11 = (ulonglong)*(uint *)(lStack_70 + 8);`, `if (*(uint *)(uVar11 + 0x2c + lStack_70) ==
-  uVar13)`, `puVar1 = (undefined8 *)(uVar11 + 8 + lStack_70);`, `... *(undefined8 *)((ulonglong)*(uint *)(lVar8 + 8)
-  + lVar8);`, `iVar2 = *(int *)(lVar8 + 0x14);`, `uVar13 = *(uint *)(lVar8 + 0x10);`. Same in every 26100 and
-  Insider export of this function (29574.c:64-112; 29659.c reads `pSVar14 + u32(+8) + 0xc` = page-reference +4,
+  66898, 66900): `v11 = tmp_70[+8] (u32);`, `if ([v11 + 0x2c + tmp_70] (u32) ==
+  v13)`, `v1 = (v11 + 8 + tmp_70);`, `... *(v8[+8] (u32)
+  + v8);`, `v2 = v8[+0x14] (u32);`, `v13 = v8[+0x10] (u32);`. Same in every 26100 and
+  Insider export of this function (29574.c:64-112; 29659.c reads `v14 + u32(+8) + 0xc` = page-reference +4,
   not value +0x0C).
-- 26100.9818 `GetLastFlushedLsnOfIdentifier` (whole 233050): `*(uint *)(local_40 + 8)`.
-- 26100.9818 `GetObjectRecordPayload` (whole 233104-233105): `*(uint *)(local_50 + 0x14)`, `*(uint *)(local_50 + 0x10)`.
+- 26100.9818 `GetLastFlushedLsnOfIdentifier` (whole 233050): `tmp_40[+8] (u32)`.
+- 26100.9818 `GetObjectRecordPayload` (whole 233104-233105): `tmp_50[+0x14] (u32)`, `tmp_50[+0x10] (u32)`.
 - 26100.9818 `ConstructObjectRecord`, re-using an existing row (whole 133911-133915): `+ 8`, `+ 0x14`, `+ 0x10` only.
-- 29574 `FUN_1401fa1d6` (split-off of `GetObjectRecordOfIdentifier`, whole 489379ff): `+8`, `+0x14`, `+0x10` only.
+- 29574 `func@1401fa1d6` (split-off of `GetObjectRecordOfIdentifier`, whole 489379ff): `+8`, `+0x14`, `+0x10` only.
 None of them reads value+0x00 either (no check of the byte 2).
 
 (c) Bytes: R1 = 00 00 00 00 in all 8 rows (rows 1-8; both writer layouts; CRC64 and SHA-256 references; 4 KiB and
@@ -122,13 +122,13 @@ driver read goes).
 
 ## 2. R2 = value bytes 0x0C..0x0F
 
-(a) Width and type as the code writes it: a 4-byte store of the constant 0x30, `*(undefined4 *)((longlong)puVarN +
+(a) Width and type as the code writes it: a 4-byte store of the constant 0x30, `[puVarN] (u32) +
 0xc) = 0x30;` (u32 at value+0x0C), after `puVarN[1] = 0;` has zeroed value 0x08..0x0F. The value never depends on
 anything: not on the volume's checksum length (which sizes the page reference and sets v+0x10), not on the payload
 length, not on the build. No read was found, so there is no read width.
 
 (b) Writers (every located build):
-- 17134 `FormatObjectRecord` export :24 `puVar1[1] = 0;`, :30 `*(undefined4 *)((longlong)puVar1 + 0xc) = 0x30;`
+- 17134 `FormatObjectRecord` export :24 `v1[1] = 0;`, :30 `v1[+0xc] (u32) = 0x30;`
   (whole 2093, 2099). In this build the page reference area is 0xA8 bytes (value 0x20..0xC7, 21 qwords copied at
   whole 2103-2132) and v+0x10 = 200, but v+0x0C is still 0x30.
 - 26100.8115 / .8521 / .8972 / .9444 / .9549 / .9711 / .9818 `ConstructObjectRecord` export :47 and :51
@@ -144,11 +144,11 @@ length, not on the build. No read was found, so there is no read width.
 Readers: none found (same reader set as R1 above; each reads v+0x08, v+0x10, v+0x14 and fields inside the page
 reference, never v+0x0C). In particular, where the driver needs the extent of what starts at v+0x08, it does not
 use v+0x0C: it takes the page reference at `value + u32(v+0x08) + 8` and sizes it from the reference's own +0x24
-(17134 GetObjectRecordOfIdentifier whole 2709: `memcpy(param_3,_Src,(ulonglong)*(uint *)(_Src + 0x24) + 0x28);`;
+(17134 GetObjectRecordOfIdentifier whole 2709: `memcpy(arg3,_Src,_Src[+0x24] (u32) + 0x28);`;
 26100.9818/29574 check `u32(value + u32(v+8) + 0x2c)` against a volume-derived value and copy the checksum by that
 length, export 9818:106-120, 29574:73-102). The other `+ 0xc` reads in these functions are on the row HEADER (value
-length, section 0), on a `_CmsData` (`SetObjectRecordPayload` param_2) or on a 16-byte identifier
-(`SetMinimumNewObjectId` param_1), not on the value.
+length, section 0), on a `_CmsData` (`SetObjectRecordPayload` arg2) or on a 16-byte identifier
+(`SetMinimumNewObjectId` arg1), not on the value.
 
 (c) Bytes, tested row by row:
 - Reading "u32 constant 0x30 at value+0x0C": rows 1-8 all 0x00000030 -> 8/8 consistent, across both writer layouts
@@ -184,9 +184,9 @@ distance to the payload. It is a writer constant whose meaning the code does not
    ObjectTable/ObjectRecord/Identifier in its name from the `.decomp.index.tsv` sidecars; read in full every one that
    dereferences an object-table row value (listed in section 1 b) and the callers of the record builders
    (`CommitBoundSetUpdate`, `AddIdentifierAtLcn`, `PreCowIdentifier`, `UpdateIdentifierLcn`, `UpdateObjectTable*`).
-3. Scripted scan of every function in the three whole decompilations for the idiom `*(uint *)(X + 8) + X` (the
+3. Scripted scan of every function in the three whole decompilations for the idiom `X[+8] (u32) + X` (the
    record's LSN locator): 7 functions (ConstructObjectRecord, GetObjectRecordOfIdentifier,
-   GetLastFlushedLsnOfIdentifier in 26100.9818 and 29574, plus 29574 FUN_1401fa1d6); none touches X+4 or X+0xC.
+   GetLastFlushedLsnOfIdentifier in 26100.9818 and 29574, plus 29574 func@1401fa1d6); none touches X+4 or X+0xC.
 4. `rg` for comparisons of `+ 0xc)` with 0x30, for `+ 8) == / != 0x18`, for reads of `(*(row + 0x18)) + 0xc / + 4`
    (hits only in generic `CreateIndex` / I/O code), and for lines reading both `X + 8` and `X + 0xc` (none
    object-record related).

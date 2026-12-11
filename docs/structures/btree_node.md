@@ -13,18 +13,23 @@ sorted key index.
 
 ## B+-tree row header (16 bytes)
 
-Each row in the data area begins with this header. The header points to where the key and value live within the
-row; both are measured from the start of the row.
+Each row in the data area begins with this header, except a row with flag `0x40` (the short-header form, below the
+table). The header points to where the key and value live within the row; both are measured from the start of the
+row.
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | Row size (u32) | Total byte size of the row, pad8(value offset + value length), used as the stride to the next row; the value region is always last (0x70 is a common size, not a flag) |
 | 0x04 | 2 | Key offset (u16) | Byte offset from row start to key data |
 | 0x06 | 2 | Key length (u16) | — |
-| 0x08 | 2 | Flags (u16) | Bit `0x4`: the row was removed from the key index, by a delete or by an update that replaced it (not necessarily a deleted file). The row stays in the data area, or past its high-water when it was the last one; every unlisted row in the data areas of the test corpus carries the bit, and no listed row does. Bits `0x1` and `0x2` occur on listed rows |
+| 0x08 | 2 | Flags (u16) | Bit `0x40`: the row has the short-header form (below). Bit `0x4`: the row was removed from the key index, by a delete or by an update that replaced it (not necessarily a deleted file). The row stays in the data area, or past its high-water when it was the last one; every unlisted row in the data areas of the test corpus carries the bit, and no listed row does. Bits `0x1` and `0x2` occur on listed rows |
 | 0x0A | 2 | Value offset (u16) | Byte offset from row start to value data |
-| 0x0C | 2 | Value length (u16) | — |
-| 0x0E | 2 | Reserved (u16) | 0 |
+| 0x0C | 4 | Value length (u32) | In the common form (flag `0x40` clear). Every value on the test corpus is below 64 KiB, so its upper half reads 0 |
+
+**Two row forms, chosen by row flag `0x40`.** The common form starts with the 16-byte header above. The
+**short-header form**, used by the leaf rows of a file's extent map (its index rows use the common form), has no key
+offset, key length or value length: its key is the 12 bytes at `+0x0C`, its value is the row itself, and the u16 at
+`+0x0A` gives its length. The 24-byte extent entry is such a row ([Extent descriptors](extent_descriptors.md)).
 
 Rows are written sequentially in insertion order (not necessarily sorted); the sorted key index below restores
 order for lookups.
@@ -42,7 +47,7 @@ describes *one page* of it. They overlap in offsets and disagree in meaning:
 | +0x00 | offset from here to the node header — this is what locates `thoff` | — |
 | +0x04 | descriptor size, `0x28` — **a `u16`, not a `u32`** | The low half is `0x0028`, the descriptor's size; the upper half (+0x06) is a separate field: the table schema's value, stamped when the root is made (`0xE010` on the allocator roots, 1 on the directory, security, volume-information and reparse tables, 0 on the others). Reading the whole `u32` as the size is wrong whenever +0x06 is not 0 |
 | +0x0C | **the table's schema id** (`0xe0c0` Container Table, `0xe030` Object Table, `0x130` directory …) | node level: 0 = leaf |
-| +0x14 | a u16 the driver requires to equal the volume's checksum type (2 on most volumes; 4 on a SHA-256 volume -- on root pages and in embedded records), then at +0x16 a u16 integrity setting | rows on **this page** |
+| +0x14 | a u16 the driver requires to equal the volume's checksum type (2 on most volumes; 4 on a SHA-256 volume -- on root pages and in embedded records), then at +0x16 a u16, the table's integrity-stream checksum type (0 when the table has none) | rows on **this page** |
 | +0x18 | **the count of pages below the root**: 0 for a one-page tree, the leaves on a two-level tree, the leaves and the inner pages on a deeper one | the base of the node's keys when `+0x0D` carries bit 0x8 (each key-index entry's upper u16 is then its row's key minus this value). Without the bit it is normally 0; the exception known: an allocator leaf on a volume of an older format can carry a value without the bit, whose meaning is not read. It is non-zero on pages of the allocator and Block Refcount trees, leaves and inner pages, and on some extent maps held inside a file's record |
 | +0x20 | **row count for the whole table** | end of the row-pointer array |
 
@@ -61,11 +66,11 @@ when you are walking one page.
 | 0x00 | 4 | Offset to the node header | `thoff` = page + 0x50 + this value: the node header follows the table's root data |
 | 0x04 | 2 | Descriptor size | 0x28 (40 bytes) |
 | 0x06 | 2 | Schema value | the table schema's value, stamped when the root is made (0xE010 on the allocator roots); a Windows 10 driver refuses a root whose value differs from its schema's |
-| 0x08 | 4 | Flags | 1; the driver maps bits 0x2, 0x4 and 0x8 into the table's state (none set on any root page measured) |
+| 0x08 | 4 | Flags | 1; the driver maps bits 0x2, 0x4 and 0x8 into the table's state (none set on any root page measured). Bit 0x2 turns the table's checksum enforcement off (set together with the integrity type below) |
 | 0x0C | 4 | Schema id | the table's schema (0xe0c0 Container Table, 0xe030 Object Table, 0x130 directory, …) |
 | 0x10 | 4 | Schema id (copy) | the same value as 0x0C |
 | 0x14 | 2 | Checksum type | must equal the volume's checksum type: 2 (CRC64) on most volumes, 4 (SHA-256) on a SHA-256 volume |
-| 0x16 | 2 | Integrity setting | the table's integrity setting; the driver requires a value below 0xFF |
+| 0x16 | 2 | Integrity checksum type | the table's integrity-stream checksum type, 0 when the table has none (a type, not a flag; the driver requires a value below 0xFF). On a CRC64 volume it follows the cluster size: 1 (CRC32-C) with 4 KiB clusters, 2 (CRC64) otherwise |
 | 0x18 | 8 | Pages below the root | every page of the tree below the root: 0 for a one-page tree, the leaves on two levels, the leaves and the inner pages on three |
 | 0x20 | 8 | Row count | the rows of the whole table, incremented at each insert. On a volume formatted at 3.4 it can read one higher than the rows: the Windows 10 driver's row delete restores the count when it was below 2 |
 

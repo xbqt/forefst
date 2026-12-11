@@ -16,5 +16,5 @@ trash_table.md	system-table	OID 0x0D	—	0xe0d0	Asynchronous deletion queue
 volume_info.md	system-table	OID 0x500 / 0x501	—	0x150	Volume label, timestamps, version flags	
 security_descriptors.md	system-table	OID 0x530	—	— (stream)	Central SecurityId → owner / DACL / SACL store	
 reparse_points.md	system-table	OID 0x540 / 0x541	—	0x160	Global reparse-point index (by tag + file reference)	
-forefst.md	tool					Unified forensic tool (subcommand CLI): files (CSV/body/json/jsonl, --filter, --deleted, --timestomp, --cow-before) · summary · search · details · forensic suite (usn·mlog·timeline·timestomp·extract·security·reparse·deleted·snapshots·integrity·export·dataruns)
-refsanalysis.md	tool					Structure/lab tool: Quick (summary·summary++·all) · Content (files·attributes·details) · Structure (boot·supb·chkp·objects·schema·parentchild·containers·upcase·oid30) · Repair (bootedit). Forensic commands moved to forefst.
+forefst.md	tool					Unified forensic tool (subcommand CLI): files (CSV/body/json/jsonl, --filter, --deleted, --timestomp, --cow-before) · summary · search · details · forensic suite (usn·mlog·timeline·timestomp·extract·security·reparse·deleted·snapshots·integrity·export·dataruns) · structure (boot … heat · all)
+refsanalysis.md	tool					The tool built during the master's thesis to analyse the structures, archived at 1.14.0: Quick (summary·summary++·all) · Content (files·attributes·details) · Structure (boot·supb·chkp·objects·schema·parentchild·containers·upcase·oid30, now forefst's structure) · Repair (bootedit).

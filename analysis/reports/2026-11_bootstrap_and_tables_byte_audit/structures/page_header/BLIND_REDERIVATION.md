@@ -70,16 +70,16 @@ logic, `norm_sha256_16` group A/a across every 26100.x build read):
 
 - `analysis/reports/v1.14.2/driver_export/page_header/FormatPageHeader/17134.c:22-24`:
   ```
-  uVar1 = *(undefined8 *)(param_2 + 8);
-  *(undefined8 *)(param_1 + 0x20) = *(undefined8 *)param_2;
-  *(undefined8 *)(param_1 + 0x28) = uVar1;
+  v1 = arg2[+8] (u64);
+  arg1[+0x20] (u64) = [arg2] (u64);
+  arg1[+0x28] (u64) = v1;
   ```
 - `analysis/reports/v1.14.2/driver_export/page_header/FormatPageHeaderInternal/26100.9818.c:34-36`
   (identical in `26100.8115.c:34-36`, `29574.c:` matching lines, `29659.c:` matching lines):
   ```
-  uVar1 = *(undefined8 *)(param_2 + 8);
-  *(undefined8 *)(param_1 + 0x20) = *(undefined8 *)param_2;
-  *(undefined8 *)(param_1 + 0x28) = uVar1;
+  v1 = arg2[+8] (u64);
+  arg1[+0x20] (u64) = [arg2] (u64);
+  arg1[+0x28] (u64) = v1;
   ```
 
 Also written by `CmsVolume::FormatSuperPageHeader` (single-physical-LCN "super" pages;
@@ -87,33 +87,33 @@ located in 26100.x and Insider builds, not located in 17134 under this name â�
 `FormatPageHeader` with the same tuple convention for every page type):
 - `analysis/reports/v1.14.2/driver_export/page_header/FormatSuperPageHeader/26100.9818.c:24-25`:
   ```
-  *(__int64 *)(param_1 + 0x20) = param_2;
-  *(undefined8 *)(param_1 + 0x28) = 0;
+  arg1[+0x20] (u64) = arg2;
+  arg1[+0x28] (u64) = 0;
   ```
-  Here `param_2` is a single `__int64` LCN (not a tuple pointer) and 0x28 is hard-zeroed.
+  Here `arg2` is a single `__int64` LCN (not a tuple pointer) and 0x28 is hard-zeroed.
 
 Reader: `CmsBPlusTable::CheckPage`, all builds (17134 through 29683):
 - `analysis/reports/v1.14.2/driver_export/page_header/CheckPage/26100.9818.c`
   (from the printed body, the `memcmp` line):
-  `iVar10 = memcmp(piVar5 + 8,param_1,0x20);` â€” `piVar5` is declared `int *`, so
-  `piVar5 + 8` is byte offset 0x20 of the in-memory header; the call compares the
+  `v10 = memcmp(v5 + 8,arg1,0x20);` â€” `v5` is declared `int *`, so
+  `v5 + 8` is byte offset 0x20 of the in-memory header; the call compares the
   **whole 0x20-0x3F range** (32 bytes, which contains R2) against the reference tuple
-  (`param_1`) used to fetch the page, and the page is accepted only if this `memcmp`
+  (`arg1`) used to fetch the page, and the page is accepted only if this `memcmp`
   returns 0 (combined with the `"MSB+"` signature check and the `0xC` generation check
   on the same lines).
 - `analysis/reports/v1.14.2/driver_export/page_header/CheckPage/17134.c`:
-  `iVar4 = memcmp(piVar3 + 8,param_2 + 8,0x20);` â€” same 0x20-byte compare of the same
+  `v4 = memcmp(v3 + 8,arg2 + 8,0x20);` â€” same 0x20-byte compare of the same
   range, on the 17134 build.
 
-Origin of the tuple being written (where `param_2`/the reference argument comes from):
+Origin of the tuple being written (where `arg2`/the reference argument comes from):
 `CmsVolume::MakePageResident`, 26100.9818, line 613-615
 (`analysis/reports/v1.14.2/driver_export/page_header/MakePageResident/26100.9818.c:613-615`):
 ```
 FormatPageHeaderInternal
-          (this,*(_SmsPageHeader **)(param_3 + 0x68),(_LCN_TUPLE *)param_3,
-           (SmsBigIdentifier *)(local_1c0 + 0x178),0x2b42534d);
+          (this,arg3[+0x68],arg3,
+           (tmp_1c0 + 0x178),0x2b42534d);
 ```
-`param_3` is the `SmsPage` object being bound to the page; `(_LCN_TUPLE *)param_3` is the
+`arg3` is the `SmsPage` object being bound to the page; `arg3` is the
 page object's own lookup key, i.e. the same 4-LCN reference tuple that the caller used to
 request this page. This is the code-side explanation for why the blind input's "the
 reference's LCN values" land verbatim in the header.
@@ -121,7 +121,7 @@ reference's LCN values" land verbatim in the header.
 ### (b) Where the value comes from / what a reader does with it
 
 R2 is **not independently sourced** â€” it is the 2nd 8-byte word of a 32-byte parameter
-(`_LCN_TUPLE const & param_2`, a Ghidra/PDB-named union, 4x u64) that `FormatPageHeaderInternal`
+(`_LCN_TUPLE const & arg2`, a Ghidra/PDB-named union, 4x u64) that `FormatPageHeaderInternal`
 / `FormatPageHeader` copies verbatim into header bytes 0x20-0x3F (0x20â†0, 0x28â†1, 0x30â†2,
 0x38â†3 of the tuple). The tuple itself is the reference the caller is currently using to
 reach/bind this page (traced one level further back into `MakePageResident`, where it is
@@ -196,8 +196,8 @@ Writer â€” all builds, same two formatter functions as R2:
 
 - `analysis/reports/v1.14.2/driver_export/page_header/FormatPageHeader/17134.c:19-20`:
   ```
-  *(undefined4 *)(param_1 + 0xc) = *(undefined4 *)(this + 0xb38);
-  *(undefined8 *)(param_1 + 0x10) = *(undefined8 *)(this + 0x670);
+  arg1[+0xc] (u32) = this[+0xb38] (u32);
+  arg1[+0x10] (u64) = this[+0x670] (u64);
   ```
   (direct 8-byte field read, 17134 does not call a wrapper here).
 
@@ -205,22 +205,22 @@ Writer â€” all builds, same two formatter functions as R2:
   (identical in `26100.8115.c:30-31`, `26100.8521/8972/9444/9549/9711/9974` share the same
   `norm_sha256_16` group):
   ```
-  _Var3 = GetCurrentCheckpointVirtualClock(this);
-  *(__int64 *)(param_1 + 0x10) = _Var3;
+  v3 = GetCurrentCheckpointVirtualClock(this);
+  arg1[+0x10] (u64) = v3;
   ```
 - `analysis/reports/v1.14.2/driver_export/page_header/FormatPageHeaderInternal/29574.c` (direct field, no wrapper call, same as 17134):
   ```
-  *(undefined8 *)(param_1 + 0x10) = *(undefined8 *)(this + 0x840);
+  arg1[+0x10] (u64) = this[+0x840] (u64);
   ```
 - `analysis/reports/v1.14.2/driver_export/page_header/FormatPageHeaderInternal/29659.c` (direct field):
   ```
-  *(undefined8 *)(param_1 + 0x10) = *(undefined8 *)(this + 0x810);
+  arg1[+0x10] (u64) = this[+0x810] (u64);
   ```
 - `FormatSuperPageHeader/26100.9818.c:20-21` (single-LCN pages, e.g. the checkpoint record
   itself and the other roots formatted by this routine):
   ```
-  _Var1 = GetCurrentCheckpointVirtualClock(this);
-  *(__int64 *)(param_1 + 0x10) = _Var1;
+  v1 = GetCurrentCheckpointVirtualClock(this);
+  arg1[+0x10] (u64) = v1;
   ```
 
 `GetCurrentCheckpointVirtualClock` itself, decompiled in full (not just the driver_export
@@ -228,15 +228,15 @@ excerpt) from `analysis/static/decompiled/win11_26100_9818_7113ffc2/refs.decomp.
 ```
 __int64 __thiscall CmsVolume::GetCurrentCheckpointVirtualClock(CmsVolume *this)
 {
-  return *(__int64 *)(this + 0x7f0);
+  return this[+0x7f0] (u64);
 }
 ```
 and the 17134 equivalent free function, `analysis/static/decompiled/win10_e38fe4ac/refs_win10.decomp.c:176677` (`MsGetCurrentCheckpointVirtualClock`):
 ```
-undefined8 MsGetCurrentCheckpointVirtualClock(longlong param_1)
+MsGetCurrentCheckpointVirtualClock(longlong arg1)
 {
-  if (param_1 == 0) { return 0; }
-  return *(undefined8 *)(param_1 + 0x670);
+  if (arg1 == 0) { return 0; }
+  return arg1[+0x670] (u64);
 }
 ```
 confirming `this+0x670` (17134) / `this+0x7f0` (26100.9818) is exactly the field
@@ -249,11 +249,11 @@ Where that cached volume field is itself set, found by following the callee:
 index entry immediately above this address in `win10_e38fe4ac/refs_win10.decomp.index.tsv`
 is `ReadLatestCheckpoint 1c00286b8 45340 1349`):
 ```
-lVar5 = *(longlong *)(this + 0x5a8);
-*(undefined8 *)(this + 0x670) = *(undefined8 *)(lVar5 + 0x60);
+v5 = this[+0x5a8] (u64);
+this[+0x670] (u64) = v5[+0x60] (u64);
 ```
-`lVar5` points to the just-`memcpy`'d, winning checkpoint-record copy (`this+0x5a8`, filled a
-few lines earlier by `memcpy(*(void **)(this + 0x5a8), (void *)local_80[uVar11], ...)` from
+`v5` points to the just-`memcpy`'d, winning checkpoint-record copy (`this+0x5a8`, filled a
+few lines earlier by `memcpy(this[+0x5a8], tmp_80[v11], ...)` from
 whichever checkpoint slot was chosen). So: the volume caches **the chosen checkpoint
 record's own +0x60 field** into `this+0x670`, and every page header's R1 is a copy of that
 cached value as of the moment the page's header was (re)written.
@@ -292,7 +292,7 @@ functions read here; it is a recorded "as-of" stamp, not a validated one.
   than 42/44 the checkpoint shows and one page reads exactly 0 â€” consistent with "never
   reformatted since volume creation, when the cached clock was still 0" but I have no
   code here that proves a freshly-created page's header is zero-initialized for this field
-  versus having genuinely observed clock value 0 (`memset(param_1,0,0x50)` at the top of
+  versus having genuinely observed clock value 0 (`memset(arg1,0,0x50)` at the top of
   `FormatPageHeaderInternal`/`FormatSuperPageHeader` does zero the whole header first, so a
   0 is at least consistent with either explanation and the two are not distinguished by the
   code read). (3) Because `CheckPage` never inspects +0x10, I cannot say from code whether

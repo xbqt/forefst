@@ -43,7 +43,7 @@ def _tree():
 
 TREE = _tree()
 DOCS = os.path.join(TREE, "docs")
-TOOLS = [os.path.join(TREE, "forefst.py"), os.path.join(TREE, "refsanalysis.py")]
+TOOLS = [os.path.join(TREE, "forefst.py"), os.path.join(TREE, os.path.join("archive", "refsanalysis-1.14.0", "refsanalysis.py"))]   # 1.14.3: archived
 README = os.path.join(TREE, "README.md")
 EXCLUDE_NAMES = {"changelog.md"}
 # N592 (1.14.0): only website/content/ is generated (build.py, from the pages above it); website/pages/ holds
@@ -391,6 +391,66 @@ def main():
         "subrecord-value-minus-12": ("| 0x04 | 4 | Data-area size | value length − 12 |",
                                      "| +0x04 | 4 | Data-area size (u32) | Value length minus 12 |"),
         "index72-tag-not-read": "| **0x44** | **4** | **(not decoded)** | **the reparse tag in the 84-byte form; not read on this form** |",
+        # 1.14.3 (phase E): the 1.14.2 page cells and master rows verbatim (analysis/reports/v1.14.3/phaseE/docs_before/,
+        # structure_reference.md.before_1143E)
+        "row-value-length-u16": ("| 0x0C | 2 | Value length (u16) | — |", "| 0x0C | 2 | Value length (u16) | 32 bytes |"),
+        "upgrade-on-open-any-mount": ("An object created under an older format keeps its old id until it is opened on a volume of format 3.6 or later.",
+                                      "An upgraded volume keeps the 3.4 form in directories created before the upgrade."),
+        "desc-16-integrity-setting": ("| 0x16 | 2 | Integrity setting | the table's integrity setting; the driver requires a value below 0xFF |",
+                                      "| 0x16 | 2 | Integrity (u16) | 1 on a file whose data is in extents and carries integrity checksums |",
+                                      "then at +0x16 a u16 integrity setting"),
+        "dirlink-split-type40": "| A pointer; the record was split out into a type-0x40 row in the file's home directory. On a *file* this is the fingerprint of a move or a hard link |",
+        "extent-hdr-600-resident": "| 0x0C | 4 | Flags | u32 | 0xe00 = non-resident extents; 0x600 = resident/empty | NEW |",
+        "b0-named-stream-time": ("| 0x04 | 4 | Version / flags | u32 | | NEW |",
+                                 "| 0x4C | 8 | Snapshot timestamp | FILETIME of snapshot creation — distinct from the file's `$SI` timestamps |"),
+        "ordinal-0-1-reserved": ("- A fresh directory starts at 1 (0/1 reserved); child ordinals are near-contiguous from 2.",
+                                 "assigned ordinal — a small, near-contiguous integer starting from 2 (0 and 1 are reserved). In an index entry it is",
+                                 "- A directory's own row holds the directory's counter, `NextFileId`: the highest ordinal it has assigned"),
+        "si74-next-allocator": ("| 0x74 | 8 | NextStreamSetId | per-file next-stream-set-ID allocator, base 0xF000; non-zero only on a file owning an extra stream set |",
+                                "Stream-set ID allocator (base 0xF000), v3.7+. Only 1 non-zero entry (0xF000) across 525K entries."),
+        "ct-policy-inner-unknown": ("large volumes whose root is an inner node; where the record lives on those is not established.",
+                                    "thresholds and the flags sit at `0xD4`, `0xD8`, `0xDC` and `0xE0` (a driver reading, not measured on disk)."),
+        "mlog-type-u32": "| 0x30 (0xA8) | 4 | **Record type** | **2 = data record** (carries a redo block), **1 = control record** |",
+        "journal-re-created-tool": ("the journal was re-created: its numbering restarted at USN 0 at %s, its first record, with a new id,",
+                                    "the journal was re-created, with a new id, 0x%016x; no record of it survives in $J.",
+                                    "IsMoved: the metadata's values; the change journal was re-created (%s), so the changes made between"),
+        "max-id-same-states": ("| 0x1C | 8 | UsnJournalID | FILETIME-shaped; the same across states of one volume, different between volumes |",
+                               "are, each volume carries a single journal id, and the fields are non-zero only on the volumes with"),
+        # E229 (1.14.3, the maintainer's hold-back of 2026-12-06): the 1.14.3-dev page cells and master row verbatim
+        "chkp-journal-position-clean-dismount": (
+            "| A mount whose checkpoint carries no journal position (one the driver writes at a clean dismount; a volume "
+            "detached without one, for example) | new: the mount's time | kept |",
+            "Some checkpoints carry no area at all (+0x8C = 0): a clean dismount writes it, and a volume imaged while "
+            "mounted, detached without a clean dismount or rebuilt can lack it.",
+            "a lab volume whose journal was restamped at a mount: it was detached without a clean dismount, and"),
+        "journal-clean-reboot-keeps": "A remount or a clean reboot keeps the id and the numbering.",
+        # 1.14.3 (phase F): the 1.14.2 / 1.14.3-dev page cells and tool lines verbatim (analysis/reports/v1.14.3/phaseF/docs_before/, forefst.py.before_1143F)
+        "d1-no-3710-driver": ("no 3.7 to 3.10 driver is held. Snapshot entries are seen only on 3.14 volumes in the corpus |",
+                              "3.14 table. No driver of 3.7–3.13 was read, so the names on those volumes are the 3.14 driver's.",
+                              "(no decompiled driver for this build; opcodes RD-validated, names best-effort).",
+                              "(**3.7, 3.9, 3.10**) are written by Windows 11 21H2, 22H2 and 23H2, whose drivers were not read, so they are"),
+        "e230-lastusn-most-recent": ("`LastUsn` (`$SI+0x40`) names that file's most recent record, and the record is found in the journal",
+                                     "| 0x68 | 8 | LastUsn (u64) | File's last USN = virtual byte offset of its most recent `$UsnJrnl:$J` record (OID 0x520). |"),
+        "e231-fixed-0x140": ("the paired $SI-update in the NEXT 4 KiB LogCore block, whose $SI MACB quartet sits at +0x140. Return that",
+                             "return \"paired $SI update\" if t.get(\"ts_paired\") else \"latest FILETIME of the log payload\""),
+        # 1.14.3 phase F (2026-12-07): the two values measured without a cause, explained (phaseF/explain/), verbatim as
+        # extent_descriptors.md, attributes.md and the dispatcher's ORDER comment stood before
+        "index-array-answers-v34": ("constant 0x000E0080, one read a row the index array does not reference. Every reading stays; the index array is still the only one that answers on v3.4.",
+                                    "2. an embedded index-array reading — on a v3.4 record, whose `$DATA` key carries no instance marker, this is the reading that answers;",
+                                    "The node walk decodes ~99 % of the extent-backed streams in our tests and the index-array reading the rest (~1 %, the 3.4 records); the positional reading decodes none."),
+        "streams-not-attributed": ("array) over every readable test volume; a few streams (< 0.1 %) were not attributed to a reading. A share measured under",
+                                   "55 streams were not attributed to a reading. A share measured under another order is a different number"),
+        "changelate-without-preformat-under-1pct": ("`CHANGE_LATE` occurs **without** `PRE_FORMAT` on < 1 % of the files carrying `CHANGE_LATE`, all on our one real Windows installation.",
+                                                    "| `CHANGE_LATE` | ~22 % | MEDIUM only *without* `PRE_FORMAT` |",
+                                                    "Read as corroboration, the pair would flag ~22 % of our test files and ~95 % of the files of that real Windows volume"),
+        "medium-few-hundred-real-volume": ("Under these tiers that volume's reviewable set is a few hundred HIGH and a few hundred MEDIUM rows, against more than a hundred thousand.",
+                                           "With the tiers above, the reviewable set on that volume is **a few hundred HIGH and a few hundred MEDIUM**, rather than"),
+        # 1.14.3 E239: the usn help and the register as they read before the identity audit
+        "homeoid-containing-directory": ("the ObjectRef `files` gives a file; HomeOID is the containing directory for a file / the object's own OID for a directory",
+                                         "a deleted file's reference (containing-dir OID, FileId) is never re-issued",
+                                         "MLog's `object_id` is a table/path namespace (not the file-OID), so the super-timeline"),
+        "key-len-few-hundred-exceptions": ("Inside an embedded node, `key[0:8]` is the value's length as a little-endian u64, on nearly every row measured (a few hundred exceptions).",
+                                           "- The key rules: `key[0:8]` is the value length on > 99.9 % of the embedded rows in our tests; `key[8:]` is the start"),
     }
     dead = []
     for e in spec:

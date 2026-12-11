@@ -28,7 +28,7 @@ import test_1132_e2a_forms as E2A                        # noqa: E402  (the runn
 
 F = E2A.F
 CLASSES = set(F.MLOG_FILE_OPS) | set(F.MLOG_LOW_LEVEL)
-SOURCES_MLOG = {"latest FILETIME of the log payload", "paired $SI update"}
+SOURCES_MLOG = {"latest FILETIME of the log payload", "next log record's $SI update"}   # T1 (1.14.3): the label
 SOURCES_TIMELINE = SOURCES_MLOG | {"USN record", "$SI field"}
 
 
@@ -137,7 +137,7 @@ def test_n189_1_the_time_is_the_payloads_latest(outs):
 def test_mlog_time_source_unit():
     assert F.mlog_time_source({"ts_str": ""}) == ""
     assert F.mlog_time_source({"ts_str": "2026-05-16T16:55:20.9805996Z"}) == "latest FILETIME of the log payload"
-    assert F.mlog_time_source({"ts_str": "2026-05-16T16:55:20.9805996Z", "ts_paired": True}) == "paired $SI update"
+    assert F.mlog_time_source({"ts_str": "2026-05-16T16:55:20.9805996Z", "ts_paired": True}) == "next log record's $SI update"
 
 
 def test_q_c_file_selects_a_files_mlog_events(tmp_path):
@@ -154,4 +154,6 @@ def test_q_c_file_selects_a_files_mlog_events(tmp_path):
     want = {(r["Name"], r["PathToday"]) for r in _csv(out) if lo in (r["PathToday"] or r["Name"]).lower() and r["Timestamp"]}
     rc, tl, err = E2A._run(E2A._F, img, ["timeline", "--csv", "--source", "MLOG", "--file", nm], str(tmp_path))
     got = {(r["Name"], r["PathToday"]) for r in _csv(tl)}
-    assert got and got <= want and all(lo in p.lower() for _n, p in got), (sorted(got)[:5], sorted(want)[:5])
+    # F1210B PATHTODAY (1.14.3): a rename or move row has no path today (its old name names nothing); like a USN row
+    # it is kept by its name
+    assert got and got <= want and all(lo in (p or n).lower() for n, p in got), (sorted(got)[:5], sorted(want)[:5])

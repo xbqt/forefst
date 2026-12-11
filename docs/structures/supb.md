@@ -42,10 +42,17 @@ primary, so:
 - a primary at LCN 0x1E that passes its tests is read whatever the backups hold;
 - +0x68 decides only between the two backups (end-2 on a tie).
 
-The +0x68 generation is not a constant "version": only an extend of the volume bumps it. It reads **1 on every copy
-measured**, so a "highest value wins" rule discriminates between the copies on no volume in the corpus.
+The +0x68 generation is not a constant "version": only an extend of the volume bumps it. It reads **1**, except on the
+two backups an extend has just written: there it is 2 until the next writable mount rewrites them from the primary (seen
+in our tests). So a "highest value wins" rule decides between the copies only on such a volume, and there it would pick a
+backup over the primary that refs.sys reads.
 
 In practice the authoritative copy is the primary when it passes its tests, otherwise the first backup that does.
+
+**After an extend.** The extend writes the two backups at the new end and leaves the old ones where they were: the two
+old backup superblocks, the old backup boot sector and the disk's old backup partition table stay inside the extended
+volume (seen in our tests). refs.sys reads backups only at the current end, so these are leftovers: a scan for
+superblock or boot-sector signatures can find them, and must not take them for live copies.
 
 ## Self-descriptor
 

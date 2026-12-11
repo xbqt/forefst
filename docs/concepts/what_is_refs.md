@@ -110,7 +110,7 @@ observed only on 3.14 volumes ([Version Evolution](version_evolution.md#capabili
     ([Announcing ReFS Boot for Windows Server Insiders](https://techcommunity.microsoft.com/blog/windowsservernewsandbestpractices/announcing-refs-boot-for-windows-server-insiders/4496592));
   - one test volume is such a boot volume, the C: drive of a machine that runs a Windows Server Insider build (its own
     registry names the edition: Windows Server);
-  - the Insider drivers read carry the boot-volume code, with a volume attestation by TPM
+  - the first to fourth Insider builds carry the boot-volume code, with a volume attestation by TPM
     or certificate that the Windows 11 24H2 drivers do not have.
 
 ## Versions
@@ -189,8 +189,8 @@ This page is a background orientation. Its statements about Microsoft's aims, fe
 and supported deployments, and about ZFS, Btrfs and APFS, come from the sources above, which this project
 did not test; where a statement depends on a source's date, the date is given. Its statements about the
 on-disk format (allocate-on-write, the metadata checksums, integrity streams, the B+-tree tables, the
-two-layer driver, hard-link support by format, the encryption stream at 3.14, the Insider driver's
-attestation code) are established on the linked pages, each with its evidence.
+two-layer driver, hard-link support by format, the encryption stream at 3.14, the attestation code
+of the first to fourth Insider builds) are established on the linked pages, each with its evidence.
 
 See [how this was verified](../methodology.md).
 

@@ -119,7 +119,8 @@ def help_sentences(tree):
     import ast
     out = []
     for tool in ("forefst.py", "refsanalysis.py"):
-        p = os.path.join(tree, tool)
+        # 1.14.3: refsanalysis is the archived 1.14.0 tool, under archive/
+        p = os.path.join(tree, tool if tool == "forefst.py" else os.path.join("archive", "refsanalysis-1.14.0", "refsanalysis.py"))
         if not os.path.exists(p):
             continue
         mod = ast.parse(open(p, encoding="utf-8").read())

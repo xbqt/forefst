@@ -1,7 +1,7 @@
 # samples/
 
-Reference disk images and reproducible tool output, so you can see exactly what `forefst.py` and
-`refsanalysis.py` produce on real ReFS volumes — and re-run them yourself.
+Reference disk images and reproducible tool output, so you can see exactly what `forefst.py` produces on real ReFS
+volumes — and re-run it yourself.
 
 ## What's here
 
@@ -35,8 +35,10 @@ provenance/
 forefst/                   every forefst command's output — inventory (files CSV/JSON/JSONL/body, summary,
                            search), special files (specials + per-type), snapshots, deleted, reparse,
                            timeline (full CSV + preview + MLog-only), timestomp, USN, MLog (stats/parsed/csv),
-                           security, integrity, dataruns, export (reparse text + json)
-refsanalysis/              every subcommand at default + fullest verbosity, plus key option variants
+                           security, integrity, dataruns, export (reparse text + json), and every structure
+                           view (structure.<view>.txt, default + fullest verbosity)
+refsanalysis/              the archived refsanalysis 1.14.0's views that forefst has no form of: summary,
+                           summary++, files, files -v, attributes
 ```
 
 The disk images themselves are on Zenodo (see **Getting the disk images** below).
@@ -69,18 +71,14 @@ two volumes with deletions (`images/deletions/`), and the record's two other pac
 > `cp --sparse=always`, `rsync --sparse` or `tar -S`. Otherwise each image takes its full size: 2 TB or 15 TB for the
 > large ones.
 
-**`refsanalysis/` is refsanalysis 1.14.0, run with forefst 1.14.0** (the pair of the v1.14 release): refsanalysis does
-not run with a later forefst, so these outputs stay those of 1.14.0 -- its forensic passthroughs (`timeline`, `mlog`, ...)
-included -- while `forefst/` is the current release. Each `manifest.md` names both versions. So those passthroughs keep
-what 1.14.1 fixed: `wininsiderrefs8gtest2/refsanalysis/timeline.txt` still dates one MLog row 2081-11-18 (a file's
-content read as a time); `forefst/timeline.txt` of the same sample does not.
+**`refsanalysis/` is the archived refsanalysis 1.14.0** (`archive/refsanalysis-1.14.0/`, run with the forefst 1.14.0
+beside it), for its views that forefst has no form of. Its structure views are forefst's `structure` views, in
+`forefst/structure.<view>.txt`.
 
-**Conventions in `refsanalysis/`:** `<sub>.txt` is the default run; `<sub>.vv.txt` /
-`<sub>.v.txt` is the fullest verbosity that adds detail (`-vv` for the 7 subcommands that support it,
-`-v` for the 8 that top out there); subcommands with no extra detail at higher verbosity have only
-the default file. Variant files capture specific options (`security --files`, `reparse --index`,
-`deleted --scan-pages`). `--hash-image` is not captured (it is a whole-image SHA-256 — run it
-yourself if you want an integrity digest).
+**Conventions:** `structure.<view>.txt` is the default run; `structure.<view>.vv.txt` / `.v.txt` is the fullest
+verbosity (`-vv`, or `-v` for `containers`, `heat` and `allocators`). In `refsanalysis/`, `files.v.txt` is
+`files -v`. `--hash-image` is not captured (it is a whole-image SHA-256 — run it yourself if you want an integrity
+digest).
 
 ### Walkthroughs
 
@@ -95,6 +93,6 @@ The tool output was produced directly from the raw images with the tools in this
 `Root` / `ReplayRoot` against the directories actually present on disk) — runs from other drives that
 shared a log directory during the same session are excluded. The `fsutil fsinfo` volume-info captures
 are not included; the same volume facts (version, cluster size, checksum type, label) are read
-directly off the disk by `refsanalysis.py boot` / `chkp -vv`. The one `fsutil` artefact that *is*
+directly off the disk by `forefst.py structure boot` / `structure chkp -vv`. The one `fsutil` artefact that *is*
 shipped is `win11refstestmftecmd`'s `usn_readjournal_export.txt` — the `fsutil usn readjournal` dump,
 kept because it is the ground-truth reference for the tool's USN-journal parsing.

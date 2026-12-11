@@ -22,23 +22,36 @@ USN Journal Statistics (9371 records)
     SECURITY_CHANGE                   18
     INTEGRITY_CHANGE                   2
 
-  Top files by record count:
-    xbpt_index_victor_598659.bak                54
-    xbpt_index_beta_458108.bin                  52
-    xbpt_cache_foxtrot_199130.bin               52
-    xbpt_hardlink_log_697310.log                45
-    xbpt_hardlink_tango_460823.xml              37
-    xbpt_uniform_kilo_835445.log                34
-    xbpt_index_temp_559712.cfg                  33
-    xbpt_backup_backup_285884.cfg               33
-    xbpt_echo_backup_965317.ini                 27
-    xbpt_hardlink_romeo_125439.log              27
-    xbpt_quebec_victor_195703.tmp               27
-    xbpt_index_kilo_795802.md                   26
-    xbpt_record_index_333773.cfg                26
-    xbpt_uniform_zulu_842085.bak                26
-    xbpt_record_cache_677917.dat                26
+  Top objects by record count (FileRef, records, the names its records carry):
+    0x7b3:0x5                   98  xbpt_victor_mike_621440.xml / xbpt_hardlink_config_385964.xml /
+                                    xbpt_hardlink_index_193893.xml (+17 more)
+    0x818:0x4                   66  xbpt_foxtrot_kilo_188200.bin / xbpt_hardlink_quebec_884679.bin /
+                                    xbpt_hardlink_log_946777.bin (+1 more)
+    0x7b3:0x6                   56  xbpt_output_temp_160123.log / xbpt_hardlink_log_697310.log /
+                                    xbpt_hardlink_index_250732.log (+6 more)
+    0x818:0x5                   55  xbpt_kilo_lima_785263.json / xbpt_hardlink_index_906427.json /
+                                    xbpt_hardlink_index_111985.json (+7 more)
+    0x818:0x6                   54  xbpt_index_victor_598659.bak
+    0x7b3:0x3                   51  xbpt_index_beta_458108.bin / xbpt_hardlink_report_254117.bin /
+                                    xbpt_hardlink_foxtrot_415497.bin
+    0x779:0x3                   47  xbpt_mike_india_868820.log / xbpt_config_mike_938926.log /
+                                    xbpt_echo_archive_631204.log (+5 more)
+    0x779:0x6                   43  xbpt_foxtrot_quebec_889096.dat / xbpt_whiskey_data_874109.dat /
+                                    xbpt_foxtrot_november_512737.dat (+1 more)
+    0x77a:0x4                   43  xbpt_temp_alpha_239873.log / xbpt_audit_oscar_237968.log /
+                                    xbpt_hardlink_alpha_263601.log (+3 more)
+    0x7b3:0x7                   41  xbpt_backup_backup_285884.cfg / xbpt_hardlink_cache_606636.cfg /
+                                    xbpt_hardlink_audit_589159.cfg (+3 more)
+    0x818:0x8                   39  xbpt_uniform_kilo_835445.log / xbpt_hardlink_backup_104228.log
+    0x7b7:0x7                   38  xbpt_data_whiskey_855646.ini / xbpt_hardlink_tango_845190.ini /
+                                    xbpt_oscar_papa_158157.ini (+2 more)
+    0x779:0x2                   36  xbpt_papa_mike_179747.ini / xbpt_echo_backup_965317.ini
+    0x818:0x2                   36  xbpt_india_yankee_623909.dat / xbpt_hardlink_yankee_518134.dat /
+                                    xbpt_hardlink_whiskey_641860.dat (+5 more)
+    0x7b3:0x4                   35  xbpt_index_temp_559712.cfg / xbpt_november_archive_100866.cfg /
+                                    xbpt_hardlink_draft_890844.cfg (+5 more)
 
+  Unique objects:      1321 (by FileRef)
   Unique filenames:    2085
   Unique parent dirs:  152
   USN range:           0 — 1261568

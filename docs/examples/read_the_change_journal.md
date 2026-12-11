@@ -1,13 +1,14 @@
 # Read How Far the Change Journal Reaches
 
-**Goal:** know how far back a volume's change journal reaches, whether it has wrapped or was re-created, and how the
-checkpoint records where it stood.
+**Goal:** know how far back a volume's change journal reaches, whether it has wrapped or its numbering restarted, and
+how the checkpoint records where it stood.
 
 ## Setup
 
 Two images of the test corpus, both native ReFS 3.14:
 - `winsider.raw`, the Windows Server Insider system drive, whose 32 MiB journal has wrapped;
-- `labG_0.raw`, a lab volume whose journal was re-created.
+- `labG_0.raw`, a lab volume whose journal was restamped at a mount: the checkpoint that mount used carried no
+  journal position, and the mount gave the journal a new id and restarted its numbering.
 
 A record's USN is its byte offset in the journal's stream as if the stream never wrapped. The journal itself is a ring:
 new records overwrite the oldest ones in place ([USN Journal](../structures/usn_journal.md)). The checkpoint also keeps
@@ -48,10 +49,14 @@ The oldest record dates the start of the window. On this system drive the journa
 (`usn --info`, the Change Journal entry's `Created`). Within the first minute, Windows wrote more than the ring holds,
 so this journal tells nothing of those first 51 seconds.
 
-## Step 3: a re-created journal
+## Step 3: a restarted numbering
 
 ```text
 $ forefst.py labG_0.raw usn --info
+[...]
+    Created:        2026-09-19T17:40:04.1061399Z
+[...]
+    Journal ID:     0x01dd48cccc6edb06
 [...]
     USN range:      0 — 4439864
     Journal instances: the journal's numbering restarted at USN 0 at 2026-09-20T06:53:53.1627748Z,
@@ -66,8 +71,13 @@ $ forefst.py labG_0.raw usn --info
     First USN:      0  (0 with the wrap base and size: the journal has not wrapped)
 ```
 
-Here the journal was re-created: a new instance numbers its records from USN 0 again. Its records overwrote the start
-of the ring, and above them lie the earlier instance's records, older than every record below them.
+Here the journal's numbering restarted at USN 0 with a new id, and the journal file was kept: its creation time
+(`Created`, the Change Journal entry's) is 2026-09-19T17:40:04, while the id, read as a FILETIME, is
+2026-09-20T06:53:53, the moment of the restart. An id later than the journal file's creation time is one the driver
+renewed at a mount without creating the file: the mount restamped the journal because the checkpoint it used carried
+no journal position ([USN Journal](../structures/usn_journal.md#why-the-numbering-restarts-or-the-id-changes)). The new
+numbering's records overwrote the start of the ring, and above them lie the earlier numbering's records, older than
+every record below them.
 
 The checkpoint's cursor belongs to the current journal: its last record (USN 11,904) ends at 12,016, the cursor's next
 USN. The earlier instance's records carry higher USNs, but they are not newer, and the cursor says nothing about them.
@@ -76,9 +86,18 @@ On every corpus volume whose checkpoint carries the cursor, no record of the cur
 ## What to take from it
 
 - The oldest record bounds what the journal can tell you; `usn --info` gives it, and the cursor confirms it.
-- After a re-creation, a higher USN is not a newer record: compare USNs only within one journal instance, as
+- After a numbering restart, a higher USN is not a newer record: compare USNs only within one numbering, as
   `usn --info` separates them.
-- When the checkpoint copy carries no cursor (on the corpus, three volumes captured mounted or rebuilt), `usn --info`
+- Compare the journal id with the journal file's creation time: an id later than the file shows a restamp at a mount
+  (on Windows 11 24H2); an equal one says nothing about a `createjournal` restart, which keeps both.
+- A file's `LastUsn` names its last close that was not a deletion: later records of the same file without CLOSE, and
+  its deletion record, do not move it. For a file open when the volume was captured it can name a record without CLOSE
+  (seen in our tests).
+- A record carries every reason since the file was opened, so the record with CLOSE sums up the whole open; a file's
+  newest record without CLOSE means the file was still open when the journal stopped.
+- In our tests a shutdown or taking the disk offline kept the journal position in the checkpoint; after a crash or a
+  power loss the checkpoint has none, and the next writable mount restamps the journal.
+- When the checkpoint copy carries no cursor (in our tests, volumes captured while mounted or rebuilt), `usn --info`
   says so.
 
 ## Cross-references

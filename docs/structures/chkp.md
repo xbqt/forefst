@@ -27,7 +27,7 @@ The valid copy with the higher virtual clock is the current one, and the other c
 | 0x50 | 4 | Formatted version, the "version echo" (2 x u16) | `+0x50` / `+0x52`: the major / minor version the volume was formatted at, from 3.10 (0 on a volume formatted earlier, upgraded ones included); the driver reads them, to tell what the format supports, and does not write them |
 | 0x54 | 2 | Major version (u16) | Always 3 |
 | 0x56 | 2 | Minor version (u16) | 4, 7, 9, 10, or 14 |
-| 0x58 | 4 | **Self-descriptor offset** (u32) | In-page offset of the checkpoint's **own** page reference: 0xE0 on v3.14, 0xE8 on the records an Insider build wrote, 0xD0 on v3.4–v3.10 ([the self-descriptor](#the-self-descriptor)) |
+| 0x58 | 4 | **Self-descriptor offset** (u32) | In-page offset of the checkpoint's **own** page reference: 0xE0 on v3.14, 0xD0 on v3.4–v3.10 ([the self-descriptor](#the-self-descriptor)). **Windows Insider:** 0xE8 on the records an Insider build wrote |
 | 0x5C | 4 | Page reference size (u32) | Recomputed at every checkpoint: 0x68 (104) while the volume is at 3.4, 3.7 or 3.9, from 3.10 the size of a page reference with its checksum (0x30 with CRC64, 0x48 with SHA-256); a volume upgraded to 3.14 carries the new size here while its superblock keeps 0x68 |
 | 0x60 | 8 | Virtual clock (u64) | Matches header at 0x10; the checkpoint sequence counter — increments on every committed checkpoint. refs.sys uses the valid copy with the higher value (see *Checkpoint selection* below). |
 | 0x68 | 8 | Allocator clock (u64) | The volume's allocator clock: **≤ the virtual clock** on every volume measured, typically a few below it ([the allocator clock](#the-allocator-clock)) |
@@ -41,8 +41,8 @@ The valid copy with the higher virtual clock is the current one, and the other c
 | 0x98 | 4 | Root-offset table length (u32, with flag 0x0200) | The table's length in bytes: (4n + 0xB) & ~7 for n roots, 0x38 (56) for 13, on every flag-0x0200 corpus record. Without flag 0x0200 (v3.4 to v3.10) the root offsets themselves start at 0x94, so 0x98 to 0xC7 hold root offsets there |
 | 0x9C | 4 | Rollback-protection blob: offset (u32, with flag 0x0400) | 0 when there is no blob (every corpus record) |
 | 0xA0 | 4 | Rollback-protection blob: length (u32, with flag 0x0400) | At least 0x50 bytes when present; 0 on every corpus record |
-| 0xA4 | 4 | Attestation HMAC structure: offset (u32, with flag 0x2000; Insider) | On every corpus record that has it, the structure follows the 32-byte area at 0x88: +0xA4 = +0x88 + 0x20 (0x3A8 or 0x4F8) |
-| 0xA8 | 4 | Attestation HMAC structure: length (u32, with flag 0x2000; Insider) | 0x48, or 0x48 + 2^n when the attestation object's own flag is set; 0x48 on every corpus record that has it |
+| 0xA4 | 4 | Attestation HMAC structure: offset (u32, with flag 0x2000) | On every corpus record that has it, the structure follows the 32-byte area at 0x88: +0xA4 = +0x88 + 0x20 (0x3A8 or 0x4F8). **Windows Insider:** written by an Insider build only |
+| 0xA8 | 4 | Attestation HMAC structure: length (u32, with flag 0x2000) | 0x48, or 0x48 + 2^n when the attestation object's own flag is set; 0x48 on every corpus record that has it. **Windows Insider:** written by an Insider build only |
 
 ### The self-descriptor
 
@@ -83,9 +83,15 @@ u64.
 For an examiner:
 
 - **Records written after the checkpoint.** A journal record whose USN is at or past the area's Next USN was written
-  after this checkpoint (within one journal instance: a re-created journal restarts its USNs).
+  after this checkpoint (within one numbering of the journal: the numbering can restart at USN 0, see
+  [USN journal](usn_journal.md#why-the-numbering-restarts-or-the-id-changes)).
+- **A checkpoint without the area restamps the journal.** On Windows 11 24H2 a mount that uses a checkpoint with no
+  area (or a damaged one) gives the journal a new id and restarts its numbering at USN 0, keeping the journal file.
 - **No journal, or no area.** The area is all zero on a volume without a journal. Some checkpoints carry no area at
-  all (+0x8C = 0); those say nothing about the journal.
+  all (+0x8C = 0). The driver writes it with a shutdown, a volume-snapshot flush and the last checkpoint of a dismount; in our tests a
+  shutdown, and taking the disk offline (which dismounted the volume), wrote it; after a crash or a power loss the newest
+  checkpoint has none, and a volume imaged while it was mounted can lack it (in our tests a flush alone, with the disk
+  online, did not write it).
 
 `forefst usn` reads the journal itself; the cursor is a second, independent record of where it stood.
 
@@ -100,7 +106,7 @@ earlier one (on a volume upgraded from 3.4, for example, the old 104-byte root r
 
 1. **The root-offset table**, on a volume at version 3.11 or later (the version test 0x30B; the writer then also
    sets flag 0x0200):
-   - its offset at +0x94: **0xA8** in the Windows 11 24H2 updates read, **0xB0** in the Insider builds read;
+   - its offset at +0x94: **0xA8** in Windows 11 24H2, **0xB0** in the first, second and third Insider builds;
    - its length at +0x98: (4n + 0xB) & ~7 bytes for n roots, so **0x38** (56) for 13 roots.
 2. **The checkpoint's own page reference**, at the table's end: +0x58 = the table's offset + its length, so 0xE0 on
    a Windows 11 24H2 build and 0xE8 on an Insider build.
@@ -109,7 +115,7 @@ earlier one (on a volume upgraded from 3.4, for example, the old 104-byte root r
 4. **The optional area** at +0x88 / +0x8C, when the writer's caller passes one (both 0 otherwise); 32 bytes on every
    corpus record that has it.
 5. **The rollback-protection blob** at +0x9C / +0xA0 (flag 0x0400), when there is one.
-6. On Insider, **the attestation HMAC structure** at +0xA4 / +0xA8 (flag 0x2000); 0x48 bytes on the corpus.
+6. On the first, second and third Insider builds, **the attestation HMAC structure** at +0xA4 / +0xA8 (flag 0x2000); 0x48 bytes on the corpus.
 
 What the corpus records hold follows that layout:
 
@@ -122,7 +128,8 @@ What the corpus records hold follows that layout:
   (+0xA4 = +0x88 + 0x20), with +0xA8 = 0x48;
 - the records without flag 0x0200 (formats 3.4 to 3.10) read +0x58 = 0xD0.
 
-Read in Windows 11 24H2 and in Insider builds (the 0xA8 / 0xB0 offset and the table-length formula); the order of
+Read in Windows 11 24H2 and in the first, second and third Insider builds (the 0xA8 / 0xB0 offset and the
+table-length formula); the order of
 the areas after the root references in Windows 11 24H2 and an Insider build.
 
 ## Checkpoint selection and fallback
@@ -144,12 +151,12 @@ Because each flush writes the *other* slot with clock+1, the slot that is not us
 state.
 
 In Windows 11 24H2 the first pass also rejects a copy whose root 0xC, 7 or 8 cannot be read or fails its own
-checksum (Windows 10 1803 makes no root check). Insider builds (development builds): only a read error rejects it. Only when
+checksum (Windows 10 1803 makes no root check). The first, second and third Insider builds (development builds): only a read error rejects it. Only when
 neither copy passes does a second pass run without the root check; when neither passes that either, the mount fails
 (0xC0000032, STATUS_DISK_CORRUPT_ERROR).
 
-The rule as Windows 11 24H2 implements it, written out from the decompilation (Windows 10 1803, the later 24H2 updates
-and the Insider builds make the same choice between two valid copies):
+The rule as Windows 11 24H2 implements it, written out from the decompilation (Windows 10 1803, the other Windows 11 24H2
+updates and the first, second and third Insider builds make the same choice between two valid copies):
 
 ```
 strict = 1
@@ -171,8 +178,8 @@ The selection clock is **CHKP+0x60**, not the page-header clock at +0x10: the sl
 `ChooseCheckpointRecord<0>` (Windows 11 24H2) both compare `*(unsigned long long *)(record +
 0x60)` only.
 
-`ChooseCheckpointRecord<0>` is a three-way comparator that returns GenericEqual on a tie. On the Windows 11 24H2 and Insider
-builds it chooses between the data copies of one slot on mirrored or parity storage, and every caller treats an equal
+`ChooseCheckpointRecord<0>` is a three-way comparator that returns GenericEqual on a tie. On Windows 11 24H2 and the first Insider
+build it chooses between the data copies of one slot on mirrored or parity storage, and every caller treats an equal
 result as "keep the current choice".
 
 A tie is a normal state (two equally current copies), not corruption:
@@ -194,12 +201,12 @@ independently of the first pass's root reads; the record is one cluster:
 
 - its self-checksum;
 - the root count n at +0x90: more than 4 and at most the record size / 4;
-- with flag 0x0200 (the indirect root-offset table; Windows 11 24H2 and Insider builds only): the volume version 3.11 or later,
+- with flag 0x0200 (the indirect root-offset table; Windows 11 24H2 and the first Insider build, not Windows 10 1803): the volume version 3.11 or later,
   the table (offset +0x94, length +0x98) inside the record, +0x98 at least 4 and at least 4n;
 - each of the n root offsets: at least 4n + K (K = 0x98 in Windows 10 1803, 0xA8 in Windows 11 24H2, 0xB0 in an Insider build), 8-byte
   aligned, the 0x28-byte descriptor and its digest (length at descriptor +0x24) inside the record;
 - the area at +0x88 / +0x8C:
-  - in Windows 11 24H2 and Insider builds, length 0, or starting at or after 4n + K and ending inside the record;
+  - in Windows 11 24H2 and the first Insider build, length 0, or starting at or after 4n + K and ending inside the record;
   - in Windows 10 1803, offset and length each inside the record, starting at or after 4n + K unless the length is 0, and
     ending inside it.
 
@@ -222,7 +229,7 @@ Windows 10 1803's tests apply only to the volumes it mounts (version 3.4 and low
 | 5 | 0x0020 | Weak references enabled | v3.14 (the dedup volumes) |
 | 6 | 0x0040 | Developer volume | — |
 | 8 | 0x0100 | Dirty-state tracking enabled | v3.14 (the dedup volumes) |
-| 13 | 0x2000 | The record carries Insider's attestation HMAC structure at +0xA4 / +0xA8 ([below](#flags-0x0400-and-0x2000)) | Insider |
+| 13 | 0x2000 | The record carries the attestation HMAC structure of the first three Insider builds at +0xA4 / +0xA8 ([below](#flags-0x0400-and-0x2000)) | Insider |
 
 ### Flags 0x0400 and 0x2000
 
@@ -232,10 +239,10 @@ there is no blob.
 - The driver sets the flag on a volume of format 3.13 or later; the mount checks the blob when there is one.
 - It is set on every v3.14 record measured, with both fields 0, and on none formatted at 3.4 to 3.10.
 
-**0x2000** marks Insider's attestation HMAC structure: +0xA4 = its offset, +0xA8 its length (0x48 where it was
+**0x2000** marks the attestation HMAC structure of the first three Insider builds: +0xA4 = its offset, +0xA8 its length (0x48 where it was
 measured).
 
-- It is written by the Insider builds read (development builds); no Windows 11 24H2 driver read has this code.
+- The first three Insider builds write it (development builds); Windows 11 24H2 has no such code.
 
 ### Composite Flag Values by Version
 
@@ -318,7 +325,7 @@ fixed index→Table-ID order.
 what the format supports, and does not write them. So the version echo distinguishes natively formatted v3.10+
 volumes from upgraded ones.
 
-After choosing a copy, Windows 11 24H2 and Insider fail the mount when its version (+0x50, +0x52) is above the
+After choosing a copy, Windows 11 24H2 and the first Insider build fail the mount when its version (+0x50, +0x52) is above the
 version the boot sector records, or when either half is above 0xFF (0 on an upgraded volume passes). The tools read
 such a volume anyway and say so: a condition of the view, exit 2 in every command.
 
@@ -359,16 +366,19 @@ advanced it by a few dozen checkpoints on the upgraded volumes measured.
 The page header signature, the 13 root-table identities, the version fields, and the page-reference sizes are
 confirmed in the decompiled driver and the binary string literals. `ValidateCheckpointRecord` checks the flag bits at
 CHKP+0x78; the highest-clock selection is made in `ReadLatestCheckpoint`'s slot loop (Windows 10 1803 calls
-`ChooseCheckpointRecord` there; the Windows 11 24H2 and Insider builds compare inline).
+`ChooseCheckpointRecord` there; Windows 11 24H2 and the first Insider build compare inline).
 
 The flag composites, the version echo, the real-LCN bootstrap exception for roots 7/8/12, and the field offsets were
 re-measured directly on disk across the corpus.
 
-The change journal cursor: `RefsCheckpointVolume` passes the volume's journal position to the checkpoint writer, and
-`RefsSetupUsnJournal` reads it back at mount. On most volumes measured the Next USN equals the journal's next USN; on a
+The change journal cursor: the driver passes the volume's journal position to the checkpoint writer at a system
+shutdown, at a volume-snapshot flush (`RefsCheckpointVolume`) and with the last checkpoint of a dismount
+(`RefsPerformDismountOnVcb`, unless a surprise removal or a verify is under way, the journal is being deactivated or
+the mount did not complete), not at a flush or a periodic checkpoint, and `RefsSetupUsnJournal` reads it back at
+mount. On ~80 % of our test volumes with a journal the Next USN equals the journal's next USN; on a
 journal that has wrapped, the First USN is the oldest record's and the wrap fields map it just past the write head;
-records found at or past the Next USN belong to an earlier journal (the journal was re-created), and no record of the
-current journal lies there. The area is zero on a volume without a journal; on a 3.14 volume without a journal it is
+records found at or past the Next USN belong to an earlier numbering of the journal (`createjournal` over the journal,
+or a restamp at a mount), and no record of the current journal lies there. The area is zero on a volume without a journal; on a 3.14 volume without a journal it is
 absent, as it is on a volume imaged while mounted or rebuilt.
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved

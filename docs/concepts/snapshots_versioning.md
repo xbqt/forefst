@@ -165,8 +165,8 @@ full byte-level walk of the embedded headers is on the [$SNAPSHOT attribute](../
 
 ## Version and state differences
 
-The stream-snapshot code is in the Windows 11 24H2 and Insider drivers read and not in the 3.4 driver (Windows 10 1803); no 3.7 to 3.10
-driver is held, so the first driver with it is not known; snapshot entries are seen only on 3.14 volumes of the corpus. v3.4 volumes have no
+The stream-snapshot code is in the Windows 11 24H2 drivers and the first Insider build and not in the 3.4 driver (Windows 10 1803); the 3.7 to 3.10
+drivers are held but were not read for it, so the first driver with it is not known; snapshot entries are seen only on 3.14 volumes of the corpus. v3.4 volumes have no
 stream snapshots at all (their type-0xB0 rows are alternate data streams).
 
 The `$SNAPSHOT` *value* format is the same on every snapshot entry measured; only the embedded sub-record **key**
@@ -219,7 +219,7 @@ file-read allocation routine `CmsStream::LookupAllocation`, which is why the ext
 live file's (E2).
 
 Block-refcount maintenance is `IncrementRefcount` / `DecrementRefcount` against the table built by
-`CmsBlockRefcount::Initialize`; `DecrementRefcount` is the v3.4 symbol. The v3.14 builds expose only
+`CmsBlockRefcount::Initialize`; `DecrementRefcount` is the v3.4 symbol. Windows 11 24H2 and the first Insider build expose only
 `IncrementRefcount`; on Windows 11 24H2 a count is lowered by a decrement operation of the refcount cache's update
 routine, which raises `MsKmeBlockRefCountUnderflowEventNotification` when it meets a count of 0. The value-layout
 offsets, the `data_sub_id` namespace, the snapshot-vs-ADS discriminators, and byte-for-byte content recovery are

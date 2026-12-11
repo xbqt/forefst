@@ -2,8 +2,6 @@
 
 ReFS tracks free and allocated clusters with a three-tier allocator hierarchy.
 
-> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
-
 All three tiers share schema 0xe010 and one on-disk row format (only the format byte at +0x15 differs: the Medium
 tier writes 2 on v3.7 and later); they differ in which region of the volume they manage and how their addresses are
 resolved.
@@ -49,7 +47,7 @@ To count clusters without ever reading a saturating or drifting field:
 
 When the Windows 11 24H2 driver writes an allocator row whose bitmap disagrees with its free count, it reports the
 inconsistency and writes the row unchanged, so a region with a free count of 0 and a wholly set bitmap is a full
-region. Insider builds (development builds; may change): the driver also forces such a region fully allocated, so on
+region. The first, second and third Insider builds (development builds; may change) also force such a region fully allocated, so on
 a volume an Insider build wrote, that form can also be the repair of an inconsistent row.
 
 ### Compact Row — 24 bytes
@@ -104,7 +102,7 @@ allocation zones as the driver stores them; the packed word holds the zone's all
 with another zone, and a third field the driver recomputes when it reads them back.
 
 This is the number ReFS itself works from, and it costs a single page read — no tree walk.
-`refsanalysis.py <image> allocators` prints it **beside** the totals recomputed from the rows, because the two can
+`forefst.py <image> structure allocators` prints it **beside** the totals recomputed from the rows, because the two can
 legitimately differ and the difference is informative:
 
 - On **ReFS 3.4** the summary spans the whole mapped volume while the Medium tier's rows span less (the tiers are
@@ -112,7 +110,7 @@ legitimately differ and the difference is informative:
 - If **both** numbers disagree, that points at a damaged volume — for example a truncated container table, where much
   of the volume is no longer mapped at all.
 
-The summary and the recomputed rows agree on most tier readings measured, and every difference
+The summary and the recomputed rows agree on ~95 % of the tier readings in our tests, and every difference
 falls into one of those two explained cases.
 
 ## The three tiers
@@ -220,9 +218,9 @@ than trusted blindly.
 ## Reading it with the tools
 
 ```sh
-python3 refsanalysis.py <image> allocators        # per-tier totals + volume capacity
-python3 refsanalysis.py <image> allocators -v     # + the individual allocation ranges
-python3 forefst.py <image> summary                # the capacity line, from the persisted summary
+python3 forefst.py <image> structure allocators      # per-tier totals + volume capacity
+python3 forefst.py <image> structure allocators -v   # + the individual allocation ranges
+python3 forefst.py <image> summary                   # the capacity line, from the persisted summary
 ```
 
 ## Evidence

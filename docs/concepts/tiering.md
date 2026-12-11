@@ -19,7 +19,7 @@ volume holds I/O metrics on most volumes of format 3.10 and later, and can be em
 
 The Heat Engine lives in the Minstore layer (the `Cms*` namespace — Tier 3 of the
 [three-tier driver dispatch](architecture.md#three-tier-irp-dispatch)). Read in Windows 11 24H2, with the same callers in
-Insider builds:
+the first three Insider builds:
 
 - When a container range is pinned for I/O, `CmsVolumeContainer::PinContainerRange` calls `TrackIo`, which adds, for
   that container in the current generation, the range's length to a counter, 1 to an I/O count, and bits to a
@@ -103,7 +103,7 @@ can report Fast/Slow Tier data while not yet writing any heat schema on disk.
 | `fsutil refsinfo` Fast/Slow Tier Fill % | **v3.7** | `fsutil refsinfo` (behavioral) |
 | `fsutil refsinfo` Fast/Slow Tier Rate | **v3.7** | `fsutil refsinfo` (behavioral) |
 | Heat Engine persistence schema `0xe130` | **v3.10** | schema `0xe130` (driver and disk) |
-| `CmsVolumeHeatEngine` class in driver | v3.14 (Windows 11 24H2) and Insider builds; absent from Windows 10 1803 | driver class |
+| `CmsVolumeHeatEngine` class in driver | v3.14 (Windows 11 24H2) and the first three Insider builds; absent from Windows 10 1803 | driver class |
 
 The `fsutil` (behavioral) tier rows are single-mount observations; the **v3.7** first-appearance rests on a single
 v3.7 image, so treat that boundary as indicative rather than firm. The schema/class rows (`0xe130`,
@@ -111,14 +111,15 @@ v3.7 image, so treat that boundary as indicative rather than firm. The schema/cl
 
 In the Win10 v3.4 driver the Heat Engine is effectively absent (2 functions with "heat" in their names and no
 `CmsVolumeHeatEngine` class); Windows 11 24H2 has 83 such functions. The
-`CmsVolumeHeatEngine` class is present on both v3.14 (Win11) and Insider — it is *not* an Insider-only subsystem.
+`CmsVolumeHeatEngine` class is present on both Windows 11 24H2 and the first Insider build — it is *not* an
+Insider-only subsystem.
 
 ## Tooling
 
 The whole-volume tier state is exposed by Windows on a live mount. On the disk, the `0xe130` rows are the
 [heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30) (OID 0x30), which holds generations on
-most volumes of 3.10 and later; `refsanalysis oid30` lists them (refsanalysis runs only with forefst 1.14.0),
-and forefst does not parse them.
+most volumes of 3.10 and later; `forefst.py <image> structure heat` lists them, and no other command reads
+them.
 
 ```sh
 fsutil refsinfo C:
@@ -148,14 +149,15 @@ For offline images the parseable signals are the presence of schema `0xe130` in 
 ## Evidence
 
 - **The mechanism** is read in the driver's code (Windows 11 24H2; the same callers in
-  Insider builds): `TrackIo` in `PinContainerRange`, the three heat lists enabled by `CmsVolume::Start`, `BuildHeatLists` called
+  the first three Insider builds): `TrackIo` in `PinContainerRange`, the three heat lists enabled by `CmsVolume::Start`, `BuildHeatLists` called
   only from `CompressVolume`, and the tier moves in `CmsVolumeAnalyzer`, which reads no heat. Functions with "heat" in
   their names: 2 on Windows 10 1803, 83 on Windows 11 24H2 (the function catalogue).
-- **The on-disk binding** is confirmed in `CmsVolumeHeatEngine::Initialize` (Windows 11 24H2 and Insider), which loads the
+- **The on-disk binding** is confirmed in `CmsVolumeHeatEngine::Initialize` (Windows 11 24H2 and the first three Insider builds), which loads the
   schema ID into a durable-table create call:
 
 ```text
-mov dword [rsp+0x30], 0xe130   ; schema ID for the Heat Engine persistence table
+CmsVolumeHeatEngine::Initialize
+    create the durable table with schema 0xE130    # the heat engine's persistence table
 ```
 
 - **Schema `0xe130`** is also checked on the corpus: it is absent on v3.4/v3.7/v3.9 volumes, present on v3.10 and later,

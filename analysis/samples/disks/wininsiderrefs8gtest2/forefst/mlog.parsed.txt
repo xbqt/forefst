@@ -9,7 +9,8 @@ MLog Log Payloads (parsed)
   Log payloads: 2039 (13200 transaction starts)
   A row's time is the latest time its log payload's records carry (a volume-information
   update gives its write time); a payload can merge up to 15 redo blocks, whose own times
-  can differ. A rename or delete that embeds none takes the paired $SI-update's time.
+  can differ. A rename or delete that embeds none takes the time of the next log record's
+  $SI update of the same object.
   [CLASS] is DERIVED from the records (`mlog --info`), not read; a path is
   where the object is TODAY (the live tree), not necessarily where it was at the event.
 
@@ -70,9 +71,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
       name: "archive_alpha_661055.txt" (in testspecials, Directory)
 
-  [STREAM_UPD  ] testspecials → hidden_7607  2026-05-19T19:57:27.9236006Z
+  [STREAM_UPD  ] testspecials  2026-05-19T19:57:27.9236006Z
     0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_7607" (in a table embedded in a row of testspecials)
+      name: "hidden_7607" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials → mike_mike_632034.dat  2026-05-19T19:57:27.9430160Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -101,7 +102,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518 → symlink_archive_289420.lnk  2026-05-19T19:57:28.0404589Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_1537" (in a table embedded in a row of testspecials)
+      name: "hidden_1537" (a named stream, in a table embedded in a row of testspecials)
       name: "symlink_archive_289420.lnk" (in testspecials/dir_record_119518, Directory)
 
   [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518  2026-05-19T19:57:28.0422022Z
@@ -133,17 +134,17 @@ MLog Log Payloads (parsed)
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049  2026-05-19T19:57:28.0944025Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0xa DUPLICATE_EXTENTS; 0x7 FREE; 0x6 ALLOCATE; 0x8 SET_RANGE_STATE
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049 → hidden_7607  2026-05-19T19:57:28.0961381Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049  2026-05-19T19:57:28.0961381Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_7607" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
+      name: "hidden_7607" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → delta_record_626510.tmp  2026-05-19T19:57:28.1100973Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
       name: "delta_record_626510.tmp" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → hidden_4837  2026-05-19T19:57:28.1222418Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193  2026-05-19T19:57:28.1222418Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_4837" (in a table embedded in a row of testspecials)
+      name: "hidden_4837" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_record_119518 → hardlink_foxtrot_594825.dat  2026-05-19T19:57:28.1414281Z
     0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -184,12 +185,12 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → symlink_delta_611701.lnk  2026-05-19T19:57:28.2614399Z
     0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_6918" (in a table embedded in a row of testspecials)
+      name: "hidden_6918" (a named stream, in a table embedded in a row of testspecials)
       name: "symlink_delta_611701.lnk" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → hidden_5031  2026-05-19T19:57:28.2736210Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193  2026-05-19T19:57:28.2736210Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW
-      name: "hidden_5031" (in a table embedded in a row of testspecials)
+      name: "hidden_5031" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → hardlink_audit_209541.cfg  2026-05-19T19:57:28.2944993Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
@@ -251,9 +252,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
       name: "india_archive_894856.ini" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → hidden_9457  2026-05-19T19:57:28.5624611Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008  2026-05-19T19:57:28.5624611Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_9457" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_9457" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → symlink_echo_871028.lnk  2026-05-19T19:57:28.5882737Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
@@ -283,9 +284,9 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_uniform_504669.lnk" (in testspecials, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_9357  2026-05-19T19:57:28.7121275Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:57:28.7121275Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_9357" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_9357" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
 
   [CREATE      ] testspecials/dir_record_119518 → echo_tango_543769.ini  2026-05-19T19:57:28.7382015Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
@@ -309,7 +310,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → config_whiskey_965635.json  2026-05-19T19:57:28.8060580Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_7607" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_7607" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
       name: "config_whiskey_965635.json" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193, Directory)
 
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193  2026-05-19T19:57:28.8112814Z
@@ -324,9 +325,9 @@ MLog Log Payloads (parsed)
       name: "dir_romeo_974824" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
       name: "dir_romeo_974824" (in testspecials, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_5828  2026-05-19T19:57:28.8687006Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:57:28.8687006Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_5828" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_5828" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → cache_sync_474079.txt  2026-05-19T19:57:28.8895887Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -407,13 +408,13 @@ MLog Log Payloads (parsed)
       name: "symlink_draft_769397.lnk" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
       name: "hardlink_papa_455223.lnk" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_9391  2026-05-19T19:57:29.3680842Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:57:29.3680842Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_9391" (in a table embedded in a row of testspecials)
+      name: "hidden_9391" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials → report_gamma_256416.ini  2026-05-19T19:57:29.3938907Z
     0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3141" (in a table embedded in a row of testspecials)
+      name: "hidden_3141" (a named stream, in a table embedded in a row of testspecials)
       name: "report_gamma_256416.ini" (in testspecials, Directory)
 
   [STREAM_UPD  ] testspecials  2026-05-19T19:57:29.3959255Z
@@ -437,7 +438,7 @@ MLog Log Payloads (parsed)
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "dir_report_511951"
       name: "dir_report_511951" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
-      name: "hidden_2509" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_2509" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
 
   [RENAME      ] testspecials → hardlink_foxtrot_297835.lnk  (same parent 0x702: hardlink_foxtrot_297835.lnk → yankee_india_831973.lnk; also added hardlink_sierra_246559.dat (0x709))  2026-05-19T19:57:29.5594803Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT
@@ -458,9 +459,9 @@ MLog Log Payloads (parsed)
     0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_archive_493851.lnk" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → hidden_6158  2026-05-19T19:57:29.6899957Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195  2026-05-19T19:57:29.6899957Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_6158" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
+      name: "hidden_6158" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → gamma_sync_142780.json  2026-05-19T19:57:29.7175372Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -489,7 +490,7 @@ MLog Log Payloads (parsed)
   [DELETE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → dir_quebec_273595  (object table destroyed; also removed dir_quebec_273595 (0x707))  2026-05-19T19:57:29.8761618Z
     0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "dir_quebec_273595" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
-      name: "hidden_4135" (in a table embedded in a row of testspecials)
+      name: "hidden_4135" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_gamma_666805/dir_temp_510750 → hardlink_lima_186391.ini  2026-05-19T19:57:29.9110054Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -504,7 +505,7 @@ MLog Log Payloads (parsed)
   [CREATE      ] testspecials → hardlink_romeo_918432.lnk  2026-05-19T19:57:30.0049201Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "hardlink_romeo_918432.lnk" (in testspecials, Directory)
-      name: "hidden_9374" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_9374" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049 → symlink_sync_765003.lnk  2026-05-19T19:57:30.0415048Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -526,9 +527,9 @@ MLog Log Payloads (parsed)
       name: "symlink_yankee_384997.lnk" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193, Directory)
       name: "hardlink_draft_325423.lnk" (in testspecials/dir_record_119518, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518 → hidden_8358  2026-05-19T19:57:30.1876240Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518  2026-05-19T19:57:30.1876240Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_8358" (in a table embedded in a row of testspecials)
+      name: "hidden_8358" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_gamma_666805/dir_temp_510750 → hardlink_delta_844614.lnk  2026-05-19T19:57:30.2276540Z
     0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -605,9 +606,9 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
       name: "delta_echo_894447.json" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → hidden_7569  2026-05-19T19:57:30.7235424Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008  2026-05-19T19:57:30.7235424Z
     0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW
-      name: "hidden_7569" (in a table embedded in a row of testspecials)
+      name: "hidden_7569" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_oscar_288048 → dir_hotel_777120  2026-05-19T19:57:30.7566009Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
@@ -649,14 +650,14 @@ MLog Log Payloads (parsed)
   [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_temp_510750  2026-05-19T19:57:30.9323534Z
     0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_4216  2026-05-19T19:57:30.9654069Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:57:30.9654069Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_4216" (in a table embedded in a row of testspecials)
-      name: "hidden_3174" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
+      name: "hidden_4216" (a named stream, in a table embedded in a row of testspecials)
+      name: "hidden_3174" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → papa_trace_470127.dat  2026-05-19T19:57:31.0263487Z
     0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3890" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
+      name: "hidden_3890" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
       name: "papa_trace_470127.dat" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
 
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195  2026-05-19T19:57:31.0367431Z
@@ -687,9 +688,9 @@ MLog Log Payloads (parsed)
       name: "zulu_cache_218906.cfg" (in a table embedded in a row of testspecials)
       name: "zulu_cache_218906.cfg" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049 → hidden_3417  2026-05-19T19:57:31.2143975Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049  2026-05-19T19:57:31.2143975Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3417" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_3417" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → symlink_yankee_403795.lnk  2026-05-19T19:57:31.2612291Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
@@ -737,10 +738,10 @@ MLog Log Payloads (parsed)
   [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344  2026-05-19T19:57:31.6354192Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_9694  2026-05-19T19:57:31.6684371Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:57:31.6684371Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_9694" (in a table embedded in a row of testspecials)
-      name: "hidden_9611" (in a table embedded in a row of testspecials)
+      name: "hidden_9694" (a named stream, in a table embedded in a row of testspecials)
+      name: "hidden_9611" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_oscar_288048 → hardlink_draft_430596.tmp  2026-05-19T19:57:31.7150572Z
     0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -752,9 +753,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_record_924074.lnk" (in testspecials/dir_gamma_666805/dir_temp_510750, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_temp_510750 → hidden_2008  2026-05-19T19:57:31.8090183Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_temp_510750  2026-05-19T19:57:31.8090183Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_2008" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_2008" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → record_sync_846406.ini  2026-05-19T19:57:31.8529169Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -767,10 +768,10 @@ MLog Log Payloads (parsed)
   [STREAM_UPD  ] testspecials/dir_gamma_666805/dir_temp_510750  2026-05-19T19:57:31.9155601Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518 → hidden_2578  2026-05-19T19:57:31.9503595Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518  2026-05-19T19:57:31.9503595Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_2578" (in a table embedded in a row of testspecials/dir_record_119518)
-      name: "hidden_6568" (in a table embedded in a row of testspecials)
+      name: "hidden_2578" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_6568" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → hardlink_audit_724286.tmp  2026-05-19T19:57:31.9973399Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -839,9 +840,9 @@ MLog Log Payloads (parsed)
       name: "symlink_data_692660.lnk" (in testspecials, Directory)
       name: "hardlink_echo_444997.lnk" (in testspecials, Directory)
 
-  [STREAM_UPD  ] testspecials → hidden_4462  2026-05-19T19:57:32.5642271Z
+  [STREAM_UPD  ] testspecials  2026-05-19T19:57:32.5642271Z
     0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0xd SET_INTEGRITY_INFORMATION; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_4462" (in a table embedded in a row of testspecials)
+      name: "hidden_4462" (a named stream, in a table embedded in a row of testspecials)
 
   [STREAM_UPD  ] testspecials  2026-05-19T19:57:32.5903228Z
     0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0xd SET_INTEGRITY_INFORMATION; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -858,17 +859,17 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_cache_806350.lnk" (in testspecials/dir_record_119518/dir_delta_826049, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049 → hidden_9205  2026-05-19T19:57:32.7559828Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049  2026-05-19T19:57:32.7559828Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_9205" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
+      name: "hidden_9205" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
 
   [CREATE      ] testspecials/dir_oscar_288048 → symlink_papa_163906.lnk  2026-05-19T19:57:32.8047100Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_papa_163906.lnk" (in testspecials/dir_oscar_288048, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048 → hidden_6177  2026-05-19T19:57:32.8412013Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048  2026-05-19T19:57:32.8412013Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_6177" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_6177" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
 
   [CREATE      ] testspecials/dir_oscar_288048 → symlink_foxtrot_127700.lnk  2026-05-19T19:57:32.8934016Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -882,9 +883,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_gamma_632033.lnk" (in testspecials/dir_gamma_666805/dir_temp_510750, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_temp_510750 → hidden_7481  2026-05-19T19:57:33.0360831Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_temp_510750  2026-05-19T19:57:33.0360831Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_7481" (in a table embedded in a row of testspecials)
+      name: "hidden_7481" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_oscar_288048 → dir_beta_605056  2026-05-19T19:57:33.1053174Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -893,7 +894,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials → whiskey_oscar_373774.log  2026-05-19T19:57:33.1387495Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3048" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_3048" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
       name: "whiskey_oscar_373774.log" (in testspecials, Directory)
 
   [STREAM_UPD  ] testspecials  2026-05-19T19:57:33.1404799Z
@@ -909,9 +910,9 @@ MLog Log Payloads (parsed)
       name: "symlink_papa_163906.lnk" (in testspecials/dir_oscar_288048, Directory)
       name: "hardlink_output_886394.lnk" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → hidden_5239  2026-05-19T19:57:33.2918770Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195  2026-05-19T19:57:33.2918770Z
     0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_5239" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
+      name: "hidden_5239" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → tango_hotel_724623.csv  2026-05-19T19:57:33.3197481Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x1f UPDATE_STREAM_SUMMARY
@@ -942,15 +943,15 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → november_delta_391792.ini  2026-05-19T19:57:33.5633368Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_6669" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
+      name: "hidden_6669" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
       name: "november_delta_391792.ini" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
 
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651  2026-05-19T19:57:33.6046969Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → hidden_6736  2026-05-19T19:57:33.6050602Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008  2026-05-19T19:57:33.6050602Z
     0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_6736" (in a table embedded in a row of testspecials)
+      name: "hidden_6736" (a named stream, in a table embedded in a row of testspecials)
 
   [ALLOCATE    ] testspecials
     0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE
@@ -986,9 +987,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_oscar_911350.lnk" (in testspecials/dir_record_119518/dir_delta_826049, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049 → hidden_9741  2026-05-19T19:57:33.9652398Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049  2026-05-19T19:57:33.9652398Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_9741" (in a table embedded in a row of testspecials)
+      name: "hidden_9741" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → hardlink_romeo_557067.lnk  (also added dir_whiskey_428414 (0x705))  2026-05-19T19:57:34.0696372Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID
@@ -1021,9 +1022,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
       name: "archive_gamma_205628.bin" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → hidden_7926  2026-05-19T19:57:34.3811047Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195  2026-05-19T19:57:34.3811047Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_7926" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_7926" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [CREATE      ] testspecials/dir_oscar_288048 → hardlink_draft_225271.lnk  2026-05-19T19:57:34.4367794Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -1113,9 +1114,9 @@ MLog Log Payloads (parsed)
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_oscar_858631.lnk" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → hidden_4096  2026-05-19T19:57:35.6141842Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008  2026-05-19T19:57:35.6141842Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW
-      name: "hidden_4096" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_4096" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
 
   [DELETE      ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → dir_romeo_388576  (object table destroyed; also removed dir_romeo_388576 (0x706))  2026-05-19T19:57:35.6768707Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
@@ -1172,7 +1173,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049 → whiskey_india_888307.xml  2026-05-19T19:57:36.2979925Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_4690" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_4690" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
       name: "whiskey_india_888307.xml" (in testspecials/dir_record_119518/dir_delta_826049, Directory)
 
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049  2026-05-19T19:57:36.3014821Z
@@ -1220,13 +1221,13 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_trace_182651.lnk" (in testspecials, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_3794  2026-05-19T19:57:36.8214600Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:57:36.8214600Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_3794" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_3794" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
 
   [TABLE_REPARENTED] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_report_888370 → alpha_output_778681.csv  2026-05-19T19:57:36.9014936Z
     0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW
-      name: "hidden_8019" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
+      name: "hidden_8019" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
       name: "alpha_output_778681.csv" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_report_888370)
       name: "alpha_output_778681.csv" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_report_888370, Directory)
 
@@ -1258,7 +1259,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465 → symlink_uniform_227241.lnk  2026-05-19T19:57:37.2828384Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_8117" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_8117" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
       name: "symlink_uniform_227241.lnk" (in testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465, Directory)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912 → hardlink_draft_229737.lnk  2026-05-19T19:57:37.3559669Z
@@ -1269,13 +1270,13 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
       name: "cache_zulu_982585.lnk" (in testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → hidden_7926  2026-05-19T19:57:37.4324806Z
+  [STREAM_UPD  ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344  2026-05-19T19:57:37.4324806Z
     0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_7926" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
+      name: "hidden_7926" (a named stream, in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
 
   [DELETE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737 → dir_echo_464726  (object table destroyed; also RENAME same parent 0x702: dir_romeo_974824 → dir_kilo_673470, removed dir_echo_464726 (0x714))  2026-05-19T19:57:37.5316705Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_8117" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
+      name: "hidden_8117" (a named stream, in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
       name: "dir_echo_464726" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737, Directory)
       name: "dir_romeo_974824" (in testspecials, Directory)
       name: "dir_kilo_673470" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
@@ -1285,9 +1286,9 @@ MLog Log Payloads (parsed)
     0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
       name: "config_whiskey_967266.cfg" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → hidden_2880  2026-05-19T19:57:37.6325824Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008  2026-05-19T19:57:37.6325824Z
     0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW
-      name: "hidden_2880" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_2880" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
 
   [DELETE      ] testspecials/dir_oscar_288048 → dir_beta_605056  (object table destroyed; also removed dir_beta_605056 (0x70b))  2026-05-19T19:57:37.6917533Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x8 SET_RANGE_STATE
@@ -1302,7 +1303,7 @@ MLog Log Payloads (parsed)
 
   [RENAME      ] testspecials/dir_record_119518/dir_delta_826049 → dir_echo_142490  (same parent 0x704: dir_echo_142490 → dir_index_393008)  2026-05-19T19:57:37.8030954Z
     0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_6095" (in a table embedded in a row of testspecials)
+      name: "hidden_6095" (a named stream, in a table embedded in a row of testspecials)
       name: "dir_echo_142490" (in testspecials/dir_record_119518/dir_delta_826049, Directory)
       name: "dir_index_393008" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
       name: "dir_index_393008" (in testspecials/dir_record_119518/dir_delta_826049, Directory)
@@ -1314,16 +1315,16 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → hardlink_sierra_627083.lnk  2026-05-19T19:57:37.9594533Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_5685" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
+      name: "hidden_5685" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
       name: "hardlink_sierra_627083.lnk" (in testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344, Directory)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → symlink_draft_149471.lnk  2026-05-19T19:57:38.0310399Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_draft_149471.lnk" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → hidden_9404  2026-05-19T19:57:38.0832472Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193  2026-05-19T19:57:38.0832472Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_9404" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_9404" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [MOVE_AND_RENAME] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → dir_oscar_362101  (parent 0x705 → 0x702: dir_oscar_362101 → dir_oscar_288048; also added dir_lima_277750 (0x703))  2026-05-19T19:57:38.1197810Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x4 UPDATE_DATA_WITH_ROOT
@@ -1346,9 +1347,9 @@ MLog Log Payloads (parsed)
       name: "trace_delta_573239.txt" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
       name: "hardlink_delta_549379.txt" (in testspecials/dir_record_119518, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_6236  2026-05-19T19:57:38.4469024Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:57:38.4469024Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_6236" (in a table embedded in a row of testspecials)
+      name: "hidden_6236" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → hotel_gamma_214498.tmp  2026-05-19T19:57:38.4817456Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -1361,9 +1362,9 @@ MLog Log Payloads (parsed)
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737  2026-05-19T19:57:38.5565217Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0xa DUPLICATE_EXTENTS; 0x7 FREE; 0x6 ALLOCATE; 0x8 SET_RANGE_STATE; 0x4 UPDATE_DATA_WITH_ROOT
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737 → hidden_3890  2026-05-19T19:57:38.5565217Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737  2026-05-19T19:57:38.5565217Z
     0x20 UPDATE_STREAM_USER_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY
-      name: "hidden_3890" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
+      name: "hidden_3890" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
 
   [CREATE      ] testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465 → symlink_lima_197961.lnk  2026-05-19T19:57:38.7705399Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
@@ -1412,9 +1413,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
       name: "sierra_index_671660.md" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924 → hidden_7568  2026-05-19T19:57:39.1965574Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924  2026-05-19T19:57:39.1965574Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_7568" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924)
+      name: "hidden_7568" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924)
 
   [MOVE_AND_RENAME] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → symlink_draft_769397.lnk  (parent 0x708 → 0x704: symlink_draft_769397.lnk → sync_draft_496215.lnk; also added dir_sierra_767456 (0x71b))  2026-05-19T19:57:39.2316425Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -1445,9 +1446,9 @@ MLog Log Payloads (parsed)
       name: "hardlink_papa_317847.bin" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
       name: "hardlink_audit_384401.lnk" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_tango_307219, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518 → hidden_7265  2026-05-19T19:57:39.8754457Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518  2026-05-19T19:57:39.8754457Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_7265" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_7265" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → temp_cache_133689.md  2026-05-19T19:57:39.9694067Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -1487,9 +1488,9 @@ MLog Log Payloads (parsed)
       name: "temp_echo_693194.ini" (in testspecials/dir_record_119518/dir_delta_826049, Directory)
       name: "hardlink_archive_763665.ini" (in testspecials/dir_record_119518, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049 → hidden_3227  2026-05-19T19:57:40.6288800Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049  2026-05-19T19:57:40.6288800Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3227" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_3227" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049 → dir_data_179477  2026-05-19T19:57:40.6775823Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -1541,9 +1542,9 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_mike_848204.lnk" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → hidden_7219  2026-05-19T19:57:41.5250140Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651  2026-05-19T19:57:41.5250140Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW
-      name: "hidden_7219" (in a table embedded in a row of testspecials)
+      name: "hidden_7219" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → dir_uniform_403098  2026-05-19T19:57:41.5789480Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -1556,10 +1557,10 @@ MLog Log Payloads (parsed)
       name: "dir_output_666842"
       name: "dir_output_666842" (in testspecials, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_2747  2026-05-19T19:57:41.7564224Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:57:41.7564224Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_2747" (in a table embedded in a row of testspecials)
-      name: "hidden_9365" (in a table embedded in a row of testspecials)
+      name: "hidden_2747" (a named stream, in a table embedded in a row of testspecials)
+      name: "hidden_9365" (a named stream, in a table embedded in a row of testspecials)
 
   [ALLOCATE    ] testspecials  2026-05-19T19:57:41.7564224Z
     0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE
@@ -1569,7 +1570,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212 → gamma_beta_582761.xml  2026-05-19T19:57:41.8503388Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_1817" (in a table embedded in a row of testspecials)
+      name: "hidden_1817" (a named stream, in a table embedded in a row of testspecials)
       name: "gamma_beta_582761.xml" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212, Directory)
 
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212  2026-05-19T19:57:41.8660055Z
@@ -1609,9 +1610,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
       name: "oscar_delta_227919.ini" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_tango_307219, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_tango_307219 → hidden_2445  2026-05-19T19:57:42.3653845Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_tango_307219  2026-05-19T19:57:42.3653845Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_2445" (in a table embedded in a row of testspecials)
+      name: "hidden_2445" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_gamma_666805 → draft_draft_597138.json  2026-05-19T19:57:42.4071427Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -1627,7 +1628,7 @@ MLog Log Payloads (parsed)
       name: "dir_hotel_163142" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193, Directory)
       name: "dir_record_422737" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
       name: "dir_record_422737" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193, Directory)
-      name: "hidden_6520" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_6520" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
 
   [CREATE      ] testspecials → symlink_india_844252.lnk  2026-05-19T19:57:42.6504588Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
@@ -1641,9 +1642,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_tango_274123.lnk" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → hidden_4514  2026-05-19T19:57:42.9149506Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008  2026-05-19T19:57:42.9149506Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_4514" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
+      name: "hidden_4514" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
 
   [CREATE      ] testspecials → mike_log_981969.md  2026-05-19T19:57:42.9552422Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -1654,7 +1655,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → dir_whiskey_138023  2026-05-19T19:57:43.1310025Z
     0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID
-      name: "hidden_9931" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_9931" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
       name: "dir_whiskey_138023"
       name: "dir_whiskey_138023" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
 
@@ -1669,9 +1670,9 @@ MLog Log Payloads (parsed)
       name: "dir_index_965899" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_report_888370/dir_index_965899)
       name: "dir_index_965899" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_report_888370, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912 → hidden_9767  2026-05-19T19:57:43.2493080Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912  2026-05-19T19:57:43.2493080Z
     0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_9767" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_9767" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049 → symlink_backup_127636.lnk  2026-05-19T19:57:43.3502247Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
@@ -1725,7 +1726,7 @@ MLog Log Payloads (parsed)
   [DELETE      ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → dir_uniform_403098  (object table destroyed; also removed dir_uniform_403098 (0x706))  2026-05-19T19:57:44.3846624Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "dir_uniform_403098" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
-      name: "hidden_6281" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_6281" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [MOVE_AND_RENAME] testspecials/dir_record_119518 → dir_lima_277750  (parent 0x703 → 0x71f: dir_lima_277750 → dir_tango_307219)  2026-05-19T19:57:44.4664930Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x6 ALLOCATE
@@ -1733,9 +1734,9 @@ MLog Log Payloads (parsed)
       name: "dir_tango_307219" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_tango_307219)
       name: "dir_tango_307219" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → hidden_3168  2026-05-19T19:57:44.5256534Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651  2026-05-19T19:57:44.5256534Z
     0x3 UPDATE_ROW; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3168" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
+      name: "hidden_3168" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
 
   [CREATE      ] testspecials/dir_oscar_288048 → hardlink_log_997700.cfg  2026-05-19T19:57:44.6070671Z
     0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
@@ -1745,9 +1746,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_zulu_500647.lnk" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → hidden_6223  2026-05-19T19:57:44.7587706Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008  2026-05-19T19:57:44.7587706Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_6223" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_6223" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
 
   [CREATE      ] testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/dir_mike_372259  2026-05-19T19:57:44.8158701Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW
@@ -1763,7 +1764,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → hardlink_whiskey_175684.cfg  2026-05-19T19:57:45.1590256Z
     0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_8091" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_8091" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
       name: "index_romeo_217098.cfg" (in a table embedded in a row of testspecials/dir_record_119518)
       name: "index_romeo_217098.cfg" (in testspecials/dir_record_119518, Directory)
       name: "hardlink_whiskey_175684.cfg" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
@@ -1800,9 +1801,9 @@ MLog Log Payloads (parsed)
       name: "dir_trace_361770" (in a table embedded in a row of testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465)
       name: "dir_trace_361770" (in testspecials/dir_oscar_288048, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_5402  2026-05-19T19:57:45.7088081Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:57:45.7088081Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_5402" (in a table embedded in a row of testspecials)
+      name: "hidden_5402" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_record_119518 → symlink_config_156163.lnk  2026-05-19T19:57:45.7923511Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -1824,22 +1825,22 @@ MLog Log Payloads (parsed)
   [STREAM_UPD  ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344  2026-05-19T19:57:45.9837295Z
     0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0xa DUPLICATE_EXTENTS; 0x7 FREE; 0x6 ALLOCATE; 0x8 SET_RANGE_STATE; 0x4 UPDATE_DATA_WITH_ROOT; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → hidden_6223  2026-05-19T19:57:45.9872095Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344  2026-05-19T19:57:45.9872095Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_6223" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
-      name: "hidden_9767" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
+      name: "hidden_6223" (a named stream, in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
+      name: "hidden_9767" (a named stream, in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → hardlink_archive_724863.ini  2026-05-19T19:57:46.0881288Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_9931" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
+      name: "hidden_9931" (a named stream, in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
       name: "uniform_india_385054.ini" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
       name: "uniform_india_385054.ini" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
       name: "hardlink_archive_724863.ini" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → hidden_6144  2026-05-19T19:57:46.2117133Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651  2026-05-19T19:57:46.2117133Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW
-      name: "hidden_6144" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
-      name: "hidden_3864" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
+      name: "hidden_6144" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
+      name: "hidden_3864" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924 → dir_foxtrot_847052  2026-05-19T19:57:46.2569552Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW
@@ -1848,14 +1849,14 @@ MLog Log Payloads (parsed)
 
   [RENAME      ] testspecials → dir_quebec_903671  (same parent 0x702: dir_quebec_903671 → dir_foxtrot_682105)  2026-05-19T19:57:46.4413920Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_7122" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_7122" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
       name: "dir_quebec_903671" (in testspecials, Directory)
       name: "dir_foxtrot_682105" (in a table embedded in a row of testspecials/dir_record_119518)
       name: "dir_foxtrot_682105" (in testspecials, Directory)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → symlink_trace_139235.lnk  2026-05-19T19:57:46.5405318Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_4109" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
+      name: "hidden_4109" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
       name: "symlink_trace_139235.lnk" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
 
   [TABLE_REPARENTED] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737 → india_india_100633.txt  2026-05-19T19:57:46.5527091Z
@@ -1866,15 +1867,15 @@ MLog Log Payloads (parsed)
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924 → hardlink_temp_721267.txt  2026-05-19T19:57:46.7632992Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW
       name: "hardlink_temp_721267.txt" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924, Directory)
-      name: "hidden_7075" (in a table embedded in a row of testspecials)
+      name: "hidden_7075" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_oscar_288048 → symlink_quebec_109597.lnk  2026-05-19T19:57:46.8711484Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_quebec_109597.lnk" (in testspecials/dir_oscar_288048, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048 → hidden_8092  2026-05-19T19:57:46.9911913Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048  2026-05-19T19:57:46.9911913Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_8092" (in a table embedded in a row of testspecials)
+      name: "hidden_8092" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → hardlink_india_498309.tmp  2026-05-19T19:57:47.1147322Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW
@@ -1978,7 +1979,7 @@ MLog Log Payloads (parsed)
 
   [DELETE      ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → dir_uniform_897003  (object table destroyed; also removed dir_uniform_897003 (0x710))  2026-05-19T19:57:49.4323079Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_5819" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
+      name: "hidden_5819" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
       name: "dir_uniform_897003" (in testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344, Directory)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737 → echo_delta_498773.xml  2026-05-19T19:57:49.4897246Z
@@ -2012,9 +2013,9 @@ MLog Log Payloads (parsed)
       name: "dir_log_888638"
       name: "dir_log_888638" (in testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/dir_mike_372259, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518 → hidden_9532  2026-05-19T19:57:50.1898002Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518  2026-05-19T19:57:50.1898002Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_9532" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
+      name: "hidden_9532" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → romeo_delta_145414.tmp  2026-05-19T19:57:50.3530204Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
@@ -2025,7 +2026,7 @@ MLog Log Payloads (parsed)
 
   [MOVE_AND_RENAME] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924 → hardlink_alpha_702517.lnk  (parent 0x70c → 0x705: hardlink_alpha_702517.lnk → index_lima_844934.lnk)  2026-05-19T19:57:50.4884372Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_5828" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
+      name: "hidden_5828" (a named stream, in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
       name: "hardlink_alpha_702517.lnk" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924, Directory)
       name: "index_lima_844934.lnk" (in a table embedded in a row of testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465)
       name: "index_lima_844934.lnk" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193, Directory)
@@ -2036,16 +2037,16 @@ MLog Log Payloads (parsed)
 
   [DELETE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212 → dir_tango_557776  (object table destroyed; also removed dir_tango_557776 (0x71f))  2026-05-19T19:57:50.7358277Z
     0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x2 DELETE_ROW; 0xf DELETE_TABLE
-      name: "hidden_1724" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
+      name: "hidden_1724" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
       name: "dir_tango_557776" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212, Directory)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → symlink_record_764274.lnk  2026-05-19T19:57:51.0121488Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_record_764274.lnk" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → hidden_9278  2026-05-19T19:57:51.1374200Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195  2026-05-19T19:57:51.1374200Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW
-      name: "hidden_9278" (in a table embedded in a row of testspecials)
+      name: "hidden_9278" (a named stream, in a table embedded in a row of testspecials)
 
   [RENAME      ] testspecials → dir_foxtrot_682105  (same parent 0x702: dir_foxtrot_682105 → dir_record_119518; also added hardlink_november_880267.lnk (0x703))  2026-05-19T19:57:51.2856469Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -2058,9 +2059,9 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_hotel_869229.lnk" (in testspecials/dir_oscar_288048, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048 → hidden_3640  2026-05-19T19:57:51.5031526Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048  2026-05-19T19:57:51.5031526Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW
-      name: "hidden_3640" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_report_888370)
+      name: "hidden_3640" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_report_888370)
 
   [MOVE_AND_RENAME] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → delta_echo_894447.json  (parent 0x706 → 0x72c: delta_echo_894447.json → delta_tango_675653.json)  2026-05-19T19:57:51.6249907Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -2098,7 +2099,7 @@ MLog Log Payloads (parsed)
 
   [ENTRY_REMOVE] testspecials/dir_record_119518 → delta_data_329427.lnk  (no entry added for it)  2026-05-19T19:57:52.2492815Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_5819" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_5819" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
       name: "delta_data_329427.lnk" (in testspecials/dir_record_119518, Directory)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → cache_november_971748.ini  2026-05-19T19:57:52.3209666Z
@@ -2157,7 +2158,7 @@ MLog Log Payloads (parsed)
 
   [MOVE_AND_RENAME] testspecials/dir_oscar_288048 → dir_beta_149849  (parent 0x70b → 0x706: dir_beta_149849 → dir_oscar_729924)  2026-05-19T19:57:53.1648486Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_1772" (in a table embedded in a row of testspecials)
+      name: "hidden_1772" (a named stream, in a table embedded in a row of testspecials)
       name: "dir_beta_149849" (in testspecials/dir_oscar_288048, Directory)
       name: "dir_oscar_729924" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/dir_oscar_729924)
       name: "dir_oscar_729924" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
@@ -2187,9 +2188,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_temp_793867.lnk" (in testspecials/dir_record_119518/dir_yankee_902047, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047 → hidden_3201  2026-05-19T19:57:53.7094745Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047  2026-05-19T19:57:53.7094745Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_3201" (in a table embedded in a row of testspecials)
+      name: "hidden_3201" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → romeo_log_907741.dat  2026-05-19T19:57:53.8208714Z
     0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
@@ -2273,7 +2274,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212 → dir_audit_380330  2026-05-19T19:57:55.6166405Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3551" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
+      name: "hidden_3551" (a named stream, in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
       name: "dir_audit_380330" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_audit_380330)
       name: "dir_audit_380330" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212, Directory)
 
@@ -2319,7 +2320,7 @@ MLog Log Payloads (parsed)
 
   [TABLE_REPARENTED] testspecials/dir_oscar_288048 → symlink_quebec_109597.lnk  2026-05-19T19:57:56.6293496Z
     0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW
-      name: "hidden_8164" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
+      name: "hidden_8164" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
       name: "symlink_quebec_109597.lnk" (in a table embedded in a row of testspecials/dir_oscar_288048)
       name: "symlink_quebec_109597.lnk" (in testspecials/dir_oscar_288048, Directory)
 
@@ -2399,9 +2400,9 @@ MLog Log Payloads (parsed)
   [STREAM_UPD  ] testspecials/dir_config_384571  2026-05-19T19:57:58.1879188Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0xa DUPLICATE_EXTENTS; 0x7 FREE; 0x6 ALLOCATE; 0x8 SET_RANGE_STATE; 0x4 UPDATE_DATA_WITH_ROOT
 
-  [STREAM_UPD  ] testspecials/dir_config_384571 → hidden_7568  2026-05-19T19:57:58.1879188Z
+  [STREAM_UPD  ] testspecials/dir_config_384571  2026-05-19T19:57:58.1879188Z
     0x20 UPDATE_STREAM_USER_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_7568" (in a table embedded in a row of testspecials/dir_config_384571)
+      name: "hidden_7568" (a named stream, in a table embedded in a row of testspecials/dir_config_384571)
 
   [MOVE_AND_RENAME] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → symlink_november_646784.lnk  (parent 0x707 → 0x714: symlink_november_646784.lnk → temp_oscar_805167.lnk)  2026-05-19T19:57:58.3268335Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -2433,7 +2434,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841 → hardlink_echo_826536.ini  2026-05-19T19:57:58.8735170Z
     0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_3737" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_3737" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
       name: "hardlink_echo_826536.ini" (in testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841, Directory)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_index_888328 → hardlink_mike_353671.lnk  2026-05-19T19:57:58.9952755Z
@@ -2446,7 +2447,7 @@ MLog Log Payloads (parsed)
 
   [DELETE      ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737 → dir_backup_714526  (object table destroyed; also removed dir_backup_714526 (0x714))  2026-05-19T19:57:59.3189618Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_5047" (in a table embedded in a row of testspecials)
+      name: "hidden_5047" (a named stream, in a table embedded in a row of testspecials)
       name: "dir_backup_714526" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737, Directory)
 
   [CREATE      ] testspecials/dir_config_384571/dir_beta_813541 → dir_report_364731  2026-05-19T19:57:59.4021134Z
@@ -2521,7 +2522,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049 → hardlink_hotel_901359.dat  2026-05-19T19:58:03.0215690Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_5402" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
+      name: "hidden_5402" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
       name: "sync_kilo_900783.dat" (in a table embedded in a row of testspecials/dir_gamma_666805)
       name: "sync_kilo_900783.dat" (in testspecials/dir_gamma_666805, Directory)
       name: "hardlink_hotel_901359.dat" (in testspecials/dir_record_119518/dir_delta_826049, Directory)
@@ -2543,9 +2544,9 @@ MLog Log Payloads (parsed)
       name: "symlink_india_844252.lnk" (in testspecials, Directory)
       name: "hardlink_output_253344.lnk" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_8233  2026-05-19T19:58:04.2079747Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:58:04.2079747Z
     0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_8233" (in a table embedded in a row of testspecials)
+      name: "hidden_8233" (a named stream, in a table embedded in a row of testspecials)
 
   [RENAME      ] testspecials/dir_oscar_288048/dir_sync_959703 → dir_lima_907209  (same parent 0x729: dir_lima_907209 → dir_index_835866; also added dir_oscar_738992 (0x702))  2026-05-19T19:58:04.3280570Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -2555,9 +2556,9 @@ MLog Log Payloads (parsed)
       name: "dir_index_835866" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_alpha_459840)
       name: "dir_index_835866" (in testspecials/dir_oscar_288048/dir_sync_959703, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703 → hidden_3522  2026-05-19T19:58:04.8115513Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703  2026-05-19T19:58:04.8115513Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3522" (in a table embedded in a row of testspecials)
+      name: "hidden_3522" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_gamma_666805 → draft_mike_250342.txt  2026-05-19T19:58:04.9338236Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -2577,9 +2578,9 @@ MLog Log Payloads (parsed)
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400  2026-05-19T19:58:05.5069816Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0xa DUPLICATE_EXTENTS; 0x7 FREE; 0x6 ALLOCATE; 0x8 SET_RANGE_STATE; 0x4 UPDATE_DATA_WITH_ROOT
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400 → hidden_3890  2026-05-19T19:58:05.5084410Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400  2026-05-19T19:58:05.5084410Z
     0x20 UPDATE_STREAM_USER_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3890" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400)
+      name: "hidden_3890" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400)
 
   [CREATE      ] testspecials/dir_gamma_666805/dir_temp_510750 → gamma_record_961912.xml  2026-05-19T19:58:05.6881077Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -2661,7 +2662,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047 → hardlink_india_855008.lnk  2026-05-19T19:58:09.7198141Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_5164" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
+      name: "hidden_5164" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
       name: "symlink_sync_765003.lnk" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
       name: "symlink_sync_765003.lnk" (in testspecials/dir_record_119518/dir_delta_826049, Directory)
       name: "hardlink_india_855008.lnk" (in testspecials/dir_record_119518/dir_yankee_902047, Directory)
@@ -2700,7 +2701,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_oscar_738992 → hardlink_hotel_668848.ini  2026-05-19T19:58:11.6783807Z
     0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_9865" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
+      name: "hidden_9865" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
       name: "hardlink_hotel_668848.ini" (in testspecials/dir_oscar_738992, Directory)
 
   [CREATE      ] testspecials/dir_config_384571 → dir_backup_503994  2026-05-19T19:58:11.8276358Z
@@ -2753,9 +2754,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
       name: "foxtrot_yankee_858769.md" (in testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841 → hidden_5556  2026-05-19T19:58:13.2980663Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841  2026-05-19T19:58:13.2980663Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW
-      name: "hidden_5556" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
+      name: "hidden_5556" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047 → india_uniform_529180.dat  2026-05-19T19:58:13.3572265Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
@@ -2787,9 +2788,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_zulu_759409.lnk" (in testspecials/dir_config_384571, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_config_384571 → hidden_7007  2026-05-19T19:58:14.2132719Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_config_384571  2026-05-19T19:58:14.2132719Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_7007" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
+      name: "hidden_7007" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841 → dir_hotel_606115  2026-05-19T19:58:14.3089770Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
@@ -2812,9 +2813,9 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
       name: "sync_output_400218.log" (in testspecials/dir_record_119518/dir_yankee_902047, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047 → hidden_6936  2026-05-19T19:58:14.9699491Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047  2026-05-19T19:58:14.9699491Z
     0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW
-      name: "hidden_6936" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_6936" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
 
   [CREATE      ] testspecials/dir_config_384571 → hardlink_india_943651.dat  2026-05-19T19:58:15.0902341Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -2831,9 +2832,9 @@ MLog Log Payloads (parsed)
     0x3 UPDATE_ROW; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_index_995562.lnk" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212 → hidden_4025  2026-05-19T19:58:15.5972309Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212  2026-05-19T19:58:15.5972309Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW
-      name: "hidden_4025" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_4025" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
 
   [RENAME      ] testspecials/dir_record_119518/dir_delta_826049 → dir_report_345706  (same parent 0x704: dir_report_345706 → dir_index_888328)  2026-05-19T19:58:15.7896522Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
@@ -2843,7 +2844,7 @@ MLog Log Payloads (parsed)
 
   [RENAME      ] testspecials/dir_oscar_288048/dir_beta_718060 → papa_uniform_345232.tmp  (same parent 0x732: papa_uniform_345232.tmp → romeo_beta_295611.tmp)  2026-05-19T19:58:15.8905726Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3626" (in a table embedded in a row of testspecials)
+      name: "hidden_3626" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_alpha_340360 → hardlink_beta_117912.txt  2026-05-19T19:58:16.0817645Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -2855,9 +2856,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_papa_790269.lnk" (in testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841 → hidden_3671  2026-05-19T19:58:16.3550779Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841  2026-05-19T19:58:16.3550779Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_3671" (in a table embedded in a row of testspecials)
+      name: "hidden_3671" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_sync_959703/dir_alpha_459840/dir_alpha_750125 → symlink_oscar_142882.lnk  2026-05-19T19:58:16.5186419Z
     0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
@@ -2868,7 +2869,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → dir_november_221732  2026-05-19T19:58:16.7145831Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_1313" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_1313" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
       name: "dir_november_221732"
       name: "dir_november_221732" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
 
@@ -2876,24 +2877,24 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
       name: "echo_output_850558.lnk" (in testspecials/dir_gamma_666805/dir_data_621988, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_data_621988 → hidden_1817  2026-05-19T19:58:16.9686242Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_data_621988  2026-05-19T19:58:16.9686242Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_1817" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
-      name: "hidden_2747" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
+      name: "hidden_1817" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
+      name: "hidden_2747" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_data_621988 → hidden_3626  2026-05-19T19:58:16.9755694Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_data_621988  2026-05-19T19:58:16.9755694Z
     0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3626" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
-      name: "hidden_5402" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
+      name: "hidden_3626" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
+      name: "hidden_5402" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_data_621988 → hidden_7075  2026-05-19T19:58:16.9807904Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_data_621988  2026-05-19T19:58:16.9807904Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_7075" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
-      name: "hidden_8233" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
+      name: "hidden_7075" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
+      name: "hidden_8233" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
 
   [DELETE      ] testspecials/dir_record_119518/dir_mike_657912 → dir_quebec_389308  (object table destroyed; also removed dir_quebec_389308 (0x712))  2026-05-19T19:58:17.1530628Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_9741" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
+      name: "hidden_9741" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
       name: "dir_quebec_389308" (in testspecials/dir_record_119518/dir_mike_657912, Directory)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065  2026-05-19T19:58:17.2503729Z
@@ -3092,9 +3093,9 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_alpha_949818.lnk" (in testspecials/dir_gamma_666805/dir_data_621988/dir_cache_755834, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_data_621988/dir_cache_755834 → hidden_8375  2026-05-19T19:58:23.9144314Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_data_621988/dir_cache_755834  2026-05-19T19:58:23.9144314Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW
-      name: "hidden_8375" (in a table embedded in a row of testspecials)
+      name: "hidden_8375" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_oscar_738992/dir_november_183978 → hardlink_gamma_342160.dat  2026-05-19T19:58:24.1232365Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -3120,10 +3121,10 @@ MLog Log Payloads (parsed)
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW
       name: "hardlink_archive_584636.lnk" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_alpha_340360, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195 → hidden_7490  2026-05-19T19:58:26.0011671Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195  2026-05-19T19:58:26.0011671Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
-      name: "hidden_7490" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
-      name: "hidden_4344" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_7490" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195)
+      name: "hidden_4344" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
 
   [ALLOCATE    ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193  2026-05-19T19:58:26.0014602Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE
@@ -3175,7 +3176,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049 → symlink_trace_403082.lnk  2026-05-19T19:58:28.3182320Z
     0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_2632" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_2632" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
       name: "symlink_trace_403082.lnk" (in testspecials/dir_record_119518/dir_delta_826049, Directory)
 
   [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049  2026-05-19T19:58:28.3338727Z
@@ -3214,9 +3215,9 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
       name: "index_config_670980.bak" (in testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400 → hidden_6206  2026-05-19T19:58:29.8260318Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400  2026-05-19T19:58:29.8260318Z
     0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW
-      name: "hidden_6206" (in a table embedded in a row of testspecials)
+      name: "hidden_6206" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials → oscar_archive_754140.md  2026-05-19T19:58:29.8973764Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
@@ -3294,9 +3295,9 @@ MLog Log Payloads (parsed)
     0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_zulu_965034.lnk" (in testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → hidden_6812  2026-05-19T19:58:32.6443084Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344  2026-05-19T19:58:32.6443084Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_6812" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_6812" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [CREATE      ] testspecials/dir_gamma_666805/dir_data_621988 → symlink_trace_963028.lnk  2026-05-19T19:58:32.8045406Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
@@ -3309,7 +3310,7 @@ MLog Log Payloads (parsed)
 
   [DELETE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_alpha_340360 → dir_index_313250  (object table destroyed; also removed dir_index_313250 (0x735))  2026-05-19T19:58:33.1188315Z
     0x6 ALLOCATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0xf DELETE_TABLE; 0x2 DELETE_ROW; 0xf DELETE_TABLE
-      name: "hidden_4489" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
+      name: "hidden_4489" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
       name: "dir_index_313250" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_alpha_340360, Directory)
 
   [CREATE      ] testspecials/dir_gamma_666805/dir_data_621988/dir_cache_755834 → symlink_beta_783219.lnk  2026-05-19T19:58:33.6295641Z
@@ -3418,17 +3419,17 @@ MLog Log Payloads (parsed)
     0x6 ALLOCATE; 0x8 SET_RANGE_STATE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_foxtrot_464100.lnk" (in testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841 → hidden_2510  2026-05-19T19:58:37.3377917Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841  2026-05-19T19:58:37.3377917Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_2510" (in a table embedded in a row of testspecials)
+      name: "hidden_2510" (a named stream, in a table embedded in a row of testspecials)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193 → hidden_3014  2026-05-19T19:58:37.5656478Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193  2026-05-19T19:58:37.5656478Z
     0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_3014" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
+      name: "hidden_3014" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → echo_yankee_744251.ini  2026-05-19T19:58:37.6526435Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_4114" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_4114" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
       name: "echo_yankee_744251.ini" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
 
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651  2026-05-19T19:58:37.6787463Z
@@ -3444,9 +3445,9 @@ MLog Log Payloads (parsed)
       name: "tango_output_919841.lnk" (in a table embedded in a row of testspecials)
       name: "tango_output_919841.lnk" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → hidden_1719  2026-05-19T19:58:38.2456845Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344  2026-05-19T19:58:38.2456845Z
     0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_1719" (in a table embedded in a row of testspecials/dir_config_384571)
+      name: "hidden_1719" (a named stream, in a table embedded in a row of testspecials/dir_config_384571)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_tango_254419 → india_cache_398120.ini  2026-05-19T19:58:38.3451612Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -3459,9 +3460,9 @@ MLog Log Payloads (parsed)
     0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_temp_543677.lnk" (in testspecials, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_4225  2026-05-19T19:58:38.7923498Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:58:38.7923498Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_4225" (in a table embedded in a row of testspecials)
+      name: "hidden_4225" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_cache_607234/dir_romeo_373541  2026-05-19T19:58:38.8668504Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
@@ -3472,9 +3473,9 @@ MLog Log Payloads (parsed)
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
       name: "hardlink_log_585695.dat" (in testspecials/dir_gamma_666805/dir_temp_510750, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → hidden_3384  2026-05-19T19:58:39.1351295Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651  2026-05-19T19:58:39.1351295Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_3384" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_3384" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [CREATE      ] testspecials/dir_oscar_738992/dir_november_183978 → symlink_lima_649785.lnk  2026-05-19T19:58:39.2896982Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -3503,9 +3504,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_quebec_925030.lnk" (in testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_cache_607234, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_cache_607234 → hidden_4202  2026-05-19T19:58:40.6453160Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_cache_607234  2026-05-19T19:58:40.6453160Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_4202" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_4202" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [CREATE      ] testspecials/dir_gamma_666805/dir_data_621988/dir_cache_755834 → echo_data_580066.cfg  2026-05-19T19:58:40.7791086Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -3575,9 +3576,9 @@ MLog Log Payloads (parsed)
       name: "dir_temp_750209" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_temp_750209)
       name: "dir_temp_750209" (in testspecials/dir_oscar_288048, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048 → hidden_5600  2026-05-19T19:58:43.5216059Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048  2026-05-19T19:58:43.5216059Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_5600" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
+      name: "hidden_5600" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
 
   [CREATE      ] testspecials/dir_record_119518/dir_yankee_902047 → symlink_config_869687.lnk  2026-05-19T19:58:43.7805940Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -3624,7 +3625,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_sync_959703 → dir_kilo_430451  2026-05-19T19:58:47.2528414Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_4396" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
+      name: "hidden_4396" (a named stream, in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344)
       name: "dir_kilo_430451" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_kilo_430451)
       name: "dir_kilo_430451" (in testspecials/dir_oscar_288048/dir_sync_959703, Directory)
 
@@ -3731,7 +3732,7 @@ MLog Log Payloads (parsed)
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212 → hardlink_audit_123113.cfg  2026-05-19T19:58:53.1066286Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "hardlink_audit_123113.cfg" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212, Directory)
-      name: "hidden_5242" (in a table embedded in a row of testspecials/dir_oscar_738992)
+      name: "hidden_5242" (a named stream, in a table embedded in a row of testspecials/dir_oscar_738992)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_cache_607234/dir_cache_292625  2026-05-19T19:58:53.1973691Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -3793,7 +3794,7 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → audit_cache_777030.bak  2026-05-19T19:58:56.8404188Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_9882" (in a table embedded in a row of testspecials)
+      name: "hidden_9882" (a named stream, in a table embedded in a row of testspecials)
       name: "audit_cache_777030.bak" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
 
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651  2026-05-19T19:58:56.8738462Z
@@ -3842,21 +3843,21 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_data_600139.lnk" (in testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065 → hidden_3772  2026-05-19T19:58:59.8950719Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065  2026-05-19T19:58:59.8950719Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_3772" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
+      name: "hidden_3772" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049 → victor_report_186047.json  2026-05-19T19:59:00.0047070Z
     0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_5038" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_5038" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
       name: "victor_report_186047.json" (in testspecials/dir_record_119518/dir_delta_826049, Directory)
 
   [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049  2026-05-19T19:59:00.0425992Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW
 
-  [DATA_OR_REPARSE_WRITE] testspecials → hidden_3341  2026-05-19T19:59:00.2065365Z
+  [DATA_OR_REPARSE_WRITE] testspecials  2026-05-19T19:59:00.2065365Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_3341" (in a table embedded in a row of testspecials)
+      name: "hidden_3341" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → symlink_foxtrot_509053.lnk  2026-05-19T19:59:00.4324009Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -3873,9 +3874,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
       name: "temp_foxtrot_306714.dat" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_888328/dir_november_601810, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_888328/dir_november_601810 → hidden_6230  2026-05-19T19:59:00.9058792Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_888328/dir_november_601810  2026-05-19T19:59:00.9058792Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x3 UPDATE_ROW
-      name: "hidden_6230" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_888328)
+      name: "hidden_6230" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_888328)
 
   [ALLOCATE    ] testspecials/dir_record_119518
     0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE
@@ -3956,9 +3957,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_data_727776.lnk" (in testspecials/dir_record_119518/dir_yankee_902047, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047 → hidden_2939  2026-05-19T19:59:04.1702489Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_yankee_902047  2026-05-19T19:59:04.1702489Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0xd SET_INTEGRITY_INFORMATION; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
-      name: "hidden_2939" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
+      name: "hidden_2939" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
 
   [CREATE      ] testspecials/dir_gamma_666805/dir_temp_510750 → whiskey_report_504228.ini  2026-05-19T19:59:04.2433323Z
     0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
@@ -3971,9 +3972,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
       name: "output_mike_452181.json" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → hidden_1594  2026-05-19T19:59:04.5147743Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651  2026-05-19T19:59:04.5147743Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_1594" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_1594" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841 → dir_victor_407794  2026-05-19T19:59:04.6244468Z
     0x3 UPDATE_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -3999,9 +4000,9 @@ MLog Log Payloads (parsed)
       name: "dir_log_995989" (in a table embedded in a row of testspecials/dir_record_119518/dir_log_995989)
       name: "dir_log_995989" (in testspecials/dir_record_119518, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518 → hidden_3303  2026-05-19T19:59:05.6175585Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518  2026-05-19T19:59:05.6175585Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_3303" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
+      name: "hidden_3303" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_data_621988)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912/dir_echo_735458 → hardlink_romeo_137024.lnk  2026-05-19T19:59:05.8284821Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -4024,9 +4025,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
       name: "output_november_579179.bin" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_396651, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651 → hidden_6594  2026-05-19T19:59:06.7573525Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651  2026-05-19T19:59:06.7573525Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_6594" (in a table embedded in a row of testspecials)
+      name: "hidden_6594" (a named stream, in a table embedded in a row of testspecials)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_temp_750209 → gamma_sync_290344.bak  2026-05-19T19:59:06.8356542Z
     0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
@@ -4052,9 +4053,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_delta_527768.lnk" (in testspecials/dir_oscar_288048/dir_sync_959703/dir_kilo_430451, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703/dir_kilo_430451 → hidden_5694  2026-05-19T19:59:07.5476086Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703/dir_kilo_430451  2026-05-19T19:59:07.5476086Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_5694" (in a table embedded in a row of testspecials/dir_record_119518/dir_mike_657912)
+      name: "hidden_5694" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_mike_657912)
 
   [CREATE      ] testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/dir_sierra_348456  2026-05-19T19:59:07.6328262Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -4165,13 +4166,13 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_log_824484.lnk" (in testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841 → hidden_5220  2026-05-19T19:59:13.1826937Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841  2026-05-19T19:59:13.1826937Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_5220" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047)
+      name: "hidden_5220" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_sync_959703 → symlink_hotel_961446.lnk  2026-05-19T19:59:13.3633574Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_8300" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047)
+      name: "hidden_8300" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047)
       name: "symlink_hotel_961446.lnk" (in testspecials/dir_oscar_288048/dir_sync_959703, Directory)
 
   [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048/dir_sync_959703  2026-05-19T19:59:13.3793475Z
@@ -4198,13 +4199,13 @@ MLog Log Payloads (parsed)
       name: "dir_november_601810" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_888328/dir_november_601810)
       name: "dir_november_601810" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_888328, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049 → hidden_9078  2026-05-19T19:59:14.4633733Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_delta_826049  2026-05-19T19:59:14.4633733Z
     0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_9078" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
+      name: "hidden_9078" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
 
   [RENAME      ] testspecials/dir_record_119518 → dir_report_894501  (same parent 0x703: dir_report_894501 → dir_mike_657912)  2026-05-19T19:59:14.7296004Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_1638" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
+      name: "hidden_1638" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
       name: "dir_report_894501" (in testspecials/dir_record_119518, Directory)
       name: "dir_mike_657912" (in a table embedded in a row of testspecials/dir_record_119518/dir_mike_657912)
       name: "dir_mike_657912" (in testspecials/dir_record_119518, Directory)
@@ -4231,14 +4232,14 @@ MLog Log Payloads (parsed)
   [STREAM_UPD  ] testspecials/dir_gamma_666805  2026-05-19T19:59:15.6273923Z
     0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0xa DUPLICATE_EXTENTS; 0x7 FREE; 0x6 ALLOCATE; 0x8 SET_RANGE_STATE; 0x4 UPDATE_DATA_WITH_ROOT; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805 → hidden_6223  2026-05-19T19:59:15.6308750Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805  2026-05-19T19:59:15.6308750Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_6223" (in a table embedded in a row of testspecials/dir_gamma_666805)
-      name: "hidden_9767" (in a table embedded in a row of testspecials/dir_gamma_666805)
+      name: "hidden_6223" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805)
+      name: "hidden_9767" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805)
 
   [RENAME      ] testspecials/dir_record_119518/dir_delta_826049 → november_audit_378684.lnk  (same parent 0x704: november_audit_378684.lnk → november_backup_124237.lnk)  2026-05-19T19:59:15.7892133Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_9931" (in a table embedded in a row of testspecials/dir_gamma_666805)
+      name: "hidden_9931" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_record_790212 → victor_config_201674.tmp  2026-05-19T19:59:16.0307848Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -4249,14 +4250,14 @@ MLog Log Payloads (parsed)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065 → dir_record_230354  2026-05-19T19:59:16.3216571Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_9156" (in a table embedded in a row of testspecials/dir_record_119518)
+      name: "hidden_9156" (a named stream, in a table embedded in a row of testspecials/dir_record_119518)
       name: "dir_record_230354" (in a table embedded in a row of testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065/dir_record_230354)
       name: "dir_record_230354" (in testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912 → hidden_5206  2026-05-19T19:59:16.5669937Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_119518/dir_mike_657912  2026-05-19T19:59:16.5669937Z
     0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW
-      name: "hidden_5206" (in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
-      name: "hidden_1926" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
+      name: "hidden_5206" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737)
+      name: "hidden_1926" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
 
   [CREATE      ] testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_tango_254419 → hardlink_sync_376809.ini  2026-05-19T19:59:16.7479560Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -4274,9 +4275,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_victor_643160.lnk" (in testspecials/dir_oscar_288048, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048 → hidden_8243  2026-05-19T19:59:17.3952824Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_oscar_288048  2026-05-19T19:59:17.3952824Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_8243" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
+      name: "hidden_8243" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_index_393008)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_beta_718060 → symlink_sierra_305311.lnk  2026-05-19T19:59:17.5915593Z
     0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
@@ -4301,9 +4302,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_november_517898.lnk" (in testspecials/dir_gamma_666805, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805 → hidden_9602  2026-05-19T19:59:18.6724426Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805  2026-05-19T19:59:18.6724426Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE
-      name: "hidden_9602" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
+      name: "hidden_9602" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
 
   [CREATE      ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → hardlink_data_126345.md  2026-05-19T19:59:18.8690771Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -4335,20 +4336,20 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
       name: "victor_trace_858288.ini" (in testspecials/dir_record_119518/dir_delta_826049/dir_index_393008, Directory)
 
-  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008 → hidden_2331  2026-05-19T19:59:19.7738182Z
+  [STREAM_UPD  ] testspecials/dir_record_119518/dir_delta_826049/dir_index_393008  2026-05-19T19:59:19.7738182Z
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_2331" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
+      name: "hidden_2331" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049)
 
   [RENAME      ] testspecials/dir_oscar_288048/dir_sync_959703 → dir_index_835866  (same parent 0x729: dir_index_835866 → dir_alpha_459840)  2026-05-19T19:59:20.0588311Z
     0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
       name: "dir_index_835866" (in testspecials/dir_oscar_288048/dir_sync_959703, Directory)
       name: "dir_alpha_459840" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703/dir_alpha_459840)
       name: "dir_alpha_459840" (in testspecials/dir_oscar_288048/dir_sync_959703, Directory)
-      name: "hidden_5760" (in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
+      name: "hidden_5760" (a named stream, in a table embedded in a row of testspecials/dir_gamma_666805/dir_temp_510750)
 
-  [STREAM_UPD  ] testspecials/dir_oscar_288048/dir_sync_959703 → hidden_4868  2026-05-19T19:59:20.5270972Z
+  [STREAM_UPD  ] testspecials/dir_oscar_288048/dir_sync_959703  2026-05-19T19:59:20.5270972Z
     0x6 ALLOCATE; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1f UPDATE_STREAM_SUMMARY
-      name: "hidden_4868" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_4868" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [CREATE      ] testspecials/dir_oscar_738992/dir_november_183978/dir_alpha_144281 → cache_log_172099.txt  2026-05-19T19:59:20.8333091Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT
@@ -4377,9 +4378,9 @@ MLog Log Payloads (parsed)
     0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "symlink_temp_242035.lnk" (in testspecials/dir_gamma_666805/dir_temp_510750, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_temp_510750 → hidden_2302  2026-05-19T19:59:22.2784956Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_gamma_666805/dir_temp_510750  2026-05-19T19:59:22.2784956Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_2302" (in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703)
+      name: "hidden_2302" (a named stream, in a table embedded in a row of testspecials/dir_oscar_288048/dir_sync_959703)
 
   [CREATE      ] testspecials/dir_record_533611/dir_oscar_659337  2026-05-19T19:59:22.4177062Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -4422,9 +4423,9 @@ MLog Log Payloads (parsed)
       name: "dir_zulu_303073" (in testspecials/dir_record_119518/dir_delta_826049/dir_record_790212, Directory)
       name: "hardlink_yankee_400521.lnk" (in testspecials/dir_record_533611/dir_papa_193442, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_533611/dir_papa_193442 → hidden_9722  2026-05-19T19:59:23.7418368Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_533611/dir_papa_193442  2026-05-19T19:59:23.7418368Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_9722" (in a table embedded in a row of testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/dir_mike_372259)
+      name: "hidden_9722" (a named stream, in a table embedded in a row of testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/dir_mike_372259)
 
   [CREATE      ] testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344 → whiskey_alpha_816288.bak  2026-05-19T19:59:23.9401888Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -4461,9 +4462,9 @@ MLog Log Payloads (parsed)
     0x1f UPDATE_STREAM_SUMMARY; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
       name: "symlink_tango_514696.lnk" (in testspecials/dir_record_533611/dir_oscar_659337, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_533611/dir_oscar_659337 → hidden_9558  2026-05-19T19:59:25.6262558Z
+  [DATA_OR_REPARSE_WRITE] testspecials/dir_record_533611/dir_oscar_659337  2026-05-19T19:59:25.6262558Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW
-      name: "hidden_9558" (in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
+      name: "hidden_9558" (a named stream, in a table embedded in a row of testspecials/dir_record_119518/dir_delta_826049/dir_record_396651)
 
   [ALLOCATE    ] testspecials/dir_record_119518/dir_delta_826049/dir_record_396651  2026-05-19T19:59:25.6280000Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x6 ALLOCATE; 0x3 UPDATE_ROW; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE; 0x8 SET_RANGE_STATE
@@ -4625,9 +4626,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "xbpt_symlink_record_442168.lnk" (in testintegrity, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testintegrity → hidden_7326  2026-05-19T20:00:51.6642770Z
+  [DATA_OR_REPARSE_WRITE] testintegrity  2026-05-19T20:00:51.6642770Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_7326" (in a table embedded in a row of testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462)
+      name: "hidden_7326" (a named stream, in a table embedded in a row of testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462)
 
   [CREATE      ] testintegrity → elvis_dir_audit_423251  2026-05-19T20:00:51.6834157Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0xd SET_INTEGRITY_INFORMATION; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -5644,9 +5645,9 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
       name: "xbpt_symlink_gamma_582874.lnk" (in testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805 → hidden_3533  2026-05-19T20:00:53.2007998Z
+  [DATA_OR_REPARSE_WRITE] testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805  2026-05-19T20:00:53.2007998Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3533" (in a table embedded in a row of testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016)
+      name: "hidden_3533" (a named stream, in a table embedded in a row of testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016)
 
   [CREATE      ] testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805/elvis_dir_sierra_850083 → elvis_dir_sierra_678563  2026-05-19T20:00:53.2425634Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -6696,9 +6697,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "xbpt_symlink_hotel_632659.lnk" (in testintegrity, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testintegrity → hidden_1514  2026-05-19T20:00:55.0745912Z
+  [DATA_OR_REPARSE_WRITE] testintegrity  2026-05-19T20:00:55.0745912Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_1514" (in a table embedded in a row of testintegrity)
+      name: "hidden_1514" (a named stream, in a table embedded in a row of testintegrity)
 
   [MOVE_AND_RENAME] testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462/elvis_dir_quebec_218899 → xbpt_record_kilo_574610.bak  (parent 0x775 → 0x78e: xbpt_record_kilo_574610.bak → xbpt_yankee_foxtrot_198114.bak; also removed xbpt_config_delta_436836.cfg (0x77d))  2026-05-19T20:00:55.0797840Z
     0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -7731,9 +7732,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "xbpt_symlink_output_831744.lnk" (in testintegrity, Directory)
 
-  [DATA_OR_REPARSE_WRITE] testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016 → hidden_7357  2026-05-19T20:00:56.8550151Z
+  [DATA_OR_REPARSE_WRITE] testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016  2026-05-19T20:00:56.8550151Z
     0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_7357" (in a table embedded in a row of testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016)
+      name: "hidden_7357" (a named stream, in a table embedded in a row of testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016)
 
   [CREATE      ] testintegrity/elvis_dir_india_800575 → xbpt_log_beta_973172.txt  2026-05-19T20:00:56.8584982Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT

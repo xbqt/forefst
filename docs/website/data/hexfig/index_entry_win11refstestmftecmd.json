@@ -1,7 +1,7 @@
 {
  "id": "index_entry_win11refstestmftecmd",
  "generated_by": "analysis/tools/analysis_scripts/gen_hex_figures.py",
- "decoded_by": "forefst 1.14.2 (forefstdev/forefst.py)",
+ "decoded_by": "forefst 1.14.3 (forefstdev/forefst.py)",
  "title": "An example index entry: the 84-byte name row of a directory, read with forefst.",
  "image": {
   "name": "win11refstestmftecmd.raw",
@@ -188,7 +188,7 @@
   {
    "off": "0x48",
    "len": 2,
-   "name": "EA size",
+   "name": "Packed EA size",
    "frame": null,
    "group": null,
    "bytes": "00 00",
@@ -205,11 +205,11 @@
   {
    "off": "0x4A",
    "len": 2,
-   "name": "(not decoded)",
+   "name": "Unpacked minus packed EA size",
    "frame": null,
    "group": null,
    "bytes": "00 00",
-   "value": "0x0000",
+   "value": "0 bytes",
    "decoder": "forefst.le16/le32/le64",
    "slot": 3,
    "link": {

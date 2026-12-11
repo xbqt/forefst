@@ -1,0 +1,40 @@
+# forefst win11refstestmftecmd.raw structure allocators -v
+# ----------------------------------------------------------------------------
+── Allocator Tables (schema 0xe010) — win11refstestmftecmd.raw ──
+  ReFS 3.14, cluster 4096 bytes, volume 1032192 clusters (3.9 GiB)
+
+  Medium tier (root 1, table 0x21, pages via virtual LCNs; rows keyed by physical cluster)
+    rows: 16  (8 bitmap, 8 compact)
+    from rows:    span 1032192 clusters   allocated 303525 (1.2 GiB)   not allocated 728667 (2.8 GiB)
+    from summary: span 1032192 clusters   not allocated 728667 (2.8 GiB)   [agrees]
+      bitmap  start        212992  len     16384  alloc         0  unalloc     16384  flags 0x9  fmt 2
+      bitmap  start        229376  len     16384  alloc         0  unalloc     16384  flags 0x9  fmt 2
+      compact start        245760  len    147456  alloc    147456  unalloc         0  flags 0x2  fmt 2
+      bitmap  start        393216  len     16384  alloc      7109  unalloc      9275  flags 0x1  fmt 2
+      compact start        409600  len     16384  alloc         0  unalloc     16384  flags 0x2  fmt 2
+      compact start        425984  len     16384  alloc         0  unalloc     16384  flags 0x2  fmt 2
+      compact start        442368  len    573440  alloc         0  unalloc    573440  flags 0x2  fmt 2
+      bitmap  start       1015808  len     16384  alloc         4  unalloc     16380  flags 0x1  fmt 2
+      bitmap  start             0  len     16384  alloc      1500  unalloc     14884  flags 0x1  fmt 2
+      compact start         16384  len     81920  alloc     81920  unalloc         0  flags 0x2  fmt 2
+      compact start         98304  len     16384  alloc     16384  unalloc         0  flags 0x2  fmt 2
+      compact start        114688  len     16384  alloc     16384  unalloc         0  flags 0x2  fmt 2
+      ... 4 more (use -vv)
+
+  Container tier (root 2, table 0x20, pages via virtual LCNs; rows keyed by physical cluster)
+    rows: 2  (2 bitmap, 0 compact)
+    from rows:    span 32768 clusters   allocated 56 (224 KiB)   not allocated 32712 (127.8 MiB)
+    from summary: span 32768 clusters   not allocated 32712 (127.8 MiB)   [agrees]
+      bitmap  start        131072  len     16384  alloc        56  unalloc     16328  flags 0x1  fmt 1
+      bitmap  start        147456  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+
+  Small tier (root 12, table 0x22, pages via real LCNs; rows keyed by physical cluster)
+    rows: 2  (2 bitmap, 0 compact)
+    from rows:    span 16396 clusters   allocated 12 (48 KiB)   not allocated 16384 (64 MiB)
+    from summary: span 16396 clusters   not allocated 16384 (64 MiB)   [agrees]
+      bitmap  start            36  len        12  alloc        12  unalloc         0  flags 0x1  fmt 1
+      bitmap  start         16384  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+
+  Volume capacity (from the Medium tier's persisted summary):
+    used 1.2 GiB of 3.9 GiB (29.4%), 2.8 GiB not allocated
+    (not Windows' free figure: Windows keeps part of it in reserve, which the volume does not record)

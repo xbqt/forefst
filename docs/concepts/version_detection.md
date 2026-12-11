@@ -49,14 +49,15 @@ Read four fields, in order, and classify from their combination:
 
    The version is tested at mount by `RefsMountVolume`, not by the boot-sector check `RefsIsBootSectorOurs`: major 3
    and a minor of at most 14 on the Windows 11 24H2 driver, at most 4 on the Windows 10 (1803) driver. A volume
-   outside that range does not mount. Insider builds (development builds; may change): the drivers read accept minor 15.
+   outside that range does not mount. The first, second and third Insider builds (development builds; may
+   change) accept minor 15.
 2. **VBR checksum-algorithm selector (0x2A)** — set at format time: no boot-sector write path of Windows 11 24H2
    assigns it, and it kept its value across the two upgrades measured (`refsutil fixboot` does rewrite it). Values:
    - `0x0000` on the volumes formatted at 3.4 to 3.9 (not read there: their pages carry CRC64);
    - `0x0002` = CRC64;
    - `0x0004` = SHA-256.
 
-   The Windows 11 24H2 and Insider drivers read it only when the flags at 0x2C carry 0x40, and otherwise use CRC64 whatever 0x2A
+   The Windows 11 24H2 drivers and the first Insider build read it only when the flags at 0x2C carry 0x40, and otherwise use CRC64 whatever 0x2A
    holds; Windows 10 1803 never reads it. Because an upgrade leaves it as it was, it is a good discriminator of the original
    format era.
 3. **VBR volume flags (0x2C)** — its bits 0x20 and 0x40 come from the format and were the same before and after the

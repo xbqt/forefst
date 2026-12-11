@@ -54,7 +54,7 @@ refsutil streamsnapshot /c "test2" .\arg.txt     # create snapshot "test2"
 
 Snapshots were also taken on several files under `K:\test\` from the baseline replay. On the
 resulting volume the tool reports **5 files carrying 10 stream snapshots**
-(`refsanalysis/snapshots.txt`).
+(`forefst/snapshots.txt`).
 
 ## 4. Unmount
 

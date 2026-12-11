@@ -3,8 +3,8 @@
 ReFS has several closely related formats. A parser that ignores the differences between them silently misreads
 some volumes.
 
-Across the five formats read here — v3.4 (Windows 10 1803) through v3.14 (Windows 11 24H2, and the Insider builds,
-which write v3.14 too) — Microsoft changed:
+Across the five formats read here — v3.4 (Windows 10 1803) through v3.14 (Windows 11 24H2; the volumes an Insider build
+wrote are v3.14 too) — Microsoft changed:
 
 - the size of the checkpoint's [page references](../structures/page_references.md);
 - the boot sector, which gained a checksum selector;
@@ -29,7 +29,7 @@ volume is at: the Windows release that formatted it, or the one that upgraded it
 | 3.9 | Win11 22H2 | 2022 | +Candidate Table |
 | 3.10 | Win11 23H2 | 2023 | Compact page references, checksum selector in the boot sector, native-format marker |
 | 3.14 | Win11 24H2 | 2024 | Indirect root list, rollback-protection fields |
-| 3.14 | Insider builds | Pre-release | Same format; boot volume, TPM attestation |
+| 3.14 | Windows Insider | Pre-release | Same format; boot volume, TPM attestation |
 
 The version field alone is not enough. A v3.4 volume that has been mounted on Windows 11
 reports version 0x030E (v3.14) in the VBR but retains v3.4-era structures internally — see
@@ -39,7 +39,7 @@ the two apart.
 ### The driver builds read
 
 The `refs.sys` builds read for this reference are those of Windows 10 1803 (format 3.4), several updates of
-Windows 11 24H2 (format 3.14) and three Insider builds. The formats 3.7, 3.9 and 3.10 are read mostly on disk: the
+Windows 11 24H2 (format 3.14) and the first to fourth Insider builds. The formats 3.7, 3.9 and 3.10 are read mostly on disk: the
 drivers of Windows 11 21H2, 22H2 and 23H2 were read for a few questions only.
 
 - The list, with how each build was read and the volumes each is known to have written:
@@ -55,7 +55,7 @@ gains the hard-link support flag (bit 0x20).
 
 | Addition | Details |
 |----------|---------|
-| Schemas 0x1C0, 0x1D0 | the tables of a file's record and of a directory's own row from format 3.6: new objects get them, and an older object moves to them when it is opened ([Schema Table](../structures/schema_table.md#which-id-a-record-carries)) |
+| Schemas 0x1C0, 0x1D0 | the tables of a file's record and of a directory's own row from format 3.6: new objects get them, and an older object moves to them when a mount that is not write-protected opens it ([Schema Table](../structures/schema_table.md#which-id-a-record-carries)) |
 | Schema 0x1B0 | registered; no driver code read uses it and no corpus object carries it |
 | VBR flags (0x2C) | 0x06 → 0x26 (bit 5 set: hard-link support) |
 
@@ -110,7 +110,7 @@ schemas appear.
 | Schemas 0x1E0, 0x1F0, 0x200 | the tables of a file's record, of a directory's own row and of a data stream from format 3.11 |
 | CHKP flag 0x0200 | Indirect root list mode |
 | CHKP flag 0x0400 | The record carries the rollback-protection fields (+0x9C / +0xA0); set on a volume of version 3.13 or later |
-| Rollback protection | `CmsRollbackProtection` — present in the Windows 11 24H2 and Insider drivers, absent from Windows 10 1803 |
+| Rollback protection | `CmsRollbackProtection` — present in the Windows 11 24H2 drivers and the first Insider build, absent from Windows 10 1803 |
 | SHA-256 option | VBR 0x2A = 0x04, page reference size 72 bytes (0x48) — every SHA-256 volume measured is v3.14 |
 | Removed | Legacy schemas 0xe070, 0xe0e0; legacy object-table schemas 0x004, 0x006 |
 
@@ -137,15 +137,15 @@ schema table than its predecessors even though it gained three new table schemas
 
 Windows Server Insider builds can install on and boot from a ReFS volume, as Microsoft announced
 in February 2026 ([Announcing ReFS Boot for Windows Server Insiders](https://techcommunity.microsoft.com/blog/windowsservernewsandbestpractices/announcing-refs-boot-for-windows-server-insiders/4496592)). The test corpus holds one such boot
-volume, the C: drive of a machine that runs a Windows Server Insider build. The Insider drivers also add a volume attestation by
-TPM or certificate.
+volume, the C: drive of a machine that runs a Windows Server Insider build. The first to fourth Insider builds also add a volume
+attestation by TPM or certificate.
 
 | Feature | Details |
 |---------|---------|
 | CHKP flag 0x2000 | Marks the record's attestation HMAC area; set on the volumes an Insider build mounted |
 | Schema 0xe140 | Volume Attestation Table (`CmsVolumeAttestation`) |
 | Boot volume | Windows (Server Insider) can be installed on and boot from a ReFS volume |
-| TPM attestation | `CmsVolumeAttestation` (in the Insider driver only) — certificate / HMAC-key material |
+| TPM attestation | `CmsVolumeAttestation` (in the first to fourth Insider builds, not in Windows 11 24H2) — certificate / HMAC-key material |
 
 ## CHKP flag evolution
 
@@ -231,7 +231,8 @@ any natively formatted version. A schema-table count above 31 is therefore a str
 
 The heat engine table (OID 0x30) is the version-gated entry to watch in the
 [Object Table](../structures/object_table.md): it is absent on v3.4–v3.9 and appears at v3.10; on an upgraded volume
-the first mount by a Windows 11 24H2 or Insider driver creates it (no 3.10 driver is held). It holds the heat engine's I/O metrics in 10-minute generations,
+the first mount by a Windows 11 24H2 driver or one of the first three Insider builds creates it (the Windows 11 23H2
+driver was not read for it). It holds the heat engine's I/O metrics in 10-minute generations,
 which makes its presence a version marker and its generation times a record of when the volume had I/O.
 
 | Version | System OIDs | Notes |
@@ -338,7 +339,8 @@ unlink and rename depend on the format was not read in the driver.)
 - **The heat engine table** (OID 0x30) as a v3.10+ marker is measured on disk (present on every volume of
   3.10 and later measured, absent on 3.4–3.9) and read in the driver.
 - **The version-specific driver subsystems** named here: `CmsVolumeHeatEngine` and `CmsRollbackProtection` are in the
-  Windows 11 24H2 and Insider drivers and not in Windows 10 1803; `CmsVolumeAttestation` is in the Insider driver only.
+  Windows 11 24H2 drivers and the first Insider build and not in Windows 10 1803; `CmsVolumeAttestation` is in the first
+  to fourth Insider builds and not in Windows 11 24H2.
 - **The upgrade**: the virtual-clock advance (+41 checkpoints on one measured upgrade, +35 on the other) and the union
   schema set are measured on disk.
 - **The root offsets**: on the volumes formatted at 3.4, 3.7 or 3.9 (direct mode), every root reference read through

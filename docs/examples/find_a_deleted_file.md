@@ -158,8 +158,8 @@ rewrite reuses the space.
  still uses; on an **old page** (one the live tree no longer references) a row is either in its free space
  (`slack of an old page`) or one the page still lists (`listed on an old page`). `FOUND IN` names that
  page's directory by its path today — where the row was found, not necessarily where the file was deleted from.
-- **What each entry is** matters most, and it is decided by **file identity**: the name plus the
- creation time, and the identity (ObjectRef) the row records where it records one.
+- **What each entry is** matters most, and it is decided by the **identity the row records** (its ObjectRef,
+ where it records one); where it records none, the name and the creation time are only a candidate.
   - `DELETED` — the recorded identity is live nowhere.
   - `DELETED, OR RENAMED` — no live file has this name and creation time, and the row records no identity the
     tool can check, so a rename or a move is not ruled out (all 21 here).

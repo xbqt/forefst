@@ -67,8 +67,13 @@ Two distinct stores hold the actual checksum data, and neither is the per-file r
   - An inline `$DATA` value's stream summary reflects it in two u16 fields: `val+0x38`, the table's checksum type,
     tracks the *volume's* configuration (2 on CRC64 and checksum-none volumes, 4 on SHA-256 volumes) rather than
     identifying individual files, and `val+0x3A` is the stream's integrity algorithm, 0 without integrity; a file
-    whose `$DATA` is in extents records its integrity in its table descriptor's +0x16 instead — see
-    [`$DATA`](../attributes/DATA.md#checksum-fields).
+    whose `$DATA` is in extents records its integrity in its table descriptor's +0x16 instead: the table's
+    integrity-stream checksum type, 0 when it has none (1 with 4 KiB clusters, 2 otherwise, on a CRC64 volume). The
+    data stream's own table descriptor carries the same field. Both are set when the file is created; turning a file's
+    integrity on or off later changes the attribute and the stream's field, not the file's, so the attribute and the
+    stream's field give the current state (in our tests five files changed after creation show the file's field
+    disagreeing with them) — see
+    [`$DATA`](../attributes/DATA.md#checksum-fields) and [B+-Tree Node](../structures/btree_node.md).
 - **Integrity State Table (root #11, schema 0xe080).** A **volume-level** B+-tree (`CmsIntegrityState`) that
   tracks integrity-stream coverage by LCN range, reusing the same row format as the
   [allocator tables](../structures/allocators.md). It is present on **every** volume regardless of whether
@@ -138,7 +143,7 @@ volume's choice.
 ## Reading the marker with the tools
 
 The integrity marker is read directly from the `$SI` attribute word surfaced by the file-enumeration path of
-`forefst.py` / `refsanalysis.py`: `files` names it `IntegrityStream` in `FileAttributes` (bit `0x8000` of
+`forefst.py`: `files` names it `IntegrityStream` in `FileAttributes` (bit `0x8000` of
 `FileAttributesHex`). Do not confuse this with
 `forefst.py integrity --checksums`, which exercises the page-reference *metadata* checksum machinery
 (CRC64 or SHA-256, not the per-file data CRC32-C) and verifies root-table metadata — a separate mechanism from

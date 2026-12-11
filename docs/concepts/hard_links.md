@@ -33,7 +33,7 @@ A file's names can disagree on their timestamps; a disagreement on Created is th
 [`HARDLINK_MACB_MISMATCH`](timestomp_detection.md) signal. Two layers explain it, and they refresh at
 different times:
 
-* The **file's own record** takes a new timestamp **immediately** — a `SetFileTime` through one name
+* The **file's own record** takes a new timestamp **immediately** — a time set through one name
   updates every name at once, because the file has one set of times.
 * Each **name's index entry** is a **lazily refreshed cache** of those times. refs.sys refreshes only the
   entry of the name a handle was **opened** through: when that handle sets the basic information, the
@@ -254,8 +254,8 @@ This cannot arise on **ReFS 3.4**, which has no type-0x40 backings and no index-
   values.
 
   **Setting a time through one name is not confined to that name.** A lab measurement built a two-name file and
-  called `SetFileTime` on one path: afterwards both name rows were **byte-identical across their whole 84-byte
-  value**, timestamp block included, and the backing record carried the same times. `SetFileTime` changes the
+  set its creation time through one path (PowerShell `(Get-Item <path>).CreationTime = …`): afterwards both name rows were **byte-identical across their whole 84-byte
+  value**, timestamp block included, and the backing record carried the same times. Setting a time changes the
   file's own record at once, and each name's entry when that name is next opened; the lab's inventory pass had
   opened both names before the image was taken.
 
@@ -290,7 +290,7 @@ This cannot arise on **ReFS 3.4**, which has no type-0x40 backings and no index-
 |--------|------|----------------|
 | Hard links supported | No (boot-sector bit 0x20 clear) | Yes (bit 0x20 set) |
 | Index-entry type-0x30 value size | 72 bytes (directories only; entries written after an upgrade to 3.14 are 84) | 84 bytes, or 72 when a pre-v3.10 driver wrote it |
-| Driver support routines | absent from the Windows 10 1803 driver | present in the Windows 11 24H2 and Insider drivers (`RefsLinkFileToSelf`, etc.) |
+| Driver support routines | absent from the Windows 10 1803 driver | present in the Windows 11 24H2 drivers and the first to fourth Insider builds (`RefsLinkFileToSelf`, etc.) |
 
 refs.sys supports hard links on a volume exactly when its boot-sector flags (`+0x2C`) carry **bit 0x20**
 (`InitializeVcbFromBootSector` / `RefsHardlinksSupported`, read on Windows 11 24H2; Windows 10 1803 has no such
@@ -313,8 +313,7 @@ directory walk (`walk_directory_tree`):
 - it groups the names that share that backing's `(owner, file_id)`.
 
 It reproduces `fsutil hardlink list` (a 4-link group, a 2-link group, and a 1-name survivor), keeps block-clones
-separate, and `refsanalysis summary++` (`HardLinkExtraNames` in its JSON; refsanalysis runs only with forefst
-1.14.0) uses the same resolver. Use the computed field for the names; the backing's `$SI+0x70` is an independent check of the count.
+separate, and `summary` (`HardLinkExtraNames` in its JSON) uses the same resolver. Use the computed field for the names; the backing's `$SI+0x70` is an independent check of the count.
 
 ## Cross-references
 
@@ -346,7 +345,7 @@ writes each further name, is in both drivers.
 `RefsConvertToStandardInfoLinkCount` writes the count to the 4-byte `$SI+0x70` slot on every change of the file's
 names (called by `RefsSetLinkInfo` after `RefsAddLink`, by `RefsPosixDeleteLink`, `RefsCommonCleanup` and
 `RefsRemoveOrphanedHardlinkBackPointer`, and by `RefsSetRenameInfo`; read in Windows 11 24H2, the writer present in
-Insider builds too and absent from Windows 10 1803). `RefsComputeStandardInformationFromFcb` builds a
+the first to fourth Insider builds too and absent from Windows 10 1803). `RefsComputeStandardInformationFromFcb` builds a
 record's `$SI` from its FCB: `$SI+0x70 <- FCB+0xB4`, and `$SI+0x58` is the file's own ordinal (for a directory on
 format 3.10 and earlier, its NextFileId counter `SCB+0x1B8`): the count is the file's own, kept in its FCB. Raw-disk: the mechanism was decoded on the image with `fsutil hardlink list`
 ground truth (hard links occur on many corpus volumes), where one file's four names all share ordinal 3 / home
@@ -360,7 +359,7 @@ and the count in a backing, the type-0x40 backing key and the `alloc=0` stub for
 Per-name MACB divergence was observed on disk against a two-name file whose names carried different Created times.
 The driver explains it (`RefsUpdateFileDupInfo`, read on Windows 11 24H2): the file's own record takes a new
 time at once, and each name's entry is refreshed only through a handle opened on that name. A lab measurement found
-a `SetFileTime` through one name left **both** rows byte-identical across all 84 bytes, because both names had
+a time set through one name (PowerShell `(Get-Item <name>).CreationTime = …`) left **both** rows byte-identical across all 84 bytes, because both names had
 been opened before the image. So equal times on a file's names do **not** show that its times were not changed.
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved

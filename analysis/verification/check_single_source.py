@@ -68,8 +68,8 @@ TSV = os.path.join(ROOT, "analysis/verification/single_source.tsv")
 # Dev keeps the tools under forefstdev/; a PUBLISHED tree has them at the root. The list below records
 # the DEV paths, and `_resolve` maps a row's owner onto whichever layout this tree actually is -- the same
 # portability the hole-fixture runner needed, and found missing by rehearsing the sync.
-TOOLS_DEV = ("forefstdev/forefst.py", "forefstdev/refsanalysis.py")
-TOOLS_PUB = ("forefst.py", "refsanalysis.py")
+TOOLS_DEV = ("forefstdev/forefst.py", "forefstdev/archive/refsanalysis-1.14.0/refsanalysis.py")   # 1.14.3: archived
+TOOLS_PUB = ("forefst.py", "archive/refsanalysis-1.14.0/refsanalysis.py")
 TOOLS = TOOLS_DEV if os.path.exists(os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "forefstdev/forefst.py")) else TOOLS_PUB

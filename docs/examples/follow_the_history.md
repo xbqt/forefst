@@ -12,7 +12,7 @@ renamed and deleted: the journal still holds all of it, though the file is gone 
 ```
 $ forefst.py win11refstestmftecmd.raw timeline --id 0x779:0x2
 [...]
-  Timestamp (UTC)               Src    OID         Path today / USN name       Event
+  Timestamp (UTC)               Src    OID         Path today / name           Event
   ----------------------------------------------------------------------------
 [...]
   2026-05-23T07:38:44.4449016Z  USN    0x779       xbpt_papa_mike_179747.ini   FILE_CREATE
@@ -25,6 +25,9 @@ $ forefst.py win11refstestmftecmd.raw timeline --id 0x779:0x2
 ------------------------------------------------------------------------------
   50 events
 ```
+
+The `OID` column is the directory each row is filed under: here 0x779, the file's home directory (the first half of
+its FileRef 0x779:0x2), not the file.
 
 **The MLog** is the volume's transaction log: the metadata changes the driver commits, as redo records, kept so that a
 crash can be replayed.

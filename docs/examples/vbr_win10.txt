@@ -14,8 +14,9 @@ Total sector count   0x18    00 00 fe ff 00 00 00 00                          42
 Bytes per sector     0x20    00 02 00 00                                      512                                                                             
 Sectors per cluster  0x24    08 00 00 00                                      8 (cluster = 4 KiB)                                                             
 Version              0x28    03 04                                            3.4                                                                             
-Checksum algorithm   0x2a    00 00                                            0x0 (not read: flags bit 0x40 is clear, so refs.sys 26100 and Insider 29574 use 
+Checksum algorithm   0x2a    00                                               0x0 (not read: flags bit 0x40 is clear, so refs.sys 26100 and Insider 29574 use 
                                                                               selector 2, CRC64; 17134 does not read +0x2a)                                   
+Not decoded          0x2b    00                                                                                                                               
 Volume flags         0x2c    06 00 00 00                                      0x6 (WritableMount|0x4)                                                         
 Reserved             0x30    00 00 00 00 00 00 00 00                                                                                                          
 Volume serial        0x38    bf df ec 2c 2c ed 2c 3e                          0x3e2ced2c2cecdfbf                                                              

@@ -14,8 +14,9 @@ file on the volume carries an integrity stream (`summary`: Integrity files: 0).
 Top-level directories: `testspecials` (heavy run), `testintegrity` (baseline replay with integrity
 streams enabled on the directory).
 
-> Note on ADS: the activity logs record `CREATE_ADS` actions and `refsanalysis snapshots` reports
-> 54 ADS entries (0xB0 attribute) on 35 files; `forefst`'s file listing does not surface these.
+> Note on ADS: the activity logs record `CREATE_ADS` actions. `forefst specials ads` lists the named data streams of 69
+> files under their 127 names (`forefst/specials.ads.txt`), and the file listing marks the same 127 names (`HasADS`,
+> `ADSNames` in `files.csv`).
 
 ## Layout
 
@@ -34,9 +35,8 @@ streams enabled on the directory).
 - `manifest.md` — every output file mapped to the exact command that produced it.
 - `forefst/` — every forefst command's output (inventory, specials, integrity, snapshots, timeline,
   MLog, security, export, …); see `manifest.md`.
-- `refsanalysis/` — every subcommand at default verbosity, plus the fullest verbosity where it
-  adds detail (`.vv` for the 7 `-vv` subcommands, `.v` for the 8 `-v`-only ones), plus the option
-  variants `security --files`, `reparse --index`, `deleted --scan-pages`, `summary`, `summary++`.
+- `refsanalysis/` — the archived refsanalysis 1.14.0's views that forefst has no form of: `summary`,
+  `summary++`, `files`, `files -v`, `attributes`; its structure views are `forefst/structure.<view>.txt`.
 
 ## Reproduce (from the repo root)
 
@@ -45,6 +45,5 @@ streams enabled on the directory).
 zstd -dc refs-main.tar.zst | tar -xSf -
 IMG=refs-main/images/github_samples/wininsiderrefs8gtest2.raw
 python3 forefst.py      "$IMG" summary
-# refsanalysis 1.14.0 runs only with forefst 1.14.0: take both from the v1.14 release
-python3 refsanalysis.py "$IMG" boot -vv
+python3 forefst.py      "$IMG" structure boot -vv
 ```

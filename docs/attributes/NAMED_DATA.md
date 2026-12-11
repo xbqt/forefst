@@ -90,7 +90,9 @@ The type-0xB0 value header, shared with `$SNAPSHOT`:
 
 Most ADS are small (tens of bytes) and inline. On format 3.11 and later an ADS of 2 KiB or more has no inline content:
 its value becomes a fixed 116-byte descriptor (`val[0x04] = 0x68`, `val[0x02]` bit 0x1000 set) and its data lives in
-extents — see [Residency](#residency). Two corpus files carry both a named stream and a snapshot: on one the stream is
+extents — see [Residency](#residency). The descriptor's tail is laid out as a snapshot's ([$SNAPSHOT](SNAPSHOT.md)): `+0x3C`
+the stream's stream-set id, `+0x44` the sub-stream id 0x1000, and `+0x4C` 0 — a named stream carries no time of its
+own. Two corpus files carry both a named stream and a snapshot: on one the stream is
 inline; on the other (`adstest`, 30 bytes) it is in extents, with a whole 4 KiB cluster allocated.
 
 ## ADS vs snapshot

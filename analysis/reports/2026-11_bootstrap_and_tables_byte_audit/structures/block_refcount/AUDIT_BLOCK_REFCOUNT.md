@@ -18,7 +18,7 @@ are for the review.
 ## Proposals (current text -> proposed; the evidence; is the code path used)
 
 1. **+0x81C is not a field: the 4 bytes after the 1,024 entries are written by no line** (26100.9818 `PersistCacheEntry`
-   builds the value on the stack, `ushort local_84c[1026]` of which `Get` writes 0x800 bytes, refs.decomp.c :235103,
+   builds the value on the stack, `ushort tmp_84c[1026]` of which `Get` writes 0x800 bytes, refs.decomp.c :235103,
    :234175 / :234178; 29574 the same; 17134 zero-fills -- two readings). Master B.6 `0x81C | 4 | Not decoded | u32 | 0 on
    2,500 of the 2,724 long rows; on the other 224 (9 volumes, all 3.14) one of 20 values, each with high half 0xFFFF (E150
    as updated)`. Proposed: "(not written) | 4 bytes no writer writes on 26100 / Insider (the stack buffer's bytes past the
@@ -26,7 +26,7 @@ are for the review.
    contents (an inference from the readings); no reader". For examiners: not refcount data. The docs (`structures/block_refcount.md` :32 "Not padding: zero on most rows, structured
    content on the rest", :37-38 "Their meaning is undetermined") say the opposite of "not written": to change. An erratum
    (E150's row, the "field"; the docs row).
-2. **+0x11..+0x13 likewise**: +0x10 is a one-byte local (`undefined1 local_858;` :235101), the three bytes after it are
+2. **+0x11..+0x13 likewise**: +0x10 is a one-byte local (`tmp_858;` :235101), the three bytes after it are
    written by no line; master B.6's and the docs' (`block_refcount.md` :28 "the other three bytes vary") "bytes +0x11..+0x13 vary" gain
    the reason. 0 on 1,390 rows, varying on the others.
    Two readings + disk. An addition (E150's row).

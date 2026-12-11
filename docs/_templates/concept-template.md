@@ -32,7 +32,7 @@ allocate-new-then-propagate CoW path).>
 
 ## Tooling
 
-<Optional — which forefst.py / refsanalysis.py subcommand surfaces this, with an example invocation.>
+<Optional — which forefst.py command surfaces this, with an example invocation.>
 
 ## Cross-References
 

@@ -858,7 +858,7 @@ _CONTRA_SENT = {}
 # refsanalysis runs on the forefst it is pinned to (decision 54: `refsanalysis_forefst/`, forefst 1.14.0), so its
 # sentences are that forefst's: 1.14.2's item 2.11 changed the dev forefst's (refs.sys 26100 refuses such a boot sector
 # at mount, Insider builds accept 3.15). In the published layout (no pin) refsanalysis refuses the newer forefst.
-FOREFST_PIN = os.path.join(REPO, "refsanalysis_forefst", "forefst.py")
+FOREFST_PIN = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "forefst.py")
 
 
 def _contra_sentences(rel, src=None):
@@ -1227,7 +1227,10 @@ def test_n401_an_earlier_ids_pointer_beside_an_empty_journal_is_a_recreation(mon
     _keep(rc == 2, "exit 2 either way (N401's row)" + ctx)
     assert not [ln for ln in prose if _INTO_THIS.search(ln)], "the earlier id's pointer is called 'into this journal'" + ctx
     assert BJ._names_other_instance(prose, JID_EARLIER), "the earlier journal id is not named as another instance" + ctx
-    assert [ln for ln in prose if G3._RESTART.search(ln)], "no re-creation statement (decision 31)" + ctx
+    # decision 31 asked for a re-creation statement; J.2 (1.14.3) words it "the journal has a new id" (a new id is a
+    # re-creation or a restamp at a mount, so the tool no longer says which): either wording is the statement
+    assert [ln for ln in prose if G3._RESTART.search(ln) or re.search(r"(?i)\bhas a new id\b", ln)], \
+        "no re-creation / new-id statement (decision 31, worded by J.2)" + ctx
 
 
 @pytest.mark.parametrize("cmd,args", BJ.HARNESS_CMDS, ids=BJ.HARNESS_IDS)

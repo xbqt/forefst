@@ -27,31 +27,31 @@ Key = 24 bytes (`0x18`), value = length 0, pointer NULL, on every build read.
 | Key bytes | 17134 | 26100.9818 (and .8115-.9974) | 29574 / 29659 / 29683 |
 |---|---|---|---|
 | +0x00 u32 | constant `0x80000001` (low u16 = 0x0001, high u16 = 0x8000) | same | same |
-| +0x04 u32 | `param_5` = reparse tag | `param_5` = tag | `param_5` = tag |
+| +0x04 u32 | `arg5` = reparse tag | `arg5` = tag | `arg5` = tag |
 | +0x08 u64 | `FCB+0x08` | `*(FCB+0x58)+0xF8` | `*(FCB+0x58)+0xF8` |
 | +0x10 u64 | `FCB+0x10` | `*(FCB+0x58)+0x100` | `*(FCB+0x58)+0x100` |
 
-- 17134, READ: X/RefsCreateReparsePointInternal/17134.c:37 (`local_48 = FCB+0x10`), :39 (`local_50 = FCB+8`), :41
-  (`local_58 = CONCAT44(param_5,0x80000001)`), :40 (key ptr), :42 (key len 0x18), :43-44 (value ptr 0, value len 0),
-  :46 `MsInsertRows(...,row,0x32,0)`. Row +4 is not set (local_78[1] untouched). Delete builds the same key with the
+- 17134, READ: X/RefsCreateReparsePointInternal/17134.c:37 (`tmp_48 = FCB+0x10`), :39 (`tmp_50 = FCB+8`), :41
+  (`tmp_58 = (arg5:0x80000001)`), :40 (key ptr), :42 (key len 0x18), :43-44 (value ptr 0, value len 0),
+  :46 `MsInsertRows(...,row,0x32,0)`. Row +4 is not set (tmp_78[1] untouched). Delete builds the same key with the
   tag argument: X/RefsDeleteReparsePointInternal/17134.c:38-46.
-- 26100.9818, READ: X/RefsCreateReparsePointInternal/26100.9818.c:41-50 (0x80000001, param_5, +0x100, +0xF8, key ptr,
-  value-len dword 0, key flags u16 cleared `uStack_94 & 0xffff0000`, value ptr 0, key len 0x18), :53-54
+- 26100.9818, READ: X/RefsCreateReparsePointInternal/26100.9818.c:41-50 (0x80000001, arg5, +0x100, +0xF8, key ptr,
+  value-len dword 0, key flags u16 cleared `tmp_94 & 0xffff0000`, value ptr 0, key len 0x18), :53-54
   `MsInsertRow(txn, VCB+0xB8, row, 0x32)`. Delete: X/RefsDeleteReparsePointInternal/26100.9818.c:43-60. The other 26100
   builds share the normalised text (IDENTITY loose group b for 8115-9818); 9974 builds the identical key
   (X/RefsCreateReparsePointInternal/26100.9974.c:38-55, X/RefsDeleteReparsePointInternal/26100.9974.c:36-56). READ.
 - Insider, READ: X/RefsCreateReparsePointInternal/29574.c:41-53 (same as 29659.c and 29683.c:41-53); delete
-  X/RefsDeleteReparsePointInternal/29574.c:37-49. Difference in the descriptor only: 29574/29659/29683 store `param_5` in
-  the row descriptor's `+0x14` dword (:49), 26100 leaves it uninitialised stack (`uStack_84`,
+  X/RefsDeleteReparsePointInternal/29574.c:37-49. Difference in the descriptor only: 29574/29659/29683 store `arg5` in
+  the row descriptor's `+0x14` dword (:49), 26100 leaves it uninitialised stack (`tmp_84`,
   X/RefsCreateReparsePointInternal/26100.9818.c:46). CmsBPlusTable::AddToIndex reads +0x10 and +0x18 (D18:9846-10005);
   I found no read of +0x14 in D18:9676-10900. INFERRED: no stored byte depends on it.
-- Source of the tag: 17134 `iVar1 = *(int*)param_6` = first u32 of the REPARSE_DATA_BUFFER, passed as create's 5th arg
-  (X/RefsSetReparsePointInternal/17134.c:78,327-329); 26100.9818 `uVar19 = *(ulong*)param_6` (…/26100.9818.c:84,352);
-  29574 `uVar16 = *(ulong*)param_9` (…/29574.c:71,309). The delete paths pass the FCB's cached tag: 17134 `FCB+0xA4`
+- Source of the tag: 17134 `v1 = [arg6] (u32)` = first u32 of the REPARSE_DATA_BUFFER, passed as create's 5th arg
+  (X/RefsSetReparsePointInternal/17134.c:78,327-329); 26100.9818 `v19 = [arg6] (u32)` (…/26100.9818.c:84,352);
+  29574 `v16 = [arg9] (u32)` (…/29574.c:71,309). The delete paths pass the FCB's cached tag: 17134 `FCB+0xA4`
   (D10:175226-175228, 175410-175411, 290599-290600, 316182-316184), 26100/Insider `FCB+0x9C`
   (X/RefsRemoveReparsePoint/26100.9818.c:38, D18:66750, 191552, 435355-435356). Create sets that cache: 17134
-  `FCB+0xA4 = param_5`, `FCB+0xA0 |= 0x400` (X/RefsCreateReparsePointInternal/17134.c:78-79); 26100/Insider
-  `FCB+0x9C = param_5`, `FCB+0x98 |= 0x400` (…/26100.9818.c:96-97). READ.
+  `FCB+0xA4 = arg5`, `FCB+0xA0 |= 0x400` (X/RefsCreateReparsePointInternal/17134.c:78-79); 26100/Insider
+  `FCB+0x9C = arg5`, `FCB+0x98 |= 0x400` (…/26100.9818.c:96-97). READ.
 - Source of +0x08/+0x10: FileInternalInformation returns `RefsPackFileId(FCB+8)` on 17134 (D10:259886-259889, FCB =
   SCB+0x78) and `RefsPackFileId(*(FCB+0x58)+0xF8)` on 26100 (D18:489151-489160). READ. So both halves are the file's
   16-byte `_REFS_FILE_REFERENCE` (the one Windows reports as the file id). INFERRED naming: first u64 = id within its
@@ -103,7 +103,7 @@ Selector (property-def `+4`, the key-type enum) and flags (`+0x2C`):
 - 26100.9818: static `RefsSchemaSet` (PDB symbol @0x1402086d0, .data, 16 entries of 0x38 to RefsEnableDirtyRemount
   @0x140208a50; loop D18:168249-168273). Entry @0x140208a18 = `38 9 1 0 160 0 0 c0 0 2 8 0 1 4b` (u32s) -> type 9,
   flags 0. RegisterSchema: type = `+4` unless `+0x2C & 4` (0xB); `+0x2C & 1` swaps in META (0x13 for 9)
-  (D18:154963-154973). GetKeyRulesInternal: `DAT_1401cd370[type]`, type < 0x15 (D18:101627-101628). B18 .rdata
+  (D18:154963-154973). GetKeyRulesInternal: `global@1401cd370[type]`, type < 0x15 (D18:101627-101628). B18 .rdata
   `[9]` = object 0x1401cf3e0 -> vtable 0x1401cde00 -> slot 1 = 0x140034bd0 =
   `` `anonymous_namespace'::CmsRulesKEY_PAIR::CompareKeys `` (D18:45379); slot 2 = KEY_PAIR::BinarySearchIndex
   0x140060940 (D18:84454). READ. 26100.8972: entry @0x140206a18 identical, rule [9] -> 0x140034bd0 KEY_PAIR (READ
@@ -111,7 +111,7 @@ Selector (property-def `+4`, the key-type enum) and flags (`+0x2C`):
   0x1401cd370 (GetKeyRulesInternal @0x140075280 `cmp cx,0x15`), [9] slot 1 = 0x140034bd0, 746 bytes as in 9818
   (READ B74); INFERRED same comparator.
 - 29574: schema table @0x140203760 (.rdata; `lea rbx` at BI@0x1400f3e66, loop DI:242141-242143), entry @0x140203aa8
-  same values. RegisterSchema DI:118236-118259 (same rules). GetKeyRulesInternal `DAT_1401fe350[type]`
+  same values. RegisterSchema DI:118236-118259 (same rules). GetKeyRulesInternal `global@1401fe350[type]`
   (DI:153206-153207); [9] = 0x140200a50 -> vtable 0x1401fef00 -> slot 1 = 0x140061020 = CmsRulesKEY_PAIR::CompareKeys
   (DI:101636). READ. 29659 entry @0x140225bd8, rule [9] -> 0x14009e630 KEY_PAIR::CompareKeys; 29683 entry
   @0x14021aa48, rule [9] -> 0x140086c70 KEY_PAIR::CompareKeys (READ BI59/BI83 + their index files).
@@ -186,7 +186,7 @@ How KEY_PAIR orders two keys A (search) and B (entry); returns 0 = A<B, 1 = A>B,
   (X/RefsCreateReparsePointInternal/26100.9818.c:51-62; …/29574.c:55-64). READ.
 - Tag change: 17134 and 26100 refuse a different tag on a file that already has a reparse point with 0xC0000277
   (X/RefsSetReparsePointInternal/17134.c:391-403; …/26100.9818.c:393-403); same tag -> attribute updated in place,
-  index untouched (…/26100.9818.c:453). Insider 29574/29659/29683: with an expected-tag argument (`param_5`, path
+  index untouched (…/26100.9818.c:453). Insider 29574/29659/29683: with an expected-tag argument (`arg5`, path
   shared with IOCTL 0x9040C) that matches the stored tag (and GUID for non-Microsoft tags), a different new tag
   deletes the old row (old tag) and inserts the new one (X/RefsSetReparsePointInternal/29574.c:397-475,503;
   29659.c:474-476; 29683.c:451-453); otherwise 0xC0000277. READ.

@@ -1,4 +1,4 @@
-# refsanalysis win11refsmini.raw chkp   (refsanalysis.py 1.14.0; gen_corpus_samples.sh)
+# forefst win11refsmini.raw structure chkp   (forefst.py 1.14.3; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ReFS Checkpoint (CHKP) at offset 0x23f8000
@@ -7,7 +7,8 @@ SHA-256: bc3fa8d545f2d38a7512f06b925e7f412ee54b6e087d1de8af8e54620a9a64aa (1 clu
 Field                       Offset  Raw bytes                            Interpreted                
 --------------------------  ------  -----------------------------------  ---------------------------
 Signature                   0x0     43 48 4b 50                          CHKP                       
-Page hdr version            0x4     02 00 00 00                          0x2                        
+Page hdr version            0x4     02                                   0x2                        
+Reserved                    0x5     00 00 00                                                        
 Volume signature            0xc     cf ff c1 84                          0x84c1ffcf                 
 Page header clock           0x10    40 00 00 00 00 00 00 00              64                         
 Self-block LCN              0x20    f8 13 00 00 00 00 00 00              0x13f8                     
@@ -43,11 +44,11 @@ Rollback-protection length  0xa0    00 00 00 00                          0 bytes
   2   Container Allocator          0x20      0x5aa00      0x22a00   MSB+ translated
   3   Schema Table                  0x1      0x50014       0x8014   MSB+ translated
   4   Parent-Child Table            0x3      0x11400       0x1400   MSB+ translated
-  5   Object ID Table dup           0x4      0x13400       0x3400   MSB+ translated
+  5   Object ID Table copy 2        0x4      0x13400       0x3400   MSB+ translated
   6   Block RefCount                0x5      0x5800c      0x2000c   MSB+ translated
   7   Container Table               0xb       0x4800       0x4800   MSB+ real (bootstrap)
-  8   Container Table dup           0xc       0x7c00       0x7c00   MSB+ real (bootstrap)
-  9   Schema Table dup              0x6      0x50018       0x8018   MSB+ translated
+  8   Container Table copy 2        0xc       0x7c00       0x7c00   MSB+ real (bootstrap)
+  9   Schema Table copy 2           0x6      0x50018       0x8018   MSB+ translated
   10  Container Index               0xe      0x50004       0x8004   MSB+ translated
   11  Integrity State               0xf      0x58008      0x20008   MSB+ translated
   12  Small Allocator              0x22       0x6200       0x6200   MSB+ real (bootstrap)

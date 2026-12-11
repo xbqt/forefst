@@ -16,7 +16,7 @@ Extended attributes (EAs) on ReFS are a two-part structure:
 | Instances | single-instance (marker 0x80000001) | single-instance (marker 0x80000001) |
 | Where it lives | the object's own record (a file's name row or type-0x40 backing; a directory's type-0x10 own row) | the same record, beside its `$EA_INFORMATION`: the two occur as one pair per file |
 | Size | 20 bytes, fixed | variable: a 12-byte header, then the chain |
-| Added in | not known: the EA code is in the Windows 11 24H2 and Insider drivers read; the 3.4 driver (Windows 10 1803) has no EA set path (it looks up a file's `$EA_INFORMATION` when the file is opened, and `RefsQueryEaInfo` returns a size), and no 3.7 to 3.10 driver is held. EA-bearing records are seen only on 3.14 volumes | the same |
+| Added in | not known: the EA code is in the Windows 11 24H2 drivers and the first Insider build; the 3.4 driver (Windows 10 1803) has no EA set path (it looks up a file's `$EA_INFORMATION` when the file is opened, and `RefsQueryEaInfo` returns a size), and the 3.7 to 3.10 drivers (Windows 11 21H2 to 23H2) are held but were not read for EAs. EA-bearing records are seen only on 3.14 volumes | the same |
 
 See [Directory Entries](../structures/directory_entries.md) for the sub-record chain that holds them.
 
@@ -42,7 +42,7 @@ The two size fields are distinct: the u16 at `val[0x0C]` is the logical PackedEa
 the u16 NeedEaCount, the u32 unpacked size; Windows 11 24H2, read twice), the load path reads the u16, and
 `RefsComputeStandardInformationFromFcb` copies `FCB+0xA0` into `$SI+0x50`.
 
-- The mirror at `$SI+0x50` is written by 3.10 and later drivers, and lets a reader see that a file has EAs without
+- The mirror at `$SI+0x50` is written by the 3.10 and 3.14 drivers, and lets a reader see that a file has EAs without
   reading the body.
 - On a volume upgraded from an older format, rows written before the upgrade hold the reparse tag's low 16 bits at
   `$SI+0x50` instead: there, test for the `$EA_INFORMATION` sub-record itself (or the attribute bit 0x40000 in the
@@ -118,7 +118,8 @@ driver calls them kernel EAs: `RefsPurgeKernelEA`; Windows 11 24H2).
   `$KERNEL.PURGE.APPXFICACHE`, on Windows system and app files of a boot volume. What each cache holds is not read
   here.
 - So such an EA suggests that the file's data was not overwritten, extended or truncated, and its reparse point not
-  changed, through a Windows 11 24H2 or Insider driver since the EA was written (Windows 10 1803 has none of these functions). It does not
+  changed, through a Windows 11 24H2 driver since the EA was written (the first to fourth Insider builds have the same functions;
+  Windows 10 1803 has none of them). It does not
   prove it: the callback also tests conditions the reading did not decode (read in Windows 11 24H2). A change made outside the driver, an image edited by hand for one, leaves it in place.
 
 ### $CI.CATALOGHINT
@@ -126,12 +127,13 @@ driver calls them kernel EAs: `RefsPurgeKernelEA`; Windows 11 24H2).
 `$CI.CATALOGHINT` is observed on Windows system files of a boot volume.
 
 - Its name does not begin with `$Kernel.Purge.`, so the purge above does not delete it.
-- refs.sys does not interpret it: the name occurs in no driver build read, and the value is stored as written.
+- refs.sys does not interpret it: the name occurs in no binary of Windows 10 1803, Windows 11 21H2, 22H2, 23H2 and
+  24H2 or the first to fourth Insider builds, and the value is stored as written.
   What it holds is not read here.
 
 ## Cross-references
 
-- [$STANDARD_INFORMATION](STANDARD_INFORMATION.md) — the PackedEaSize (`val[0x0C]`) mirrored at `$SI+0x50` by 3.10 and later drivers
+- [$STANDARD_INFORMATION](STANDARD_INFORMATION.md) — the PackedEaSize (`val[0x0C]`) mirrored at `$SI+0x50` by the 3.10 and 3.14 drivers
 - [WSL / Linux Metadata](../concepts/wsl_metadata.md) — the full WSL artifact picture
 - [$REPARSE_POINT](REPARSE_POINT.md) — WSL special-file *types* are reparse points (the ownership/mode lives here)
 - [Directory Entries](../structures/directory_entries.md) — the embedded sub-record location
@@ -140,7 +142,7 @@ driver calls them kernel EAs: `RefsPurgeKernelEA`; Windows 11 24H2).
 
 The layouts are read from the v3.14-era drivers (`RefsLookupEasOnFile`, `RefsReplaceFileEas`,
 `RefsQueryLxMetadataEa`) and decoded on 3.14 volumes, as are the WSL `$LX*` entries; the Windows 10 1803 driver has no EA code
-beyond `RefsQueryEaInfo`, and no 3.7 to 3.10 driver is held. The page is documented against the project's claim register. See
+beyond `RefsQueryEaInfo`, and the 3.7 to 3.10 drivers are held but were not read for EAs. The page is documented against the project's claim register. See
 [how this was verified](../methodology.md).
 
 The measurements and sources behind the text:
@@ -148,10 +150,11 @@ The measurements and sources behind the text:
 - NeedEaCount 0 on every value read; the `$EA` value is 12 + its data area rounded up to 8 bytes, so it is longer when
   the chain's length is not a multiple of 8, with zero bytes after the chain; `$EA_INFORMATION` and `$EA` co-occur one
   pair per file.
-- The purge path is read on Windows 11 24H2: `RefsPostUsnChange` → `RefsPurgeKernelEaUsnUnconditionalCallback` (the
-  reason test `param_3 & 0x100007`, not 0x200) → `RefsPurgeKernelEA` (the prefix match `RtlPrefixString(..., TRUE)`,
-  then `RefsDeleteEa`). The functions are present in every Windows 11 24H2 and Insider build read, and absent from Windows 10 1803.
-- `$CI.CATALOGHINT`: absent from the string exports and decompilations of every refs.sys build read.
+- The purge path is read on Windows 11 24H2: `RefsPostUsnChange` → `RefsPurgeKernelEaUsnUnconditionalCallback` (it
+  tests the USN reason against 0x100007, not 0x200) → `RefsPurgeKernelEA` (the prefix match `RtlPrefixString(..., TRUE)`,
+  then `RefsDeleteEa`). The functions are present in Windows 11 24H2 and the first to fourth Insider builds, and absent from Windows 10 1803.
+- `$CI.CATALOGHINT`: absent from the bytes (ASCII and UTF-16) and the decompilations of Windows 10 1803, Windows 11
+  21H2, 22H2, 23H2 and 24H2 and the first to fourth Insider builds.
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 off these pages, in the project's records: `analysis/site_values.md` in the repository.

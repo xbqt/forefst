@@ -25,7 +25,7 @@ MLog Control Area
   Host info:         616 (payload +0x44: refs.sys writes the checkpoint virtual clock minus 1 here
                      when it advances the log start)
   Dispatch table:    the ReFS 3.14 table (45 opcodes: 0x0-0x2b, and 0x2d, which of the builds read
-                     only Insider 29683 dispatches; per build: `mlog --info`)
+                     only Insider 29683 / 29716 dispatch; per build: `mlog --info`)
 
 ==============================================================================
 Data Area Summary

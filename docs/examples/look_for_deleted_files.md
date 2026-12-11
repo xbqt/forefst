@@ -21,8 +21,8 @@ $ forefst.py win11refstestmftecmd.raw deleted
 [...]
                                     bytes in  carve     metadata  directory  empty  total
                                     the row   possible  only
-    DELETED                               0        15        27         18      0     60
-    DELETED, OR RENAMED                   0        17        49          0      3     69
+    DELETED                               0        13        29         18      0     60
+    DELETED, OR RENAMED                   0        16        50          0      3     69
     RENAMED                               0         0       121         58      4    183
     SAME FILE, OTHER CREATION TIME        0         0        24          0      0     24
     STILL PRESENT (the file is live)      4*        0       643         55    110    812

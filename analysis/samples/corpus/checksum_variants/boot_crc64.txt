@@ -1,4 +1,4 @@
-# refsanalysis win11refsmini.raw boot   (refsanalysis.py 1.14.0; gen_corpus_samples.sh)
+# forefst win11refsmini.raw structure boot   (forefst.py 1.14.3; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ReFS Boot Sector at offset 0x1000000
@@ -16,7 +16,8 @@ Total sector count   0x18    00 00 3e 00 00 00 00 00                          40
 Bytes per sector     0x20    00 02 00 00                                      512                                                             
 Sectors per cluster  0x24    08 00 00 00                                      8 (cluster = 4 KiB)                                             
 Version              0x28    03 0e                                            3.14                                                            
-Checksum algorithm   0x2a    02 00                                            0x2 (CRC64)                                                     
+Checksum algorithm   0x2a    02                                               0x2 (CRC64)                                                     
+Not decoded          0x2b    00                                                                                                               
 Volume flags         0x2c    66 00 00 00                                      0x66 (WritableMount|HardLinksSupported|ChecksumSelectorRead|0x4)
 Reserved             0x30    00 00 00 00 00 00 00 00                                                                                          
 Volume serial        0x38    04 88 8b 4a a6 8b 4a 50                          0x504a8ba64a8b8804                                              

@@ -40,8 +40,8 @@ Disable-BitLocker -MountPoint j   # Win11 auto-enables BitLocker; wait for full 
 ```
 
 These runs produce the special artefacts this image showcases — hard links, symbolic links, and
-alternate data streams. On the resulting volume the tool reports 109 ADS on 76 files
-(`refsanalysis/snapshots.txt`) plus the hard links and symlinks counted in the
+alternate data streams. On the resulting volume the tool lists the named data streams of 123 files
+(`forefst/specials.ads.txt`) plus the hard links and symlinks counted in the
 fsactivity reports.
 
 ## 3. Unmount

@@ -98,7 +98,7 @@ def test_k097_refsanalysis_files_prints_the_objects_size_not_the_names_cached_co
     if img is None:
         import pytest
         pytest.skip("win11refs2tspecials.raw not in this tree")
-    ra = os.path.join(os.path.dirname(F.__file__), "refsanalysis.py")
+    ra = os.path.join(os.path.dirname(F.__file__), "archive", "refsanalysis-1.14.0", "refsanalysis.py")
     out = subprocess.run([sys.executable, "-B", ra, img, "files", "-v"], capture_output=True, text=True,
                          timeout=900).stdout
     row = [l for l in out.splitlines() if l.startswith("  FILE") and l.endswith("/papa_victor_867137.csv")]
@@ -432,7 +432,7 @@ def _sample_run(name, tool, *args):
     if img is None:
         import pytest
         pytest.skip("%s not in this tree" % name)
-    return subprocess.run([sys.executable, "-B", os.path.join(os.path.dirname(F.__file__), tool), img] + list(args),
+    return subprocess.run([sys.executable, "-B", os.path.join(os.path.dirname(F.__file__), *((("archive", "refsanalysis-1.14.0") if tool == "refsanalysis.py" else ()) + (tool,))), img] + list(args),
                           capture_output=True, text=True, timeout=900)
 
 

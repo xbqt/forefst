@@ -25,7 +25,7 @@ Method `../BOOTSTRAP_AUDIT_METHOD.md`; the working file `WORKING.md`; the regist
    from +0x04 (a clear bit would select an upcased UTF-16 comparison); the other 15 bits are written 0 and never read; no
    reader returns +0x00..+0x03." Static: two readings and the blind reader (26100.9818 refs.decomp.c :45415-45420, :45425,
    :45499-45535; 17134 refs_win10.decomp.c :111838-111845 and `AddKeyRules(9, KEY_PAIR)` :115769-115773; 29574
-   `DAT_1401fe350[9]`). Disk: +0x02 bit 15 on 8,126 of 8,126. An erratum (the parenthesis and the register's notes). For
+   `global@1401fe350[9]`). Disk: +0x02 bit 15 on 8,126 of 8,126. An erratum (the parenthesis and the register's notes). For
    later, no claim here: the directory tables' file-id rows use the same form (0x80000020, `RefsFindFileId` 26100.9818
    :460399), so the per-object audit (C.0b) should test whether the "markers" 0x80000001 / 0x80000002 are key types with
    this flag.

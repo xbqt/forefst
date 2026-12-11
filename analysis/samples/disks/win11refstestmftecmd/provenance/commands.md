@@ -50,7 +50,7 @@ same USN, file name and reason, and the image holds **4 more**, from USN 1 261 1
 Next USN — to 1 261 568 (`MountPointManagerRemoteDatabase`, `AadRecoveryPasswordDelete`): records written
 after the export was read and before the volume was imaged. The count difference is
 capture timing, and the exact overlap validates the tool's journal parser against `fsutil`. Cross-check
-against `refsanalysis/usn.txt`.
+against `forefst/usn.records.txt`.
 
 ## 4. Unmount
 

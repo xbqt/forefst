@@ -45,6 +45,14 @@ analysis/tests/test_tier2_cli.py::test_sanitized_names_fit_the_filesystem_limit[
 # refsanalysis), cannot hold. The pair they tested is unchanged (verify.sh step 2 checks both files' SHA-256 against
 # 1.14.0) and passed them at the 1.14.0 gate. Each node is listed (a strict xfail: one that passes fails the run);
 # they leave this file when the `structure` command replaces refsanalysis's views.
+# 1.14.3 (gate 1, running log N724): the tests now run the archived refsanalysis beside its own forefst 1.14.0, the
+# pair that passed the 1.14.0 gate; 20 nodes (test_1132_red_group2b, _g2c, _g2_d27) pass there and left this list.
+# Why they pass, READ 2026-12-06 (the markers were removed at gate 1 before this was read -- corrected by reading it, as
+# the maintainer asked): their runners put dirname(REFSANALYSIS) first on sys.path, now archive/refsanalysis-1.14.0/,
+# whose forefst.py is the 1.14.0 tag's (sha 50dfb8e6, = versions/v1.14) beside refsanalysis 1.14.0 (3076e48b), so the
+# planted walk failure lands in the forefst refsanalysis really imports; before, dirname was the dev tree and
+# refsanalysis 1.14.0 ran against the incompatible dev forefst (the xfail's reason). The 20 passed in the 1.14.0-era
+# suite (analysis/reports/v1.13.2/LD/LDhc_suite/suite.xml: 20 of 20); the `raised` cases assert the plant fired.
 #@ refsanalysis frozen at 1.14.0 (decided 2026-11-27, PLAN_1.14.1 4.2): it runs with forefst 1.14.0, not with the forefst under test
 analysis/tests/test_1132_cb.py::test_c1_10_one_table_of_system_object_names
 analysis/tests/test_1132_e1a.py::test_n149_the_flag_counts_count_a_hard_linked_file_once[refsanalysis]
@@ -61,25 +69,5 @@ analysis/tests/test_1132_red_c1_objtable.py::test_n358_ra_oid30_over_an_object_t
 analysis/tests/test_1132_red_c1_objtable.py::test_n358_volume_information_over_an_object_table_read_in_part_is_not_determined
 analysis/tests/test_1132_red_c1_objtable.py::test_n427_parentchild_verify_over_a_table_read_in_part_is_not_determined
 analysis/tests/test_1132_red_c1_objtable.py::test_n427_ra_upcase_without_either_upcase_copy_is_a_finding
-analysis/tests/test_1132_red_g2_d27.py::test_n338_the_count_of_a_table_that_was_not_read_is_unreadable[reparse-zeroed-ra-summary-plus-image]
-analysis/tests/test_1132_red_g2_d27.py::test_n338_the_count_of_a_table_that_was_not_read_is_unreadable[reparse-raised-ra-summary-plus-image]
-analysis/tests/test_1132_red_g2_d27.py::test_n338_the_count_of_a_table_that_was_not_read_is_unreadable[security-zeroed-ra-summary-plus-image]
-analysis/tests/test_1132_red_g2_d27.py::test_n338_the_count_of_a_table_that_was_not_read_is_unreadable[security-raised-ra-summary-plus-image]
-analysis/tests/test_1132_red_g2_d27.py::test_n338_the_count_of_a_table_that_was_not_read_is_unreadable[trash-zeroed-ra-summary-plus-image]
-analysis/tests/test_1132_red_g2_d27.py::test_n338_the_count_of_a_table_that_was_not_read_is_unreadable[trash-raised-ra-summary-plus-image]
-analysis/tests/test_1132_red_g2c.py::test_n345_summary_plus_symlinks_over_an_unread_reparse_index_is_unreadable[zeroed-image]
-analysis/tests/test_1132_red_g2c.py::test_n345_summary_plus_symlinks_over_an_unread_reparse_index_is_unreadable[raised-image]
-analysis/tests/test_1132_red_g2c.py::test_n345_summary_json_schema_tables_over_an_unread_schema_root[synthetic-zeroed]
-analysis/tests/test_1132_red_g2c.py::test_n345_summary_json_schema_tables_over_an_unread_schema_root[synthetic-raised]
-analysis/tests/test_1132_red_g2c.py::test_n345_summary_json_schema_tables_over_an_unread_schema_root[image-zeroed]
-analysis/tests/test_1132_red_g2c.py::test_n345_summary_json_schema_tables_over_an_unread_schema_root[image-raised]
-analysis/tests/test_1132_red_group2b.py::test_a3w_an_exception_in_a_root_walk_is_unreadable_and_exits_2[synthetic-summary]
-analysis/tests/test_1132_red_group2b.py::test_a3w_an_exception_in_a_root_walk_is_unreadable_and_exits_2[synthetic-summary++]
-analysis/tests/test_1132_red_group2b.py::test_a3w_an_exception_in_a_root_walk_is_unreadable_and_exits_2[image-summary]
-analysis/tests/test_1132_red_group2b.py::test_a3w_an_exception_in_a_root_walk_is_unreadable_and_exits_2[image-summary++]
-analysis/tests/test_1132_red_group2b.py::test_a3w_control_the_runner_alone_changes_nothing[synthetic]
-analysis/tests/test_1132_red_group2b.py::test_a3w_control_the_runner_alone_changes_nothing[image]
-analysis/tests/test_1132_red_group2b.py::test_a3w_control_the_same_failure_on_the_schema_root_already_records_a_skip[synthetic]
-analysis/tests/test_1132_red_group2b.py::test_a3w_control_the_same_failure_on_the_schema_root_already_records_a_skip[image]
 analysis/tests/test_single_source.py::test_shared_helpers_are_single_source
 analysis/tests/test_tier0_invariants.py::test_the_two_tools_report_the_same_version

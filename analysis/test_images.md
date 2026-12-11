@@ -14,6 +14,10 @@ packs that can be downloaded alone; the column names the pack. A capture that ho
 published one is published once: its row names the capture published in its place. The other images are
 available from the maintainer.
 
+A row marked "the same bytes as" another capture holds exactly that capture's bytes (the same SHA-256): the
+step its name describes changed nothing on the disk, or the file is a copy saved under a new name; which one
+was not recorded. So a name such as `_afterdedup` or `_opened` does not by itself show that state.
+
 > The images are sparse files: most of each image is empty space. Extract them with GNU tar (on macOS `gtar`) onto a
 > file system with sparse files (ext4, XFS, Btrfs, ZFS, APFS; on Windows, inside WSL2), and copy them only with
 > `cp --sparse=always`, `rsync --sparse` or `tar -S`. Otherwise each image takes its full size: 2 TB or 15 TB for the
@@ -36,7 +40,7 @@ was made, [Driver builds analysed](../docs/methodology/driver_builds.md) names t
 
 ## The volumes
 
-| Image | Format | State | Cluster | Checksum | Volume size | Change journal | On Zenodo |
+| Image | Format | State | Cluster | Checksum | Volume size | Change journal | On Zenodo; the same bytes as |
 |---|---|---|---|---|---|---|---|
 | `step1/win10refsmini.raw` | 3.4 | formatted | 4 KiB | CRC64 | 1.9 GiB | Inactive | refs-secondary-pre314 |
 | `step2/win10refs110g.raw` | 3.4 | formatted | 4 KiB | CRC64 | 109.9 GiB | Inactive |  |
@@ -68,7 +72,7 @@ was made, [Driver builds analysed](../docs/methodology/driver_builds.md) names t
 | `step3b/win11refs2tmillionsofactions_beforesalvage.raw` | 3.14 | formatted | 4 KiB | CRC64 | 2.0 TiB | Inactive | refs-secondary, the same bytes as `step3/win11refs2tmillionsofactions.raw` |
 | `step3b/win11refs2tmillionsofactionsv2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 2.0 TiB | Inactive | refs-secondary |
 | `step3b/win11refs8gtestcompression.raw` | 3.14 | formatted | 4 KiB | CRC64 | 7.9 GiB | Inactive |  |
-| `step3b/win11refs8gtestcompression_afterdedup.raw` | 3.14 | formatted | 4 KiB | CRC64 | 7.9 GiB | Inactive |  |
+| `step3b/win11refs8gtestcompression_afterdedup.raw` | 3.14 | formatted | 4 KiB | CRC64 | 7.9 GiB | Inactive | the same bytes as `step3b/win11refs8gtestcompression.raw` |
 | `step3b/win11refs8gtestcompression_beforelz4enabled.raw` | 3.14 | formatted | 4 KiB | CRC64 | 7.9 GiB | Inactive |  |
 | `step3b/win11refs8gtestcompression_lz4enabled.raw` | 3.14 | formatted | 4 KiB | CRC64 | 7.9 GiB | Inactive |  |
 | `step3b/win11refs8gtestcompression_lz4enableddifferentparams.raw` | 3.14 | formatted | 4 KiB | CRC64 | 7.9 GiB | Inactive |  |
@@ -92,7 +96,7 @@ was made, [Driver builds analysed](../docs/methodology/driver_builds.md) names t
 | `step4continuing/win11refs8gtest4timestamps.raw` | 3.14 | formatted | 4 KiB | CRC64 | 7.9 GiB | Inactive | refs-secondary |
 | `step4continuing/win11refsmini_afterchangingbootformattimeguid.raw` | 3.14 | formatted | 4 KiB | CRC64 | 1.9 GiB | Inactive |  |
 | `step4continuing/win11refsmini_afterchangingversion.raw` | 3.14 | test fixture: its boot sector was edited to read 6.66 | 4 KiB | CRC64 | 1.9 GiB | Inactive |  |
-| `step4continuing/win11refsmini_afterchangingversion_opened.raw` | 3.14 | test fixture: its boot sector was edited to read 6.66 | 4 KiB | CRC64 | 1.9 GiB | Inactive |  |
+| `step4continuing/win11refsmini_afterchangingversion_opened.raw` | 3.14 | test fixture: its boot sector was edited to read 6.66 | 4 KiB | CRC64 | 1.9 GiB | Inactive | the same bytes as `step4continuing/win11refsmini_afterchangingversion.raw` |
 | `step4continuing/win11refsmini_afterchangingversion_opened_rechangedtopreviousversionandopened.raw` | 3.14 | formatted | 4 KiB | CRC64 | 1.9 GiB | Inactive |  |
 | `step4continuing/win11refsmini_afterchangingversion_opened_rechangedtoversion312.raw` | 3.14 | formatted | 4 KiB | CRC64 | 1.9 GiB | Inactive |  |
 | `step4continuing/win11refsmini_afterchangingversion_opened_rechangedtoversion312test2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 1.9 GiB | Inactive |  |
@@ -120,7 +124,7 @@ was made, [Driver builds analysed](../docs/methodology/driver_builds.md) names t
 | `step5/testatomic/win11refslasttests_baseline_mkdirtest_setcontenthitxt_testads_rmhitxt_hotxt_snapshot_usnjournal_cpgit_unmounted_remounted_encrypted_hotxtmodified_symlinkcreated_dirsymlinkcreated_hardlinkcreated_emptyfilecreated_newfile_filedeletedwithexplorer.raw` | 3.14 | formatted | 4 KiB | CRC64 | 3.9 GiB | Inactive | refs-secondary, the same bytes as `step5/testatomic/win11refslasttests_baseline.raw` |
 | `step5/testatomic/win11refslasttests_baseline_mkdirtest_setcontenthitxt_testads_rmhitxt_hotxt_snapshot_usnjournal_cpgit_unmounted_remounted_encrypted_hotxtmodified_symlinkcreated_dirsymlinkcreated_hardlinkcreated_emptyfilecreated_newfile_filedeletedwithexplorer_unmount.raw` | 3.14 | formatted | 4 KiB | CRC64 | 3.9 GiB | Inactive | refs-secondary, the same bytes as `step5/testatomic/win11refslasttests_baseline.raw` |
 | `step5/testchecksums/win11refslasttests.raw` | 3.14 | formatted | 4 KiB | CRC64 | 3.9 GiB | Active |  |
-| `step5/testchecksums/win11refslasttests_baseline.raw` | 3.14 | formatted | 4 KiB | CRC64 | 3.9 GiB | Active |  |
+| `step5/testchecksums/win11refslasttests_baseline.raw` | 3.14 | formatted | 4 KiB | CRC64 | 3.9 GiB | Active | the same bytes as `step5/testchecksums/win11refslasttests.raw` |
 | `step5/testchecksums/win11refslasttests_baseline_corrupted.raw` | 3.14 | formatted | 4 KiB | CRC64 | 3.9 GiB | Active |  |
 | `step5/testchecksums/win11refslasttests_baseline_corruptedtest2aftermounted.raw` | 3.14 | formatted | 4 KiB | CRC64 | 3.9 GiB | Active |  |
 | `step5/testchecksums/win11refslasttests_baseline_corruptedtest2beforemounted.raw` | 3.14 | formatted | 4 KiB | CRC64 | 3.9 GiB | Active |  |

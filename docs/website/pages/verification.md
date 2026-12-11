@@ -33,8 +33,8 @@ volumes**, read byte by byte — plus a central register that records, for every
 **The driver, read statically.** `refs.sys` is decompiled with its public PDB symbols where Microsoft publishes
 them; Microsoft's `refsutil` (Windows 10 and Windows 11) was decompiled alongside as a cross-check.
 
-- The builds read: Windows 10 1803 (17134, format 3.4), eight builds of the Windows 11 26100 line (26100.8115 to
-  26100.9974, format 3.14) and three Insider builds (29574, 29659 and 29683).
+- The builds read: Windows 10 1803 (17134, format 3.4), builds of the Windows 11 26100 line from 26100.8115 to
+  26100.10248 (format 3.14) and the Insider builds 29574, 29659, 29683 and 29716.
 - The formats 3.7, 3.9 and 3.10 are read mostly on disk: the drivers of Windows 11 21H2, 22H2 and 23H2 (22000.282,
   22621.378, 22621.7714) were read for a few questions only.
 - The list, with how each build was read and the volumes each is known to have written, is on
@@ -150,13 +150,14 @@ distribution of what was measured, never from examples.
 
 ## Scope
 
-**The focus is the latest format: ReFS 3.14 today.** Most of the corpus volumes are 3.14, and every driver
-build read except the Windows 10 one is a 26100 or Insider build.
+**The focus is the latest format: ReFS 3.14 today.** Most of the corpus volumes are 3.14. Apart from Windows 10
+1803 (format 3.4) and the Windows 11 21H2, 22H2 and 23H2 drivers (read for a few questions only), the drivers in the
+list above are Windows 11 24H2 (26100) builds and the Insider builds 29574 to 29716.
 
-The reference covers ReFS **3.4 through 3.14**, plus the Insider builds read (29574 and later); facts are
-versioned where a change between formats is known. 3.14 is the newest format any released Windows writes. A
-preview driver reports a maximum supported version of **3.15** and stamps that number in the volume's driver
-field once it has mounted it, but no volume here — or, as far as this project can tell, anywhere — is
+The reference covers ReFS **3.4 through 3.14**, plus the Insider builds 29574 to 29716; facts are
+versioned where a change between formats is known. 3.14 is the newest format any released Windows writes. The
+first Insider build (a preview driver) reports a maximum supported version of **3.15** and stamps that number in
+the volume's driver field once it has mounted it (the second and third accept version 3.15 at mount too), but no volume here — or, as far as this project can tell, anywhere — is
 *formatted* 3.15, so nothing is claimed about it.
 
 Where neither the code nor the disk settles a question, it is listed as an open question rather than asserted,

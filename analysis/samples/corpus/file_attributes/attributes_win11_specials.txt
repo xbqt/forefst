@@ -1,4 +1,4 @@
-# refsanalysis win11refs2tspecials.raw attributes   (refsanalysis.py 1.14.0; gen_corpus_samples.sh)
+# refsanalysis win11refs2tspecials.raw attributes   (the archived refsanalysis.py 1.14.0; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 ==============================================================================
 ReFS File Attribute Analysis

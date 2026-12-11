@@ -141,7 +141,7 @@ def _module_level_functions(path):
 
 
 def test_no_function_is_defined_twice_in_one_module():
-    for mod in ("forefst.py", "refsanalysis.py"):
+    for mod in ("forefst.py", os.path.join("archive", "refsanalysis-1.14.0", "refsanalysis.py")):
         tree = ast.parse(open(os.path.join(REPO, mod), encoding="utf-8").read())
         seen, dupes = set(), []
         for n in tree.body:
@@ -173,7 +173,7 @@ def test_no_duplicated_function_bodies_across_modules():
     that pass its own PROG -- different bodies, one implementation, identical output.
     """
     a = _module_level_functions(os.path.join(REPO, "forefst.py"))
-    b = _module_level_functions(os.path.join(REPO, "refsanalysis.py"))
+    b = _module_level_functions(os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py"))
 
     copied = []
     for name in (set(a) & set(b)) - {"main"}:
@@ -194,7 +194,7 @@ def test_no_duplicated_function_bodies_across_modules():
 def test_pyflakes_is_clean():
     r = subprocess.run([sys.executable, "-m", "pyflakes",
                         os.path.join(REPO, "forefst.py"),
-                        os.path.join(REPO, "refsanalysis.py")],
+                        os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")],
                        capture_output=True, text=True)
     if r.returncode == 1 and "No module named" in r.stderr:
         pytest.skip("pyflakes not installed")

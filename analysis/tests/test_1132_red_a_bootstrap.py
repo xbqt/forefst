@@ -58,7 +58,7 @@ import forefst as F                                      # noqa: E402
 from conftest import make_msb_page                       # noqa: E402
 
 FOREFST = os.path.join(REPO, "forefst.py")
-REFSANALYSIS = os.path.join(REPO, "refsanalysis.py")
+REFSANALYSIS = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")
 TIMEOUT = 900
 SCRATCH = os.environ.get(
     "FOREFST_RED_SCRATCH",

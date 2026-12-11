@@ -144,8 +144,8 @@ too.
 
 Decoding the entries needs a reader of your own:
 
-- Enumerate the root-pointer list and locate **root #6 / schema `0xe0b0`** (`refsanalysis.py` labels root 6 — table
-  ID 0x05 — as the Block RefCount Table).
+- Enumerate the root-pointer list and locate **root #6 / schema `0xe0b0`** (`forefst.py <image> structure chkp` labels
+  root 6 — table ID 0x05 — as the Block RefCount Table).
 - In each row's value, parse the `u16[BlockCount]` array at `0x1C` when the value is the long form (2,080 bytes for
   `0x400` clusters; the `TotalRefCount` u32 precedes it at 0x18). A 32-byte value is the compact form and has no array.
 - Decode every entry with the masks above: `& 0x1FFF` is the count, `& 0x4000` the broken weak reference, `& 0x8000`

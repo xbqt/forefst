@@ -1,8 +1,9 @@
 # Timestamp Sources and the Super-Timeline
 
 > **Experimental / informational.** The super-timeline (`forefst.py <image> timeline`) merges USN, MLog and `$SI`
-> rows and sorts them by time. It does not join them, so one file can appear under different identities: its home
-> directory's OID on its `$SI` and USN rows, the directory the transaction changed on an MLog row.
+> rows and sorts them by time. It does not join them, and no row names a file by its FileRef: the `OID` column is the
+> directory a row is filed under (the file's home directory on its `$SI` and USN rows, the first user table the log payload changed
+> on an MLog row), so one file's rows can sit under different OIDs.
 >
 > It is a corroborative reconstruction, not an authoritative log. Its reach depends on what the volume kept: a data
 > volume has no USN journal until one is created, and the MLog is a circular buffer whose reach depends on its size
@@ -64,8 +65,8 @@ The one exception is a **hard-linked file**. Its times are in its own record (th
 index entry carries a cached copy, so a file with N names has one set and N copies. (NTFS's hard links share one
 `$SI`; each NTFS link has its own `$FILE_NAME`, with its own times.)
 
-The copies **can** hold different times. A `SetFileTime` through one name updates the file's own record at once, but
-refreshes only that name's entry; the other names keep their old times until the file is opened, read and closed through each of them
+The copies **can** hold different times. A time set through one name updates the file's own record at once, but
+the driver refreshes only that name's entry; the other names keep their old times until the file is opened, read and closed through each of them
 (a directory listing does not refresh them).
 
 - A disagreement between a file's names on **Created** is evidence worth following.
@@ -118,10 +119,10 @@ Three more fields carry a time and are not timeline rows:
 |--------|-------|--------|---------|-------------|
 | **`$SI`** | Created (B) | value `0x28`+`0x00` | File creation | FILETIME `u64` LE; `$SI` starts at offset `0x28` of the object's record value (a directory's type-0x10 own row; a file's embedded type-0x30 name row, or its type-0x40 backing once split) |
 | **`$SI`** | Modified / LastWrite (M) | value `0x28`+`0x08` | Last data write | FILETIME `u64` LE |
-| **`$SI`** | Metadata-Change (C) | value `0x28`+`0x10` | Last metadata change (the metadata change time) | FILETIME `u64` LE; **not** reachable by `SetFileTime`/PowerShell/.NET |
+| **`$SI`** | Metadata-Change (C) | value `0x28`+`0x10` | Last metadata change (the metadata change time) | FILETIME `u64` LE; left at the moment of the call when our tests set the other times through PowerShell's time properties or .NET's `Set…TimeUtc` calls; a call that passes a change time sets it |
 | **`$SI`** | Accessed (A) | value `0x28`+`0x18` | Last access | FILETIME `u64` LE; not updated on read by default (registry `RefsDisableLastAccessUpdate`=1; 0 enables it) |
 | **Split name row** (cached copy) | B/M/C/A | value `0x10`/`0x18`/`0x20`/`0x28` | A split file's four times, cached in its type-0x30 name row | FILETIMEs sit at value+`0x10` (after the 16-byte ordinal + home-dir-backref header), **not** value+`0x28`; the file's own `$SI` is in its type-0x40 backing at value+`0x28` |
-| **USN `$J` record** | Timestamp | record `0x30` | Wall-clock time the operation was journalled | FILETIME `u64` LE; record at `OID 0x520` "Change Journal" → `$J` stream |
+| **USN `$J` record** | Timestamp | record `0x30` | Wall-clock time the operation was journalled | FILETIME `u64` LE; record in the Change Journal file of the FS Metadata directory (OID 0x520), its `$J` stream |
 | **USN `$J` record** | Reason | record `0x38` | Which operation (bitmask) | `u32` LE; see reason codes below |
 | **USN `$J` record** | USN | record `0x28` | Virtual byte offset of this record in the journal (the file's `$SI`+0x40 LastUsn points here) | `u64` LE; increasing within one journal instance (`fsutil usn createjournal` over a journal restarts it at 0); can far exceed the `$J` allocation, because `$J` is an in-place ring |
 | **USN `$J` record** | File ID / Parent ID | record `0x08` / `0x18` | The file's fixed identity vs its parent at the time of the record | two `u128`; **File ID** = `(HomeOID, ordinal)` — the creation directory OID + ordinal, unchanged by rename or move; **Parent ID** = the parent when the record was written (records written after a move carry the new one) |
@@ -191,8 +192,8 @@ Each source contributes something the others cannot:
   the edit when the program leaves that field to the file system (a plain copy carries its source's); the log keeps the
   earlier values until they are overwritten, and the USN journal dates the edit itself.
 - **The USN journal is the history.** It records the *operation itself* with its real wall-clock time at record
-  `+0x30`. Only the file-system driver writes it, so it cannot be edited through the file APIs; it can still wrap, be
-  re-created, or be edited on the raw disk.
+  `+0x30`. The file-system driver writes it; it can still wrap,
+  restart its numbering, be created again, or be edited on the raw disk.
 
   A data volume has no USN journal until one is created (`fsutil usn createjournal`, or an application),
   so on many images there is no journal to check against. (A Windows system volume on ReFS in
@@ -207,7 +208,8 @@ one list sorted by time; it does not join them. `summary` prints the volume's cr
 How the MLog rows are dated:
 
 - a row's time is the latest time its log payload's records carry (a payload can merge up to 15 redo blocks);
-- a payload that carries none takes the time of its paired `$SI` update, or is left out (and counted);
+- a payload that carries none takes, for a rename, a move or a deletion, the time of the next log record's `$SI`
+  update of the same object, or is left out (and counted);
 - a row whose derived time predates the volume is undated and marked.
 
 **Correlate on the File ID, not the path.** A file's identity — its FileRef `(HomeOID, ordinal)`, which is the
@@ -243,9 +245,11 @@ See [File IDs](file_ids.md).
   on v3.4, 124 B from v3.7 on), but the four MACB FILETIMEs at `0x00`–`0x18` are version-invariant. Only the
   post-`0x50` tail moves.
 - **`$SI+0x40` is a USN byte offset, not a timestamp.** It is the file's LastUsn — the virtual byte offset of its
-  most recent `$UsnJrnl:$J` record.
-- **`$SI+0x48` is a journal time, not a file time.** The UsnJournalId is a FILETIME that names the journal instance
-  (the moment that journal was created). It belongs on a timeline as a journal event, not as an event of the file.
+  last `$UsnJrnl:$J` record that carries CLOSE and not FILE_DELETE, for a file closed when the volume was captured.
+- **`$SI+0x48` is a journal time, not a file time.** The UsnJournalId is a FILETIME that names the journal: the
+  moment it was created, or the mount that restamped it. It belongs on a timeline as a journal event, not as an event
+  of the file. Two captures of one volume can carry two ids, and on Windows 11 24H2 one id can span several numberings
+  (`createjournal` over the journal keeps it).
 - **`$SI+0x30` is not a USN either.** In a file's record it holds a cached copy of the file size, and it is 0 in a
   directory's own row. Do not plot it.
 - **Access time is usually stale.** ReFS does not update A on reads by default (`RefsDisableLastAccessUpdate`=1), so
@@ -264,20 +268,20 @@ while the journal covers the period:
    a copied or restored one (robocopy `/COPY:T`, restores). It needs only the image, but it flags an inconsistency,
    not proof.
 
-2. **`$SI` internal consistency.** The metadata-change time `C` (`$SI+0x10`) is not reachable through the high-level
-   `SetFileTime` / PowerShell / .NET APIs that common timestomp tools use.
+2. **`$SI` internal consistency.** When our tests back-dated the other times through PowerShell's time properties or .NET's `Set…TimeUtc` calls,
+   the metadata-change time `C` (`$SI+0x10`) took the moment of the call.
 
-   After such a stomp `C` holds the moment of the stomp itself (the file system updates it on the call; these APIs
-   cannot choose its value), while B and M carry the back-dated value. So `C >> max(B, M)` (`CHANGE_LATE`) — when M
+   After such a stomp `C` holds the moment of the stomp itself (the file system stamps it on the call when the call
+   passes no change time), while B and M carry the back-dated value. So `C >> max(B, M)` (`CHANGE_LATE`) — when M
    was back-dated too, and until the file is next written.
 
-   This is a heuristic against common tooling only: a native-API (`NtSetInformationFile.ChangeTime`) or raw-disk
-   stomp can set `C` too and leave no signal.
+   This is a heuristic only: a call that passes a change time (in our tests, `SetFileInformationByHandle`) or a
+   raw-disk edit can set `C` too and leave no signal.
 
 3. **`$SI` vs. the USN journal — the strongest check, for what happened after the journal was created and before its
    records were overwritten.** The journal is written and dated only by the driver, so it is a strong reference while
-   it covers the period: it wraps, and a `fsutil usn createjournal` over it restarts the numbering at 0 (the older
-   records are no longer served as the journal).
+   it covers the period: it wraps, and its numbering can restart at 0 (`fsutil usn createjournal` over it on Windows
+   11 24H2, or a restamp at a mount: the older records are no longer served as the journal).
    - `$SI` Created vs. the file's `FILE_CREATE` (reason `0x100`) record — a mismatch is `USN_CREATE_MISMATCH`.
    - A **standalone** `BASIC_INFO_CHANGE` (reason exactly `0x8000`) records a basic-info edit at its real time; beside
      an intrinsic signal the tool reports it as `USN_BASIC_INFO_CHANGE`, while `$SI` shows the forged time. A
@@ -324,10 +328,12 @@ The full signal/tier model, the base rates and their validation live on the
 | Timestamp-anomaly verdict | `forefst.py <image> timestomp` — the one surface that judges one |
 | Full cross-source timestomp verdict (adds USN) | `forefst.py <image> timestomp [--min HIGH] [--json] [--csv out.csv]` |
 | USN event log (the history) | `forefst.py <image> usn [--csv] [--json] [--stats] [--info]` |
-| MLog transaction times | `forefst.py <image> mlog --parse` / `--csv FILE` (one row per log payload: Seq, Timestamp, TimeSource, DerivedAction, PathToday, ParentPathToday, Name, OID, Opcodes, OpcodesHex, RecordCount, PLCN, Block) |
+| MLog transaction times | `forefst.py <image> mlog --parse` / `--csv FILE` (one row per log payload: Seq, Timestamp, TimeSource, DerivedAction, PathToday, ParentPathToday, Name, OID, Opcodes, OpcodesHex, RecordCount, PLCN, Block; `OID` is the first user table the payload's records change, or the directory of the name the row shows (none when only system tables change), never the file) |
 
 `forefst.py <image> timeline --csv FILE` merges the USN, MLog and `$SI` events into one time-sorted CSV (Timestamp,
-TimeSource, Source, OID, Name, PathToday, Event). Read it against the volume's creation time from `summary` (the
+TimeSource, Source, OID, Name, PathToday, Event; `OID` is the directory the row is filed under: a directory's own
+OID, a file's home directory (the one it was created in, kept after a move), or on an MLog row the first user table
+its records change or the directory of the name it shows, never the file). Read it against the volume's creation time from `summary` (the
 `timestomp` header prints it too).
 
 ## Cross-references
@@ -354,7 +360,7 @@ Each fact on this page carries its own evidence; there is no single proof of a "
 - The MLog has no header timestamp; the only times are FILETIME values embedded in `_SmsRedoRecord` value data,
   dispatched by `CmsLogRedoQueue::PerformRedo`, with the time-bearing opcodes (`0x01`/`0x03`/`0x04`) stable across
   v3.4 and v3.14. On the four public samples most of the rows of `mlog --csv` carry a time. On the
-  public sample (cleanly taken offline) the log area is far from full and still holds every transaction since the
+  public sample (cleanly taken offline) the log area is ~7 % used and still holds every transaction since the
   volume's first mount.
 - The per-name copies of a hard-linked file are index-entry caches of the file's record, and both directions are
   disk-proven: two names of one file carried different Created values, and reading the stale name erased the

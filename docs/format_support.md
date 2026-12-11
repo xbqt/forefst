@@ -15,9 +15,9 @@ measurement.
 | Area | 3.4 | 3.7 | 3.9 | 3.10 | 3.14 | format not recorded | not confirmed on an image |
 |---|---|---|---|---|---|---|---|
 | File records & attributes | 41 | 15 | 14 | 14 | 71 | 25 | 21 |
-| Journals & log | 17 | 3 | 1 | 2 | 22 | 7 | 48 |
+| Journals & log | 20 | 3 | 1 | 2 | 30 | 7 | 55 |
 | B+-tree structure | 50 | 18 | 14 | 17 | 56 | 0 | 2 |
-| Object & container tables | 43 | 8 | 8 | 9 | 43 | 4 | 7 |
+| Object & container tables | 43 | 8 | 8 | 9 | 44 | 4 | 7 |
 | Boot & volume | 32 | 6 | 6 | 8 | 35 | 3 | 10 |
 | Checkpoints | 28 | 2 | 2 | 2 | 21 | 3 | 0 |
 | Architecture & driver | 7 |  |  |  | 6 | 3 | 19 |
@@ -26,8 +26,8 @@ measurement.
 | Snapshots & CoW |  |  |  |  | 6 | 0 | 2 |
 | Other | 2 |  |  |  | 2 | 0 | 4 |
 
-Of 503 statements, **383 were confirmed on an image**; 52 of them without a
-recorded format, and **120 are not confirmed on an image**. Both are counted in their columns
+Of 519 statements, **392 were confirmed on an image**; 52 of them without a
+recorded format, and **127 are not confirmed on an image**. Both are counted in their columns
 rather than dropped: leaving them out would make coverage look strongest exactly where it is least
 documented. A statement confirmed on two formats is counted under each.
 

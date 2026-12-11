@@ -25,8 +25,7 @@ region.
 | 0x06 | 2 | Key length (u16) | 32 bytes |
 | 0x08 | 2 | Flags (u16) | Bit `0x4`: the row was removed from the key index (see [B+-Tree Node](btree_node.md)) |
 | 0x0A | 2 | Value offset (u16) | Same as key offset |
-| 0x0C | 2 | Value length (u16) | 32 bytes |
-| 0x0E | 2 | Reserved (u16) | 0 |
+| 0x0C | 4 | Value length (u32) | 32 bytes |
 
 ### Key/Value Region (32 bytes -- shared)
 

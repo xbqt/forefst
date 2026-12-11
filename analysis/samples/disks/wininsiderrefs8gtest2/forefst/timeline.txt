@@ -5,20 +5,23 @@ ReFS Super-Timeline — wininsiderrefs8gtest2.raw
 ==============================================================================
   Sources merged: USN=0  MLog=1982  $SI-MACB=3576  (sorted by time; rows are not joined across sources:
                   a file is listed under its HOME directory's OID in $SI and USN -- the
-                  FileRef high half, kept after a move or hard link -- and MLog the target OID)
+                  FileRef high half, kept after a move or hard link -- and an MLog row under
+                  the first user table its records change; the OID column never names the file)
   NOTE: USN Journal: Inactive — timeline is $SI + MLog only.
   Caveat: USN and $SI carry exact FILETIMEs. MLog has NO wall-clock time — an MLog row's time is
           the latest time its log payload's records carry (a payload can merge up to 15 redo
-          blocks, whose own times can differ), or the paired $SI-update's time for a rename or
-          delete that embeds none. MLog times that predate the volume are undated + marked.
+          blocks, whose own times can differ), or, for a rename or delete that embeds none, the
+          time of the next log record's $SI update of the same object. MLog times that predate the
+          volume are undated + marked.
           An $SI Accessed event exists only while last-access updating was on.
           An MLog row's event is DERIVED from its records (`mlog --info`). A $SI or
-          MLog row shows the live tree's path TODAY (PathToday), not the path at the event; a USN row
-          the name its record carries (its path at the event is not read).
+          MLog row shows the live tree's path TODAY (PathToday), not the path at the event; a USN row,
+          and an MLog row with no path today (a rename or move, or a row that changes only system
+          tables), the name its record carries (its path at the event is not read).
   57 MLog row(s) are left out: their log payloads carry no embedded time (an undated payload cannot
   be placed on a timeline; `mlog --parse` lists it).
 ------------------------------------------------------------------------------
-  Timestamp (UTC)               Src    OID         Path today / USN name       Event
+  Timestamp (UTC)               Src    OID         Path today / name           Event
   ----------------------------------------------------------------------------
   2021-05-18T07:16:04.9990009Z  $SI    0x76f       testintegrity/elvis_dir_…   Created
   2021-06-01T19:58:21.1525863Z  $SI    0x710       testspecials/dir_oscar_2…   Created
@@ -207,7 +210,7 @@ ReFS Super-Timeline — wininsiderrefs8gtest2.raw
   2026-05-19T19:57:27.8977735Z  MLog   0x702       testspecials/archive_alp…   CREATE (derived)
   2026-05-19T19:57:27.9236006Z  $SI    0x707       testspecials/dir_record_…   Modified
   2026-05-19T19:57:27.9236006Z  $SI    0x707       testspecials/dir_record_…   Metadata-Changed
-  2026-05-19T19:57:27.9236006Z  MLog   0x702       testspecials/hidden_7607    STREAM_UPD (derived)
+  2026-05-19T19:57:27.9236006Z  MLog   0x702       testspecials                STREAM_UPD (derived)
   2026-05-19T19:57:27.9430160Z  $SI    0x702       testspecials/dir_gamma_6…   Created
   2026-05-19T19:57:27.9430160Z  $SI    0x702       testspecials/dir_record_…   Created
   2026-05-19T19:57:27.9430160Z  $SI    0x702       testspecials/mike_mike_6…   Created

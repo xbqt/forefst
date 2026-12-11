@@ -438,7 +438,7 @@ def test_n426_control_the_register_list_is_what_the_source_holds():
 # RED 1.13.2 N426: no table lists every module register with its owner (volume, view or run) -- green with wave C step C1's fix (the strict xfail mark removed)
 def test_n426_every_module_register_has_an_owner_in_one_table():
     import refsanalysis as RA
-    regs = _module_registers(os.path.join(REPO, "forefst.py")) + _module_registers(os.path.join(REPO, "refsanalysis.py"))
+    regs = _module_registers(os.path.join(REPO, "forefst.py")) + _module_registers(os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py"))
     tables = _register_tables(F) + _register_tables(RA)
     covered = set().union(*[set(t) for _n, t in tables]) if tables else set()
     missing = [r for r in regs if r not in covered]
@@ -535,7 +535,7 @@ def test_n434_n6_the_volume_information_version_has_one_definition_and_a_single_
     its own. Critic S-5: the definition may be `read_volume_information` itself or a decoder of the row's value it
     calls (one that does not name the key 0x520), so the readers are found by the two offsets alone."""
     fd = _stamp_readers(os.path.join(REPO, "forefst.py"))
-    ra = _stamp_readers(os.path.join(REPO, "refsanalysis.py"))
+    ra = _stamp_readers(os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py"))
     bad = []
     for p, rows in OT._single_source_copies():
         if len(fd) != 1 or not [r for r in rows if len(r) >= 3 and r[1] == fd[0] and r[2].endswith("forefst.py")]:

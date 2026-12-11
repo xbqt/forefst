@@ -126,8 +126,9 @@ $ forefst.py win11refstestmftecmd.raw timestomp --min INFO
 ```
 
 `CHANGE_LATE` stands in for NTFS's `$SI`-vs-`$FN` check. ReFS has no `$FILE_NAME` set: for a single-named file it
-keeps one timestamp set, so instead of a second set the check uses the **change time** (`$SI +0x10`), which the
-common timestamp APIs cannot set, as the reference. (A hard-linked file's names each cache a copy of the times;
+keeps one timestamp set, so instead of a second set the check uses the **change time** (`$SI +0x10`) as the
+reference: when the generator back-dated the other three times with its .NET calls (below), the change time kept the
+moment of the calls. (A hard-linked file's names each cache a copy of the times;
 `HARDLINK_MACB_MISMATCH` compares those.)
 
 `PRE_FORMAT` looks impossible, because a file cannot predate its own filesystem. But a timestamp-preserving copy of
@@ -179,10 +180,10 @@ Their forged birth is the same instant (`2024-08-03T07:17:33.0580290Z`). Their c
 (`2026-05-23T07:34:05.8110736Z` here, `2026-05-23T07:38:52.0221762Z` there): each is the moment that file's times
 were forged.
 
-This is what a stomp with the common APIs leaves, and it is also what a timestamp-preserving copy leaves. **B = M = A**
+This is what the generator's back-dating left, and it is also what a timestamp-preserving copy leaves. **B = M = A**
 all hold the forged 2024 instant: the generator set them with three .NET calls (`SetCreationTimeUtc`,
-`SetLastWriteTimeUtc`, `SetLastAccessTimeUtc`). **C** (`Changed`) was set by the file system to the moment of those
-calls (07:34:05.811, 0.6 s after the file was created), because those APIs cannot choose its value. C therefore
+`SetLastWriteTimeUtc`, `SetLastAccessTimeUtc`). **C** (`Changed`) holds the moment of those
+calls (07:34:05.811, 0.6 s after the file was created). C therefore
 dates the stomp, not the last write.
 
 The two intrinsic indicators are computed straight from the `$SI` MACB times. What raises a row above INFO is a
@@ -198,8 +199,8 @@ disagreement between its hard-link names.
     traces.
   - Its change time, 07:34:05.811, is the moment its times were forged, not its birth.
 - The two signals are one observation, not two proofs. `PRE_FORMAT` says the Created value is older than the volume,
-  which a copy or a restore also produces. `CHANGE_LATE` shows C later than B and M, which a stomp with the common
-  APIs leaves until the file is next written, and which a timestamp-preserving copy also leaves.
+  which a copy or a restore also produces. `CHANGE_LATE` shows C later than B and M, which a back-dating through such calls
+  left until the file was next written, and which a timestamp-preserving copy also leaves.
 - This file has no journal record: the journal was created after it was back-dated. Its `test2/` namesake has
   `BASIC_INFO_CHANGE` records from 07:38:52, evidence that its times were edited after it was created there.
 - A lone old creation date is only a suspicion. The `forefst.py timestomp` HIGH tier

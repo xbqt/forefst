@@ -102,7 +102,7 @@ $ forefst.py winsider.raw details --id 0x9586:0x3
 ==============================================================================
 File Detail: tools/Generate-FSActivity.ps1
 ==============================================================================
-  ObjectRef:          0x9586:0x3   (FileRef = HomeOID:FileID, the directory the file was CREATED in)
+  ObjectRef:          0x9586:0x3   (FileRef = HomeOID:FileID; HomeOID is the directory the file was CREATED in)
   Home directory:     0x9586   created here; this name is under parent 0x9e25: moved (change journal)
   Name:               Generate-FSActivity.ps1
   Extension:          .ps1

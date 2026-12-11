@@ -26,9 +26,9 @@ new on-disk format, WSL borrows two NT extension points that ReFS already stores
 For the analyst, the two differ in who reads them:
 
 - The special-file **reparse tags** are opaque to `refs.sys`: it stores and returns them, and their WSL meaning
-  comes from the WslFs / lxcore minifilters (the Windows 10 1803, Windows 11 24H2 and Insider drivers read have no code for these tag
-  values).
-- The **`$LX*` EAs** are read by `refs.sys` itself by the Windows 11 24H2 driver and an Insider driver read
+  comes from the WslFs / lxcore minifilters (the Windows 10 1803 and Windows 11 24H2 drivers and the first Insider build have no code for
+  these tag values).
+- The **`$LX*` EAs** are read by `refs.sys` itself by the Windows 11 24H2 driver and the first Insider build
   (`RefsQueryLxMetadataEa`: it checks that `$LXDEV` is 8 bytes and splits the major and minor numbers); the Windows 10 1803
   driver has no such code.
 
@@ -131,7 +131,8 @@ copied ext4 symlink) is a genuine `0xA000001D`, and its UTF-8 target is recovera
 
 - **Points to WSL.** Any `$LX*` EA, or one of the three `LX_*` special-file tags (`LX_FIFO`, `LX_CHR`, `LX_BLK`),
   is a strong sign the volume was written by WSL through a metadata-enabled DrvFs mount: on the lab volume WSL wrote
-  every one of them, and no refs.sys build read has code for these tag values.
+  every one of them, and none of Windows 10 1803, Windows 11 24H2 and the first Insider build has code for these tag
+  values.
   - The `AF_UNIX` tag (0x80000023) was written by WSL on the lab volume too (a socket bound through the mount).
     Whether other Windows programs create the same tag on a ReFS volume was not tested, so on its own it is a weaker
     sign than the `LX_*` tags.
@@ -157,8 +158,8 @@ copied ext4 symlink) is a genuine `0xA000001D`, and its UTF-8 target is recovera
 ## Version and state differences
 
 `$LX*` EA parsing is a property of the driver build, not of the volume format. The decode function
-`RefsQueryLxMetadataEa` is present in the Windows 11 24H2 and Insider drivers but **absent from the Windows 10
-Windows 10 1803 driver** (the v3.4 one), which stores these EAs as opaque blobs without interpreting them.
+`RefsQueryLxMetadataEa` is present in the Windows 11 24H2 drivers and the first to fourth Insider builds but **absent
+from the Windows 10 1803 driver** (the v3.4 one), which stores these EAs as opaque blobs without interpreting them.
 
 The reparse-tag *values* `0x80000023`–`0x80000026` match no constant in **any** `refs.sys` build examined: the
 file-system driver carries no code for them at all, confirming they are minifilter-owned and opaque to ReFS
@@ -168,22 +169,18 @@ The decode is performed by `RefsQueryLxMetadataEa`, which locates each EA by nam
 exact value length before copying it into `_FILE_STAT_LX_INFORMATION` — the length check is the on-disk
 size proof for "`$LXDEV` is 8 bytes":
 
-```c
-RtlInitString(&local_270,"$LXUID");
-cVar4 = RefsLocateEaByName(p_Var2, uVar1, &local_270, &local_278);
-if ((cVar4 != '\0') && (*(short *)(p_Var2 + local_278 + 6) == 4)) { // EaValueLength == 4
-    *(undefined4 *)(param_5 + 0x4c) = ...; // STAT_LX uid
-    *(uint *)(param_5 + 0x48) |= 1;
-}
-/* $LXGID -> +0x50 (|=2), $LXMOD -> +0x54 (|=4), each gated on length == 4 */
-
-RtlInitString(&local_270,"$LXDEV");
-cVar4 = RefsLocateEaByName(p_Var2, uVar1, &local_270, &local_278);
-if ((cVar4 != '\0') && (*(short *)(p_Var2 + local_278 + 6) == 8)) { // EaValueLength == 8
-    *(undefined4 *)(param_5 + 0x58) = ... ; // major (first u32)
-    *(undefined4 *)(param_5 + 0x5c) = ... ; // minor (second u32)
-    *(uint *)(param_5 + 0x48) |= 8;
-}
+```text
+RefsQueryLxMetadataEa (excerpt)
+    ea = RefsLocateEaByName("$LXUID")
+    if found and ea.value_length == 4:           # value length: the EA entry's u16 at +0x06
+        stat_lx.uid = the value                  # _FILE_STAT_LX_INFORMATION +0x4C
+        stat_lx.flags |= 1                       # +0x48
+    # $LXGID -> +0x50 (flag 2) and $LXMOD -> +0x54 (flag 4), each only when its length is 4
+    ea = RefsLocateEaByName("$LXDEV")
+    if found and ea.value_length == 8:
+        stat_lx.dev_major = the value's first u32    # +0x58
+        stat_lx.dev_minor = its second u32           # +0x5C
+        stat_lx.flags |= 8
 ```
 
 The byte-level mechanics of this read — the `EaValueLength` at entry `+0x06`, the value start after the
@@ -205,8 +202,8 @@ name, and the `_FILE_STAT_LX_INFORMATION` destination offsets — are documented
 ## Evidence
 
 `RefsQueryLxMetadataEa` reads the four EAs out of the `$EA` chain and copies them into
-`_FILE_STAT_LX_INFORMATION`, gating each `$LX*` on its exact value length (E2) — present in the Windows 11 24H2 and
-Insider drivers, absent from the Windows 10 1803 driver. The four `$LX*` EAs (4/4/4/8 bytes), the four `LX_*` / `AF_UNIX`
+`_FILE_STAT_LX_INFORMATION`, gating each `$LX*` on its exact value length (E2) — present in the Windows 11 24H2 drivers and
+the first to fourth Insider builds, absent from the Windows 10 1803 driver. The four `$LX*` EAs (4/4/4/8 bytes), the four `LX_*` / `AF_UNIX`
 reparse tags, the `$LXMOD` `S_IFMT` modes (chr `0o20666`, blk `0o60660`, fifo `0o10644`), the `$LXDEV`
 major:minor encoding, the device-node-only `$LXDEV` rule, and the LX_SYMLINK producibility rule (an
 absolute-Linux-path or copied ext4 symlink writes `0xA000001D` with a UTF-8 target at buffer +0x0C; a
@@ -225,7 +222,8 @@ each on purpose:
 - **By reparse tag** — selects files whose *type* is a WSL special file (the `LX_*` / `AF_UNIX` tags). This
   is what `forefst files --filter wsl` uses.
 - **By WSL metadata EA** — selects files that carry the `$LX*` ownership/mode EAs (surfaced as the Linux
-  mode). This is what `refsanalysis attributes --filter wsl` uses (refsanalysis runs only with forefst 1.14.0).
+  mode). `forefst files --filter ea` keeps the files that carry an EA, these among them, and `forefst details`
+  decodes them.
 
 They select different sets of files, and **the two counts need not match**: a special file always has a reparse
 tag, but the `$LX*` EAs are only written when the volume was mounted with `-o metadata`, and a plain file

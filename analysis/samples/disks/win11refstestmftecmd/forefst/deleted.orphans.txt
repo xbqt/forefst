@@ -32,8 +32,8 @@ ReFS Deleted File Finder
   ── What was found, and what can be recovered ──
                                     bytes in  carve     metadata  directory  empty  total
                                     the row   possible  only
-    DELETED                               0        15        27         18      0     60
-    DELETED, OR RENAMED                   0        17        49          0      3     69
+    DELETED                               0        13        29         18      0     60
+    DELETED, OR RENAMED                   0        16        50          0      3     69
     RENAMED                               0         0       121         58      4    183
     SAME FILE, OTHER CREATION TIME        0         0        24          0      0     24
     STILL PRESENT (the file is live)      4*        0       643         55    110    812
@@ -53,9 +53,7 @@ ReFS Deleted File Finder
     carve          2026-05-23T07:38:45.3498201Z  xbpt_quebec_log_715153.log       test2
     carve          2021-10-05T07:16:06.2923131Z  xbpt_romeo_temp_949964.dat       test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016
     carve          2026-05-23T07:38:46.4332108Z  xbpt_temp_foxtrot_215860.tmp     test2/elvis_dir_papa_805353/elvis_dir_november_478580
-    carve          2026-05-23T07:38:48.0540928Z  xbpt_uniform_cache_833806.bak    test2/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778/elvis_dir_record_901264
     carve          2026-05-23T07:38:44.8067119Z  xbpt_uniform_config_360967.cfg   test2/elvis_dir_record_449015
-    carve          2024-12-14T07:16:17.0178115Z  xbpt_victor_echo_253988.txt      test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462
     carve          2026-05-23T07:53:48.8490459Z  xbpt_whiskey_alpha_896270.bak    testintegrity/dir_tango_306249
     carve          2026-05-23T07:33:58.6488727Z  xbpt_whiskey_temp_629029.cfg     test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_config_541148
     carve          2026-05-23T07:38:44.8067119Z  xbpt_whiskey_temp_629029.cfg     test2/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_config_541148
@@ -82,7 +80,9 @@ ReFS Deleted File Finder
     metadata only  2026-05-23T07:53:46.9103199Z  xbpt_sync_delta_680809.log       testintegrity
     metadata only  2026-05-23T07:38:49.4747890Z  xbpt_sync_india_582880.txt       testspecials/dir_echo_260113/dir_november_183663/dir_yankee_438871/dir_lima_762294
     metadata only  2026-05-23T07:38:46.0956345Z  xbpt_tango_archive_240492.tmp    test2/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016
+    metadata only  2026-05-23T07:38:48.0540928Z  xbpt_uniform_cache_833806.bak    test2/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778/elvis_dir_record_901264
     metadata only  2026-05-23T07:38:45.4120115Z  xbpt_uniform_lima_991753.md      test2
+    metadata only  2024-12-14T07:16:17.0178115Z  xbpt_victor_echo_253988.txt      test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462
     metadata only  2026-05-23T07:34:02.0038576Z  xbpt_yankee_log_978386.xml       test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462
     metadata only  2026-05-23T07:38:47.5221867Z  xbpt_yankee_mike_602825.log      test2/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_index_592790
     metadata only  2026-05-23T07:38:45.5469153Z  xbpt_zulu_hotel_553479.bak       test2/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_config_541148
@@ -123,7 +123,6 @@ ReFS Deleted File Finder
     carve          2026-05-23T07:33:59.1479857Z  xbpt_quebec_log_715153.log                     test
     carve          2026-05-23T07:34:01.1758228Z  xbpt_record_mike_276675.tmp                    test/elvis_dir_victor_783323
     carve          2026-05-23T07:34:00.2973071Z  xbpt_temp_foxtrot_215860.tmp                   test/elvis_dir_papa_805353/elvis_dir_november_478580
-    carve          2026-05-23T07:34:01.8569746Z  xbpt_uniform_cache_833806.bak                  test/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778/elvis_dir_record_901264
     metadata only  2026-05-23T06:32:43.5770239Z  FVE2.{c9ca54a3-6983-46b7-8684-a7e5e23499e3}.2  System Volume Information
     metadata only  2026-05-23T07:34:00.4151179Z  xbpt_alpha_hotel_156585.bak                    test2/elvis_dir_index_149423/elvis_dir_victor_121923/elvis_dir_hotel_670324/elvis_dir_output_358165/elvis_dir_oscar_874075
     metadata only  2026-05-23T07:33:59.1727288Z  xbpt_backup_cache_301743.xml                   test
@@ -151,6 +150,7 @@ ReFS Deleted File Finder
     metadata only  2026-05-23T07:34:01.9995988Z  xbpt_sierra_foxtrot_679722.md                  test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398
     metadata only  2026-05-23T07:33:59.9193833Z  xbpt_tango_archive_240492.tmp                  test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016
     metadata only  2026-05-23T07:34:03.4587153Z  xbpt_temp_mike_134457.bak                      test/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778
+    metadata only  2026-05-23T07:34:01.8569746Z  xbpt_uniform_cache_833806.bak                  test/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778/elvis_dir_record_901264
     metadata only  2026-05-23T07:33:59.2103503Z  xbpt_uniform_lima_991753.md                    test
     metadata only  2025-09-04T07:16:57.5507155Z  xbpt_yanke                                     testspecials/dir_romeo_413583/dir_kilo_704584/dir_audit_890453/dir_temp_363634
     metadata only  2026-05-23T07:34:00.0779618Z  xbpt_yankee_alpha_567882.json                  test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_config_541148
@@ -1217,7 +1217,7 @@ ReFS Deleted File Finder
         current content. FOUND IN is the directory whose page held the row (its path today), not necessarily
         where the file was deleted from. One line stands for every copy of a row.
   -v: each entry's locator, both times, the copies found, and why it cannot be carved
-  To recover: `export deleted DIR --carve` carves the 32 whose extent map survives (best effort).
+  To recover: `export deleted DIR --carve` carves the 29 whose extent map survives (best effort).
 
 ── Orphan-Object Scan (Object Table \ directory tree) — LOW CONFIDENCE (opt-in) ──
 [forefst] 0 orphan OIDs found in Object Table

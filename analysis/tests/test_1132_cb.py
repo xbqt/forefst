@@ -21,7 +21,7 @@ import refsanalysis as RA                                # noqa: E402
 from test_image_holes_and_page_refs import _corpus_image  # noqa: E402
 
 FOREFST = os.path.join(REPO, "forefst.py")
-RAPY = os.path.join(REPO, "refsanalysis.py")
+RAPY = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")
 MINI314 = "step1/win11refsmini.raw"
 MINI34 = "step1/win10refsmini.raw"
 SPECIALS = "step3/win11refs2tspecials.raw"
@@ -236,10 +236,12 @@ def test_cb11_root_8_is_read_when_root_7_fails():
     assert "its first copy, root 7" in c["text"] and "second copy, root 8" in c["text"]
 
 
-def test_cb11_cb3_both_copies_fail_and_carry_bit_8():
+def test_cb11_both_copies_fail_and_no_bit_8_is_read():
+    """win11refs2tmillionsofactions: both Container Table roots fail (image holes). Their pages carry no root descriptor
+    (+0x54 is not 0x28), so no bit 0x8 is read there (E233; 1.14.3 retired the two bit-0x8 statements)."""
     c, _ = _ct_copy(MILLIONS)
     assert (c["state"], c["index"]) == ("neither", 7), c
-    assert len(c["flags"]) == 2 and all("bit 0x8" in t for t in c["flags"]), c["flags"]
+    assert c["flags"] == [], c["flags"]
 
 
 def test_cb11_without_a_checkpoint_copy_root_7_is_taken():
@@ -261,9 +263,16 @@ def test_cb1_the_object_tables_primary_is_root_0():
 def test_s3_bit_8_is_a_redundancy_condition_not_a_view_finding(monkeypatch):
     """Review S3: bit 0x8 on a Container Table / Object Table root is V-a's, as the same bit on the system-table pairs:
     no finding of the view (1.14.0's first form made every command exit 2), a redundancy condition of the summaries."""
+    # 1.14.3 (E233): no corpus root page with a descriptor carries the bit, so the bit is forced on win11refsmini's
+    # pages; the four millionsofactions captures, whose root pages carry no descriptor, give no bit-0x8 text at all
     monkeypatch.setattr(F, "_FINDINGS", [])
     monkeypatch.setattr(F, "_VIEW_FINDINGS", [])
     f, ps, cs, tr, roots, om, vj, vn, cl = _boot(MILLIONS)
+    red = F.system_table_findings(f, ps, cs, tr, om)
+    assert not [t for t in red if "bit 0x8" in t], red
+    monkeypatch.setattr(F, "_FINDINGS", [])
+    monkeypatch.setattr(F, "_root_flag_bit", lambda page: page[:4] == b"MSB+")
+    f, ps, cs, tr, roots, om, vj, vn, cl = _boot(MINI314)
     assert not [t for _k, t in F._FINDINGS if "bit 0x8" in t], F._FINDINGS
     red = F.system_table_findings(f, ps, cs, tr, om)
     assert len([t for t in red if "Container Table's root" in t and "bit 0x8" in t]) == 2, red
@@ -302,11 +311,15 @@ def test_s2_a_wrong_address_page_reaches_the_verdict_once(monkeypatch, cktype, o
 
 def test_cb3_the_root_descriptor_bit():
     pg = bytearray(b"MSB+" + b"\0" * 0x60)
+    struct.pack_into("<H", pg, 0x54, 0x28)                        # a root descriptor (its size, 0x28)
     assert not F._root_flag_bit(bytes(pg))
     pg[0x58] = 0x08
     assert F._root_flag_bit(bytes(pg))
     pg[:4] = b"\0\0\0\0"
     assert not F._root_flag_bit(bytes(pg))                       # not a B+ page: no descriptor to test
+    e233 = bytearray(b"MSB+" + b"\0" * 0x60)                     # E233: no descriptor (+0x54 = 0), +0x58 = 0x28
+    e233[0x58] = 0x28
+    assert not F._root_flag_bit(bytes(e233))
 
 
 def test_cb2_the_superblock_payload_masks_the_copys_clocks():
@@ -571,7 +584,9 @@ def test_we6_timeline_states_the_mlog_rows_without_a_time():
     r = _run(FOREFST, _img("step7/winsiderv2.raw"), "timeline", "--source", "MLOG")
     # F5 (1.14.1): 4 of the 7 were partial-row UpdateRows dated by a file's inline bytes (1974 / 1988 / 2003); they are
     # not dated now (analysis/reports/v1.14.1/F5/f5_rows_changed.tsv, winsiderv2 blocks 0x3c9d2, 0x41229, 0x4122d, 0x44c50)
-    assert re.search(r"\b3 MLog row\(s\) carry no time: the time derived for each is earlier than the volume's "
+    # 1.14.3: 1 (D3_SIFRAG: a record writing part of a $SI is no longer dated by its journal id; the count read 0
+    # before D3 on the 2026-12-09 dev tool, a change traced by the 1.14.3 golden prediction)
+    assert re.search(r"\b1 MLog row\(s\) carry no time: the time derived for each is earlier than the volume's "
                      r"creation", r.stdout), r.stdout[:3000]
     assert "are not compared with the volume's creation time" not in r.stdout
 
@@ -844,7 +859,7 @@ def _subrecord(rows, header_at=4):
 
 def _scan(vd, needed):
     res = {"extents": []}
-    F._find_extents_in_subrecord(vd, 0, len(vd), needed, _IdTr(), 4096, res, allow_marker_scan=False)
+    F._find_extents_in_subrecord(vd, 0, len(vd), needed, _IdTr(), 4096, res)          # D1b: no marker scan to withhold
     return [(e["vlcn"], e["file_vcn"], e["clusters"]) for e in res["extents"]]
 
 

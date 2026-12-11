@@ -136,6 +136,13 @@ documents why the self-checksum width tracks the cluster size.
   it overwrites them). The not-yet-checkpointed window is visible only on an image captured from a volume that
   crashed and was **never re-mounted**. Image dirty volumes read-only and before any mount.
 
+- **After a crash, a replayed file can carry its new metadata without its new data.** The replay applies what the log
+  holds, and the log need not hold a write's data. In our tests a small file whose second write was logged with its new
+  size and times but zeros in place of its bytes came back after the replay with its later modification time, size and journal pointer and
+  zero bytes as content, while another small file came back with its bytes, which the log carried. After the replay the
+  new session's log records start at the checkpoint's log position and overwrite the replayed ones from there; the last
+  replayed records can stay in the ring past the new end, with the crashed session's times.
+
 - **The checkpoint clock is a tamper signal, but not a dirty-volume signal.** The virtual clock at CHKP+0x60
   counts checkpoints (one per flush, not one per operation) and the lower-clock slot is the immediately-prior
   consistent state, so a divergence between the clock and the page-header clock at `+0x10` is a possible-tampering
@@ -154,8 +161,8 @@ documents why the self-checksum width tracks the cluster size.
 ## Version and state differences
 
 - **The opcode set grows with version.** The ReFS 3.4 driver (Windows 10 1803) dispatches 29 values
-  (0x00–0x1C); the Windows 11 driver (Windows 11 24H2) dispatches 44 (0x00–0x2B), and the Insider builds read one or two
-  more (0x2C, which calls no handler, and on the latest one read 0x2D, a table deletion). On both formats 0x12 and 0x15
+  (0x00–0x1C); the Windows 11 driver (Windows 11 24H2) dispatches 44 (0x00–0x2B), and the first to fourth Insider builds
+  one or two more (0x2C, which calls no handler, and on the third and fourth also 0x2D, a table deletion). On both formats 0x12 and 0x15
   call no handler; on 3.14, 0x17 returns NTSTATUS `0xC0000427`, the generic unhandled-opcode error. The v3.4 core
   carries forward almost unchanged (4 renamed, 0x17 became an error, 0 removed); v3.14 adds 0x1D–0x2B (stream,
   table-set, and refcount ops). Two values mean different things in the two tables (0x16 and 0x17), so a log is
@@ -164,10 +171,12 @@ documents why the self-checksum width tracks the cluster size.
 
 - **Routing boundary.** The logs of the 3.7, 3.9 and 3.10 volumes measured hold only values of the 3.14
   table, 0x1F and 0x20 among them, which the 3.4 table does not have; forefst reads ReFS 3.7 and later with the
-  3.14 table. No driver of 3.7–3.13 was read, so the names on those volumes are the 3.14 driver's.
+  3.14 table. The Windows 11 21H2, 22H2 and 23H2 drivers dispatch the 3.14 table's values up to 0x23 (21H2) or 0x29
+  (22H2, 23H2) and refuse the values above, a few under other handler names; only 0x17 differs in meaning, and no
+  log measured holds it. No driver of formats 3.11 to 3.13 is held.
 
 - **The entry-header size is a build discriminator.** The Layer-2 entry header is 56 bytes on v3.4–v3.14
-  and 64 bytes on Insider (the payload offset grows 0x38 → 0x40, moving the redo block from record+0xB0
+  and 64 bytes on the first Insider build (the payload offset grows 0x38 → 0x40, moving the redo block from record+0xB0
   to record+0xB8). Always dereference the redo block via the offset at record+0x54 rather than a hardcoded
   position, so a parser stays correct across builds.
 
@@ -210,12 +219,11 @@ snapshot and recovery paths in [Snapshots & Versioning](snapshots_versioning.md)
 The replay loop and the commit point are decoded from `CmsLogRedoQueue::RedoWorkRoutine` (Windows 11 24H2),
 which walks a redo block and dispatches each record to `PerformRedo` through `RedoOneRecord`:
 
-```c
-pCVar5 = *(CmsRestarter **)((longlong)param_1 + 0x150);          // the restarter
-...
-iVar9 = CmsRestarter::ForEachRedoInBlock(..., RedoOneRecord, param_1);   // walk one redo block
-...
-iVar9 = CmsRestarter::FlushAndCheckpoint(pCVar5, *(undefined8 *)param_1);  // commit = checkpoint flush
+```text
+CmsLogRedoQueue::RedoWorkRoutine (excerpt)
+    restarter = queue[+0x150]
+    CmsRestarter::ForEachRedoInBlock(..., RedoOneRecord)    # each record of one redo block -> PerformRedo
+    CmsRestarter::FlushAndCheckpoint(restarter, ...)        # the commit is the checkpoint flush
 ```
 
 `CmsRestarter::ForEachRedoInBlock` iterates the inner `_SmsRedoRecord` entries (start at

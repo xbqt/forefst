@@ -33,7 +33,7 @@ from test_image_holes_and_page_refs import _corpus_image  # noqa: E402
 _fx = AB._fx
 SAMPLE = "step5/win11refstestmftecmd.raw"
 FOREFST = os.path.join(REPO, "forefst.py")
-RA = os.path.join(REPO, "refsanalysis.py")
+RA = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")
 SYMLINK = ("/test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/"
            "elvis_dir_zulu_984398/elvis_dir_cache_558805/xbpt_symlink_gamma_582874.lnk")   # 0x28, a symlink
 

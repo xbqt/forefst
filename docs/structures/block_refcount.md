@@ -36,7 +36,7 @@ both.
 
 The 4 bytes at `+0x81C` are not a field: the Windows 11 24H2 driver builds the value on its stack and never writes
 them, so they hold stack contents -- zero on most long rows, other values (with a high half of `0xFFFF`) on some; the
-Windows 10 driver writes zeros there. They are not data. Insider builds (development builds; may change): as
+Windows 10 driver writes zeros there. They are not data. The first Insider build (a development build): as
 Windows 11 24H2.
 
 **TotalRefCount.** The header's `TotalRefCount@0x18` equals the sum of the counts (`entry & 0x1FFF`) across the whole

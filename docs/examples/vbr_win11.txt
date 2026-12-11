@@ -14,7 +14,8 @@ Total sector count   0x18    00 00 fe ff 00 00 00 00                          42
 Bytes per sector     0x20    00 02 00 00                                      512                                                             
 Sectors per cluster  0x24    08 00 00 00                                      8 (cluster = 4 KiB)                                             
 Version              0x28    03 0e                                            3.14                                                            
-Checksum algorithm   0x2a    02 00                                            0x2 (CRC64)                                                     
+Checksum algorithm   0x2a    02                                               0x2 (CRC64)                                                     
+Not decoded          0x2b    00                                                                                                               
 Volume flags         0x2c    66 00 00 00                                      0x66 (WritableMount|HardLinksSupported|ChecksumSelectorRead|0x4)
 Reserved             0x30    00 00 00 00 00 00 00 00                                                                                          
 Volume serial        0x38    85 21 54 7c 68 54 7c ba                          0xba7c54687c542185                                              

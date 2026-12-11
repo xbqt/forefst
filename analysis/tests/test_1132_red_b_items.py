@@ -922,7 +922,7 @@ def _rc_module():
 
 def _b4_scope():
     """`rg` scope of the row: both tools and docs/, without changelog.md and website/content/."""
-    files = [os.path.join(REPO, t) for t in ("forefst.py", "refsanalysis.py")]
+    files = [os.path.join(REPO, t) for t in ("forefst.py", os.path.join("archive", "refsanalysis-1.14.0", "refsanalysis.py"))]
     docs = os.path.join(REPO, "docs")
     for dp, dn, fn in os.walk(docs):
         rel = os.path.relpath(dp, docs).replace(os.sep, "/")

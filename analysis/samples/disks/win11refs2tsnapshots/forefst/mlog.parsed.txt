@@ -9,7 +9,8 @@ MLog Log Payloads (parsed)
   Log payloads: 2274 (9273 transaction starts)
   A row's time is the latest time its log payload's records carry (a volume-information
   update gives its write time); a payload can merge up to 15 redo blocks, whose own times
-  can differ. A rename or delete that embeds none takes the paired $SI-update's time.
+  can differ. A rename or delete that embeds none takes the time of the next log record's
+  $SI update of the same object.
   [CLASS] is DERIVED from the records (`mlog --info`), not read; a path is
   where the object is TODAY (the live tree), not necessarily where it was at the event.
 
@@ -3944,9 +3945,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "xbpt_symlink_record_442168.lnk" (in test, Directory)
 
-  [DATA_OR_REPARSE_WRITE] test → hidden_7326  2026-05-16T16:51:50.7477872Z
+  [DATA_OR_REPARSE_WRITE] test  2026-05-16T16:51:50.7477872Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_7326" (in a table embedded in a row of test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462)
+      name: "hidden_7326" (a named stream, in a table embedded in a row of test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462)
 
   [CREATE      ] test → elvis_dir_audit_423251  2026-05-16T16:51:50.7848242Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x2 DELETE_ROW; 0x7 FREE; 0x1f UPDATE_STREAM_SUMMARY; 0xd SET_INTEGRITY_INFORMATION; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
@@ -4960,9 +4961,9 @@ MLog Log Payloads (parsed)
     0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
       name: "xbpt_symlink_gamma_582874.lnk" (in test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805, Directory)
 
-  [DATA_OR_REPARSE_WRITE] test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805 → hidden_3533  2026-05-16T16:51:53.6589992Z
+  [DATA_OR_REPARSE_WRITE] test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805  2026-05-16T16:51:53.6589992Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
-      name: "hidden_3533" (in a table embedded in a row of test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016)
+      name: "hidden_3533" (a named stream, in a table embedded in a row of test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016)
 
   [CREATE      ] test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805/elvis_dir_sierra_850083 → elvis_dir_sierra_678563  2026-05-16T16:51:53.8049163Z
     0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0xe SET_PARENT_ID; 0x3 UPDATE_ROW; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT
@@ -6071,9 +6072,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW
       name: "xbpt_symlink_hotel_632659.lnk" (in test, Directory)
 
-  [DATA_OR_REPARSE_WRITE] test → hidden_1514  2026-05-16T16:51:57.3040151Z
+  [DATA_OR_REPARSE_WRITE] test  2026-05-16T16:51:57.3040151Z
     0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x3 UPDATE_ROW
-      name: "hidden_1514" (in a table embedded in a row of test)
+      name: "hidden_1514" (a named stream, in a table embedded in a row of test)
 
   [MOVE_AND_RENAME] test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_603462/elvis_dir_quebec_218899 → xbpt_record_kilo_574610.bak  (parent 0x708 → 0x721: xbpt_record_kilo_574610.bak → xbpt_yankee_foxtrot_198114.bak; also removed xbpt_config_delta_436836.cfg (0x710))  2026-05-16T16:51:57.3113430Z
     0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x5 REPARENT_TABLE; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x2 DELETE_ROW; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT
@@ -7166,9 +7167,9 @@ MLog Log Payloads (parsed)
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT
       name: "xbpt_symlink_output_831744.lnk" (in test, Directory)
 
-  [DATA_OR_REPARSE_WRITE] test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016 → hidden_7357  2026-05-16T16:52:00.5059438Z
+  [DATA_OR_REPARSE_WRITE] test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016  2026-05-16T16:52:00.5059438Z
     0x1 INSERT_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
-      name: "hidden_7357" (in a table embedded in a row of test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016)
+      name: "hidden_7357" (a named stream, in a table embedded in a row of test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016)
 
   [CREATE      ] test/elvis_dir_india_800575 → xbpt_log_beta_973172.txt  2026-05-16T16:52:00.5150051Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT; 0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x4 UPDATE_DATA_WITH_ROOT; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY
@@ -8366,7 +8367,7 @@ MLog Log Payloads (parsed)
   [EXTENT_MOD  ] testsnapshots
     0x21 STREAM_PERSIST_FAST_RUN_INSERTION
 
-  [ENTRY_REMOVE] testsnapshots  (a row removed, not a directory entry)
+  [ENTRY_REMOVE] testsnapshots  (a row removed, not a directory entry)  2026-05-16T17:00:08.3595051Z
     0x1e PREPARE_ENTRY_FOR_MERGE; 0x2 DELETE_ROW
 
   [OP          ] testsnapshots  2026-05-16T17:00:08.3595051Z
@@ -8500,9 +8501,8 @@ MLog Log Payloads (parsed)
   [DATA_OR_REPARSE_WRITE] testsnapshots  2026-05-16T17:27:58.0956492Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x3 UPDATE_ROW
 
-  [STREAM_UPD  ] testsnapshots → 0Ȁ  2026-05-16T17:27:58.0956492Z
+  [STREAM_UPD  ] testsnapshots  2026-05-16T17:27:58.0956492Z
     0x2 DELETE_ROW; 0x1 INSERT_ROW; 0x0 OPEN_TABLE_FROM_TABLE_PATH; 0x20 UPDATE_STREAM_USER_PAYLOAD; 0x1 INSERT_ROW; 0x6 ALLOCATE; 0x1f UPDATE_STREAM_SUMMARY; 0x3 UPDATE_ROW; 0x4 UPDATE_DATA_WITH_ROOT; 0x1f UPDATE_STREAM_SUMMARY; 0x3 UPDATE_ROW; 0x8 SET_RANGE_STATE
-      name: "0Ȁ" (in a table embedded in a row of testsnapshots)
 
   [CREATE      ] testsnapshots → xbpt_beta_sierra_570651.json  2026-05-16T17:30:57.2925347Z
     0x1 INSERT_ROW; 0x1 INSERT_ROW; 0x10 SET_OBJECT_RECORD_PAYLOAD; 0x4 UPDATE_DATA_WITH_ROOT
@@ -8604,5 +8604,5 @@ Action summary
     TREE_UPDATE                4
     OP                         2
 
-  1626 of 2274 log payloads carry an embedded timestamp; only those appear in
+  1627 of 2274 log payloads carry an embedded timestamp; only those appear in
   `timeline --source MLOG` (an untimestamped payload cannot be placed on a timeline).

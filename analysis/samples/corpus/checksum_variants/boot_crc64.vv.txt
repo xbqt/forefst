@@ -1,4 +1,4 @@
-# refsanalysis win11refsmini.raw boot -vv   (refsanalysis.py 1.14.0; gen_corpus_samples.sh)
+# forefst win11refsmini.raw structure boot -vv   (forefst.py 1.14.3; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ReFS Boot Sector / FSRS
@@ -23,9 +23,11 @@ volume_size           4063232 * 512 = 2080374784 (1.9 GiB)
 container_size        64 MiB (16384 clusters)                                                         
 container_count       31                                                                              
 volume_flags          0x66 (WritableMount|HardLinksSupported|ChecksumSelectorRead|0x4)                
-volume_flags_meaning  0x2 set by a writable mount; 0x4 meaning not decoded; 0x20 hard links supported 
-                      (refs.sys 26100 reads it at mount: RefsHardlinksSupported); 0x40 refs.sys reads 
-                      the checksum selector at +0x2a                                                  
+volume_flags_meaning  0x2 set by a writable mount; with bit 0 clear it turns break-on-corruption off  
+                      at mount; 0x4 schema set: 17134 mounts the volume with the schema set 0x180 /   
+                      0x1A0 / 0x190, and 26100 refuses a volume below 3.6 without it; 0x20 hard links 
+                      supported (refs.sys 26100 reads it at mount: RefsHardlinksSupported); 0x40      
+                      refs.sys reads the checksum selector, the byte at +0x2a                         
 volume_serial         0x504a8ba64a8b8804                                                              
 checksum_stored       0x5489                                                                          
 checksum_computed     0x5489 [OK]                                                                     
@@ -44,7 +46,8 @@ Byte range  Description          Raw value
 0x20-0x23   Bytes per sector     00 02 00 00                                    
 0x24-0x27   Sectors per cluster  08 00 00 00                                    
 0x28-0x29   Version              03 0e                                          
-0x2a-0x2b   Checksum algorithm   02 00                                          
+0x2a-0x2a   Checksum algorithm   02                                             
+0x2b-0x2b   Not decoded          00                                             
 0x2c-0x2f   Volume flags         66 00 00 00                                    
 0x30-0x37   Reserved             00 00 00 00 00 00 00 00                        
 0x38-0x3f   Volume serial        04 88 8b 4a a6 8b 4a 50                        
@@ -65,7 +68,7 @@ Verbose calculations
 
   volume_flags   = 0x66 (WritableMount|HardLinksSupported|ChecksumSelectorRead|0x4)
   bits set       = 0x2, 0x4, 0x20, 0x40
-  meaning        = 0x2 set by a writable mount; 0x4 meaning not decoded; 0x20 hard links supported (refs.sys 26100 reads it at mount: RefsHardlinksSupported); 0x40 refs.sys reads the checksum selector at +0x2a
+  meaning        = 0x2 set by a writable mount; with bit 0 clear it turns break-on-corruption off at mount; 0x4 schema set: 17134 mounts the volume with the schema set 0x180 / 0x1A0 / 0x190, and 26100 refuses a volume below 3.6 without it; 0x20 hard links supported (refs.sys 26100 reads it at mount: RefsHardlinksSupported); 0x40 refs.sys reads the checksum selector, the byte at +0x2a
 
   checksum algo  = ROR1+ADD over 0x3..512, skip 0x16-0x17
   stored         = 0x5489

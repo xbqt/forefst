@@ -32,7 +32,7 @@ states how many such records it refused.
 | 0x28 | 8 | USN (u64) | The record's own USN = its **virtual byte offset** in the journal (see below) |
 | 0x30 | 8 | Timestamp (FILETIME) | 100 ns ticks since 1601-01-01 |
 | 0x38 | 4 | Reason (u32) | See Reason codes below |
-| 0x3C | 4 | Source info (u32) | The USN source flags (`USN_SOURCE_*`) a process set on its handle with `FSCTL_MARK_HANDLE`; **0** where none was set (see below) |
+| 0x3C | 4 | Source info (u32) | The USN source flags (`USN_SOURCE_*`) a process set on its handle with `FSCTL_MARK_HANDLE`, as the driver's code reads; in our tests writes through marked handles also left **0** (see below) |
 | 0x40 | 4 | Security ID (u32) | **0** in every ReFS record: refs.sys writes 0 there (`RefsPostUsnChange`) |
 | 0x44 | 4 | File attributes (u32) | The file's WIN32_FILE_ATTRIBUTE flags when the record was written |
 | 0x48 | 2 | File name length (u16) | In bytes |
@@ -50,17 +50,17 @@ is addressed as `OID:0`, so the parent reference reduces to the parent directory
 a few hundred records on each of three lab volumes carry an empty name AND parent OID `0x0`, so a reader must
 handle a record with neither.
 
-**USN.** Monotonic **within one journal instance**, and it can far exceed the `$J` stream size because the
-journal is an in-place ring (below). It is **not globally unique on the volume**: `fsutil usn createjournal` over
-an existing journal restarts numbering at 0 **without changing the UsnJournalId**, so USNs are reused (a
-`deletejournal` followed by `createjournal` gives a new id). Measured on a lab volume:
-Windows' own `fsutil queryjournal` before and after shows the same journal id, with `Next Usn 0` after the
-restart. After such a restart a file's `$SI+0x40` LastUsn may point at **another object's** record: a few files
-do, and a few dozen more resolve to no record at all.
+**USN.** Monotonic **within one numbering of the journal**, and it can far exceed the `$J` stream size because the
+journal is an in-place ring (below). It is **not globally unique on the volume**: the numbering can restart at USN 0,
+with or without a new journal id ([below](#why-the-numbering-restarts-or-the-id-changes)), so USNs are reused. After
+a restart a file's `$SI+0x40` LastUsn may point at **another object's** record: a few files do, and a few dozen more
+resolve to no record at all.
 
-**Source info.** refs.sys copies the flags from the handle into the record (`RefsMarkHandle` -> `RefsCommonWrite`
--> `RefsWriteUsnJournalChanges`, read on Windows 11 24H2 and an Insider build). No corpus journal carries a
-non-zero value, which shows that no process of the corpus set them, not that the field is unused.
+**Source info.** In the driver's code, refs.sys copies the flags from the handle into the record (`RefsMarkHandle` ->
+`RefsCommonWrite` -> `RefsWriteUsnJournalChanges`, read on Windows 11 24H2 and the first Insider build), and, as
+Windows 11 24H2's code reads, a record keeps only the flags all its changes had. This reading is not confirmed on
+disk: in our tests, writes through handles marked with `FSCTL_MARK_HANDLE` still left 0, and no journal we read
+carries a non-zero value. So a 0 shows neither that no process marked its handle nor that the field is unused.
 
 ## 128-bit File ID structure
 
@@ -123,6 +123,57 @@ Reason codes are bitmask flags. A single record can combine multiple flags (e.g.
 | 0x00800000 | INTEGRITY_CHANGE | Data integrity attribute changed |
 | 0x80000000 | CLOSE | Handle closed (OR-ed with the final reason) |
 
+### How a record's reasons add up
+
+A record's reason is not one operation's. refs.sys keeps one pending record per open file and adds each operation's
+reasons to it, and every record it writes carries all the reasons since the file was opened: a file created, written and
+closed in one open leaves FILE_CREATE, then DATA_EXTEND + FILE_CREATE, then DATA_EXTEND + FILE_CREATE + CLOSE. The record
+with CLOSE therefore sums up the whole open. A record is written when an operation completes (at once for a write that
+adds a data reason), so one open can leave several records, and an operation whose reasons the pending record already
+holds leaves none.
+
+After a close the reasons start again: the next record of the file carries only the reasons of what happened after the
+close (a reason it shares with the record before comes from a new operation of the same kind). Within an open only a
+rename drops a reason: its new-name record no longer carries RENAME_OLD_NAME. So a file's newest record
+without CLOSE means no close of the file reached the journal: in our tests, a file held open while the volume was
+captured.
+
+### Which operation leaves which reasons
+
+What common operations leave in the journal, in order (measured in our tests; each
+record also carries the reasons before it in the same open, as above):
+
+| Operation | Records, in order |
+|-----------|-------------------|
+| A file or a directory created, nothing written | FILE_CREATE; FILE_CREATE + CLOSE |
+| A file created and written in one open | FILE_CREATE; DATA_EXTEND + FILE_CREATE; DATA_EXTEND + FILE_CREATE + CLOSE |
+| Data written into an empty file, or appended | DATA_EXTEND; DATA_EXTEND + CLOSE |
+| Bytes overwritten inside the file | DATA_OVERWRITE; DATA_OVERWRITE + CLOSE |
+| The file shortened | DATA_TRUNCATION; DATA_TRUNCATION + CLOSE |
+| An existing file rewritten by an open that creates or overwrites it | DATA_TRUNCATION; DATA_EXTEND + DATA_TRUNCATION; DATA_EXTEND + DATA_TRUNCATION + CLOSE |
+| A write through a memory mapping | DATA_OVERWRITE; DATA_OVERWRITE + CLOSE, with no write call; a second such pair can follow later, after the operation |
+| A named stream created, then written | STREAM_CHANGE; STREAM_CHANGE + CLOSE; then NAMED_DATA_EXTEND; NAMED_DATA_EXTEND + CLOSE (a named stream's writes post the NAMED_DATA_* reasons) |
+| A named stream shortened | NAMED_DATA_TRUNCATION; NAMED_DATA_TRUNCATION + CLOSE |
+| An extended attribute set | EA_CHANGE; EA_CHANGE + CLOSE |
+| The security descriptor changed | SECURITY_CHANGE; SECURITY_CHANGE + CLOSE |
+| The not-content-indexed attribute set or cleared | INDEXABLE_CHANGE + BASIC_INFO_CHANGE; the same + CLOSE |
+| Integrity turned on or off | INTEGRITY_CHANGE; INTEGRITY_CHANGE + CLOSE |
+| EFS encryption | ENCRYPTION_CHANGE; ENCRYPTION_CHANGE + CLOSE, with no data reason although the file's bytes change; a temporary `EFS0.LOG` is created and deleted in System Volume Information |
+| A symbolic link created | FILE_CREATE; FILE_CREATE + REPARSE_POINT_CHANGE; the same + CLOSE |
+| A junction created | FILE_CREATE; FILE_CREATE + CLOSE; then, in its own open, REPARSE_POINT_CHANGE; REPARSE_POINT_CHANGE + CLOSE |
+| A reparse point deleted | REPARSE_POINT_CHANGE; REPARSE_POINT_CHANGE + CLOSE |
+| The valid data length set after an extension (`SetFileValidData`) | DATA_EXTEND; DATA_OVERWRITE + DATA_EXTEND; the same + CLOSE |
+| A rename, a move, or both (a file or a directory) | RENAME_OLD_NAME with the old name and parent; RENAME_NEW_NAME with the new name and parent; RENAME_NEW_NAME + CLOSE |
+| A move that replaces an existing file that has one name | the replaced file's FILE_DELETE + CLOSE, then the rename records |
+| A hard link added, or one of a file's two names deleted | HARD_LINK_CHANGE + CLOSE, with the name added or removed |
+| A file or an empty directory deleted | FILE_DELETE + CLOSE |
+| NTFS compression or an object id requested | refused by ReFS, no record |
+
+Setting the end of file to a smaller or equal size posts DATA_TRUNCATION, a larger one DATA_EXTEND, so even an empty file
+rewritten by an open that creates it shows DATA_TRUNCATION. The record's attributes are masked: a file whose
+attributes are 0x40020 (Archive and the EA bit) shows 0x20 in its records: the mask drops the EA bit. ReFS posts no
+COMPRESSION_CHANGE, OBJECT_ID_CHANGE or TRANSACTED_CHANGE: no driver code posts them, and none appeared in our tests.
+
 ## Forensic patterns
 
 An operation is identified by its combination of reason codes, not by a single flag:
@@ -177,9 +228,9 @@ one of them by four bytes.
 | 0x04 | 4 | Data-area size | 0x20 (32): the four fields |
 | 0x08 | 4 | Content offset | 0x0C, on every journal measured |
 | 0x0C | 8 | MaximumSize | the journal's configured size: equal to the `$J` allocation on every journal measured (32, 64 and 128 MiB) |
-| 0x14 | 8 | AllocationDelta | 0 on every journal measured |
-| 0x1C | 8 | UsnJournalID | FILETIME-shaped; the same across states of one volume, different between volumes |
-| 0x24 | 8 | LowestValidUsn | named after the NTFS `$Max` field (the journal's lowest valid USN); its value is not measured here |
+| 0x14 | 8 | AllocationDelta | written 0: the driver overwrites the requested value |
+| 0x1C | 8 | UsnJournalID | the system time (a FILETIME) when the journal was created, or when a mount restamped it ([below](#why-the-numbering-restarts-or-the-id-changes)); kept otherwise. Two captures of one volume can carry two ids, and on Windows 11 24H2 one id can span several numberings (`createjournal` over the journal keeps it) |
+| 0x24 | 8 | LowestValidUsn | the journal's lowest valid USN: kept, or set to 0 when a mount restamps the journal; 0 on every journal measured, wrapped ones included |
 
 `$J` is a **bounded rolling log**: it is pre-allocated to a fixed size set by `$Max` (at least 32 MiB, the
 driver's floor; the corpus holds 32, 64 and 128 MiB journals) and, once full, the oldest records are overwritten
@@ -207,13 +258,17 @@ ends exactly on a 4 KiB boundary, and in all but one the record that follows wou
 A reader that walks record-to-record by declared length alone will land in padding; skip to the next 4 KiB
 boundary instead.
 
-A partially-filled journal's tail is **not simply zeros** either: it can hold records of an earlier numbering (a
-journal created again restarts at USN 0 over the old one, see *Recreation* below), so 'the zero tail is skipped'
-must not be read as 'everything after the last record is empty'.
+**The journal's allocation is not cleared.** Past its last record it can hold records of an earlier numbering (the
+numbering restarts at USN 0 over the old records, [below](#why-the-numbering-restarts-or-the-id-changes)) or the
+clusters' earlier contents, for example data of deleted files, which are not records. So 'the zero tail is skipped'
+must not be read as 'everything after the last record is empty': on the volumes measured, every non-zero byte that is
+not a record lies past the journal's last record. Apart from an earlier numbering's own records, which `usn` lists,
+those bytes hold nothing with a record's shape, so carving inside `$J` finds no further record.
 
 A record's USN is its **virtual byte offset** in `$J` (its file offset until the journal wraps), so a file's
-`LastUsn` (`$SI+0x40`) names that file's most recent record, and the record is found in the journal **while it is
-still inside the live window**; only changes older than the window's oldest surviving record have been
+`LastUsn` (`$SI+0x40`) names the record of that file's **last close that was not a deletion** (the driver moves the
+pointer only for a record with CLOSE and without FILE_DELETE, so records written between two closes, and a deletion's
+record, do not move it; a file open when the volume was captured can point at a record without CLOSE, as in our tests), and the record is found in the journal **while it is still inside the live window**; only changes older than the window's oldest surviving record have been
 overwritten and are gone.
 
 > **The journal is an in-place ring.** A record whose USN is *X* sits at byte offset *X* **modulo the allocation**,
@@ -235,7 +290,7 @@ overwritten and are gone.
 and the clock can step back. On one corpus volume it stepped back six times inside one wrapped USN sequence (one step
 of about an hour and five of about nine, at records written during boot), and about a third of the journal's
 records are dated before the journal's own creation time. Sort a journal by USN, and read a backward step in time as
-the clock's, not as a second journal: a journal created again restarts its numbering at USN 0 instead.
+the clock's, not as a second journal: a restarted numbering starts again at USN 0 instead.
 
 ### Activation detection
 
@@ -245,39 +300,82 @@ the clock's, not as a second journal: a journal created again restarts its numbe
 | Active journaling | 3+ | Present (type 0x30, "Change Journal") |
 | Deactivated | Varies | `$J` stays as it was: deactivating changes only the driver's in-memory state, and deleting the journal removes its file as a file delete (Windows 11 24H2) |
 
-### Recreation: a journal that starts at USN 0 on a volume that has been used
+### Why the numbering restarts or the id changes
 
-`fsutil usn createjournal` over an existing journal **restarts the numbering at USN 0 and keeps the journal id**,
-and the records before the call are no longer served as the journal. refs.sys grows a journal to a requested size but
-never shrinks it, with a 32 MiB floor, at most half the volume and 4 GiB, rounded to 256 KiB, and an allocation delta
-of 0: a request for a 1 MiB journal with a 256 KiB allocation delta produced a **32 MiB** journal with delta **0**. On that lab volume the window never filled, nothing was lost to wrapping, and no record
-from before the call survived. The earlier records' bytes can survive, though, where the new numbering has not yet
-written: on another corpus volume, re-created the same way, an earlier sequence at USN 176,128–487,944 lies above the
-new numbering (USN 0–173,744), and `usn` names it with the boundary. `deletejournal` followed by `createjournal`
-starts a new journal with a **new id** (its creation time).
+On Windows 11 24H2 the journal's numbering restarts at USN 0 in three cases (read in the driver, and each
+measured in labs):
+
+| Case | The journal id | The journal file |
+|---|---|---|
+| `fsutil usn createjournal` over an existing journal | kept | kept |
+| `fsutil usn deletejournal`, then `createjournal` | new: the new file's creation time | deleted and created again |
+| A mount whose checkpoint carries no journal position | new: the mount's time | kept |
+
+A mount where the journal's parameters (`$Max`) are missing or damaged gives a new id without a restart. The driver
+writes the journal position into the checkpoint with a shutdown, a volume-snapshot flush and the last checkpoint of a
+dismount; in our tests a shutdown, and taking the disk offline (which dismounted the volume), wrote it, so the next
+mount kept the id and the numbering.
+After a crash or a power loss the newest checkpoint has no position, and the next writable mount restamps the journal;
+an image taken while the volume was mounted can lack it too (in our tests a flush alone, with the disk online, did not write
+it either). After the first and the third case the earlier records stay in `$J` past the new journal's last record,
+under the same USN numbers, until the new numbering reaches them: a 4 KiB page of `$J` the new numbering writes into
+keeps only its new records, zero after them (`usn` names the survivors with the boundary); after the second they are not
+in the new `$J`. On a write-protected
+mount the third case's new id is not written to the volume.
+
+On the drivers of Windows 10 version 1803 and Windows 11 21H2, 22H2 and 23H2, `createjournal` over an active journal
+**keeps its numbering**: read in the driver, not measured. Windows 11 24H2 and the first three Insider builds store the
+journal position unconditionally.
+
+**Reading the id** (Windows 11 24H2). Compare the journal id, read as a FILETIME, with the journal file's creation
+time (`usn --info` prints both: `Journal ID` and the Change Journal entry's `Created`). Equal, to a few milliseconds: the id was given when the file was created and kept since. Different:
+the driver renewed the id at a mount without creating the file. `createjournal` over the journal changes neither, so
+an equal id says nothing about such a restart. A file's own journal id (`$SI+0x48`) shows that its LastUsn belongs to
+an earlier numbering after a restamp; after a `createjournal` restart nothing in the file shows it.
+
+> **The first Insider build** (a development build). A feature switch decides: with it off, a mount without a valid
+> journal position restarts the numbering and keeps the id; with it on, it gives a new id, and so does
+> `createjournal` over the journal (the file kept), so the reading of the id above does not hold there.
+
+refs.sys grows a journal to a requested size but never shrinks it, with a 32 MiB floor, at most half the volume and 4
+GiB, rounded to 256 KiB, and an allocation delta of 0: a request for a 1 MiB journal with a 256 KiB allocation delta
+produced a **32 MiB** journal with delta **0**. Measured on a lab volume, `createjournal` over the journal: Windows'
+own `fsutil queryjournal` before and after shows the same journal id, with `Next Usn 0` after the restart; the window
+never filled, nothing was lost to wrapping, and no record from before the call survived. The earlier records' bytes
+can survive, though, where the new numbering has not yet written: on another of our test volumes, restarted the same
+way more than once, an earlier sequence lies above the latest numbering, and `usn` names it with the boundary.
 
 An examiner should check this early: it takes little time, and it changes what the journal can be used
 for:
 
 | What you see | What it means |
 |---|---|
-| USN range starts at **0** on a volume with substantial prior activity | The journal was **created after that activity** — for the first time or again: a first creation after use looks the same (the published sample's journal was first created after a 1,000-action replay). Records from before its creation are not in it, apart from any of an earlier sequence that survive above the new numbering (the tool names them); the volume is not young |
+| USN range starts at **0** on a volume with substantial prior activity | The journal was **created after that activity, or its numbering restarted** — a first creation after use looks the same (the published sample's journal was first created after a 1,000-action replay). Records from before it are not in the current numbering, apart from any of an earlier sequence that survive above it (the tool names them); the volume is not young |
 | USN range starts at a **non-zero** value, spanning about one allocation | A normal rolling window that has wrapped once or more — the oldest records aged out — unless files carry an earlier journal's id, which shows a new journal whatever its range (the tool says so) |
 | USN range starts at 0 and the volume is genuinely new | Nothing to conclude |
 
 The middle row is what a busy volume looks like: on one Insider system volume the range runs 40,906,752 →
-74,459,840 across a 32 MiB allocation — a span of exactly one window. The first row is what a journal
-created again looks like: range 0 → 3,146,304 in the same 32 MiB, under a tenth of the window used, on a lab volume
-that had been in use before the call (none of its earlier test files' names is in the journal). On that volume nothing else tells the re-creation
-apart — no earlier record survives and the id was kept — so `usn --info` prints no re-creation statement and exits
-0: a clean result does not show that the journal was never created again.
+74,459,840 across a 32 MiB allocation — a span of exactly one window. The first row is what a restarted
+numbering looks like: range 0 → 3,146,304 in the same 32 MiB, under a tenth of the window used, on a lab volume
+that had been in use before the `createjournal` call (none of its earlier test files' names is in the journal). On that volume nothing else tells the restart
+apart — no earlier record survives and the id was kept — so `usn --info` prints no restart statement and exits
+0: a clean result does not show that the numbering never restarted.
 
-A recreated journal is not proof of intent: the driver creates a journal through one control code only, 0x900E7
-(`FSCTL_CREATE_USN_JOURNAL`, which `fsutil usn createjournal` sends), for any caller whose volume handle passes one
-access check (`RefsCreateUsnJournal`, Windows 11 24H2), so the recreation does not say which program asked. It does mean
-**absence of a record in the journal is not evidence the operation did not happen**, and a
-timeline built from it starts at the recreation, not at the volume's birth, apart from the earlier records that
-survive (listed under the boundary statement).
+A restarted or re-created journal is not proof of intent: the driver creates a journal through one control code
+only, 0x900E7 (`FSCTL_CREATE_USN_JOURNAL`, which `fsutil usn createjournal` sends), for any caller whose volume handle
+passes one access check (`RefsCreateUsnJournal`, Windows 11 24H2), so the restart does not say which program asked,
+and a restamp at a mount is the driver's own. It does mean **absence of a record in the journal is not evidence the
+operation did not happen**, and a timeline built from it starts at the restart, not at the volume's birth, apart from
+the earlier records that survive (listed under the boundary statement).
+
+### Deleting the journal
+
+`fsutil usn deletejournal` deactivates the journal at once: each file's change not yet written to `$J` is dropped
+without being written (read in the Windows 11 24H2 driver, not measured). The journal file is then deleted like any
+file, or at its last close if it is still open. Nothing in that code clears its clusters, so its old records stay in
+free space until the clusters are reused (not measured: one lab found nothing of a deleted journal). Windows also
+deletes the journal by itself when its self-healing must destroy the journal's own file, and never creates a journal
+again by itself.
 
 ### How a record reaches the disk
 
@@ -332,7 +430,7 @@ The `--csv` and `--json` exports share one field set (19 columns, in this order;
 | 13 | `FileAttributesHex` | The attribute word in hex |
 | 14 | `RecordLength` | The on-disk record length |
 | 15 | `SecurityId` | 0 on every ReFS record (see the layout above) |
-| 16 | `SourceInfo` | The USN source flags' names (`0x0` where none was set; see the layout above) |
+| 16 | `SourceInfo` | The USN source flags' names (`0x0` where none is recorded; see the layout above) |
 | 17 | `SourceInfoHex` | The same word in hex |
 | 18 | `ParentFileID` | The ordinal of the parent reference: 0 on ReFS (a parent is a directory, addressed as `OID:0`) |
 | 19 | `StreamOffset` | Where the record lies in `$J`: its byte offset in the stream, in hex |
@@ -356,8 +454,8 @@ column is used as evidence:
   freshly built lab volume shows none, so the effect shows only on a system where directories
   have been created and deleted over time.
 - **A parent that was unlinked but not yet reclaimed** shows `<unlinked 0x…>`: its object is still in the
-  Object Table, but no directory holds a name for it, so it has no path either. On the same installation
-  **a small share of the records**, under about a hundred such directories. Its remaining contents can still be read —
+  Object Table, but no directory holds a name for it, so it has no path either. On our one real installation
+  **~4 % of the records**, under about a hundred such directories. Its remaining contents can still be read —
   `deleted --orphans` reports them.
 - **A parent the tool cannot look up** shows `<undetermined 0x…>` when the Object Table, or the directory tree
   the tool walks from the root, was read only in part (a page or a table could not be read, so whether the
@@ -374,11 +472,13 @@ column is used as evidence:
 So `FullPath` gives where the file would be today, given where its parent is today, not where the file
 was when the event happened. For that, use `ParentOID` together with the journal's own record of
 directory creates, renames and deletes. Reconstructing the tree as it stood at event time is the correct
-method, and the tool does not do it yet.
+method, and the tool does not do it yet. Rebuilt that way from the journal's own creates, renames and links, the path
+at event time was found for all but one logged operation of a generated volume whose workload log gives every path
+(measured once: one volume, one key). It needs a journal without a gap: a restart joins two numberings.
 
 Directories **do** get USN records: a directory self-reference has FileID 0, which is why `IsDirectory` reads
 `true`. `SecurityId` and `ParentFileID` are 0 on every ReFS record and are kept for the record layout's
-completeness; `SourceInfo` carries the source flags a process set (see the layout above).
+completeness; `SourceInfo` carries the source flags the record holds (see the layout above).
 
 ## Cross-references
 
@@ -389,11 +489,17 @@ completeness; `SourceInfo` carries the source flags a process set (see the layou
 
 ## Evidence
 
-The recreation signal was measured in the lab: 1 MiB requested, 32 MiB and delta 0 granted, no wrap, and no
+The restart signal was measured in the lab: 1 MiB requested, 32 MiB and delta 0 granted, no wrap, and no
 pre-call record surviving; contrasted against an Insider system volume whose range spans exactly one allocation, and
-against a volume re-created the same way whose earlier sequence survives above the new numbering.
+against a volume restarted the same way whose earlier sequence survives above the new numbering. The three causes of
+a restart are read in the driver on Windows 11 24H2 (the mount restamp in its machine code), the first two measured in
+two labs, the third on lab volumes captured before and after the mount, and which ways of leaving a volume keep the
+journal position in a lab that read both checkpoint copies of each image; on the Windows 10 1803, Windows 11 21H2, 22H2
+and 23H2 drivers, the create path is read in the driver only. The `$Max` fields are read in their only writer and measured on every journal of the
+corpus.
 
-The `USN_RECORD_V3` layout and the 128-bit File ID split (upper = the creation/home directory OID, lower =
+The tool's journal records equal Windows' own exports (`fsutil usn readjournal`) field by field on every volume
+compared. The `USN_RECORD_V3` layout and the 128-bit File ID split (upper = the creation/home directory OID, lower =
 entry ordinal) are decoded from the disk across the corpus; the reason-code names are Microsoft's, and the codes
 are read from the records. That the upper half is the *creation* directory and is **frozen across rename and
 move** — while the Parent file ID at 0x18 follows the parent — is disk-proven on the cross-directory `RENAME_OLD_NAME`/`RENAME_NEW_NAME`
@@ -423,4 +529,4 @@ the claim register.
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
-<!-- findings: AP_CHJN_001, AP_CHJN_002, AP_CHJN_004, FS_OTBL_005, GN_ARCH_RA_002, MD_EFS_RA_001, MD_EFS_RA_002, MD_LK_RA_003, MD_LK_RA_004, MD_SF_RA_002, MD_SI_RA_013, MD_SI_RA_015, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_003, MD_USN_RA_004, MD_USN_RA_007, MD_USN_RA_008, MD_USN_RA_009, MD_USN_RA_010, MD_USN_SA_001 -->
+<!-- findings: AP_CHJN_001, AP_CHJN_002, AP_CHJN_004, FS_OTBL_005, GN_ARCH_RA_002, MD_EFS_RA_001, MD_EFS_RA_002, MD_LK_RA_003, MD_LK_RA_004, MD_SF_RA_002, MD_SI_RA_013, MD_SI_RA_015, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_003, MD_USN_RA_004, MD_USN_RA_007, MD_USN_RA_008, MD_USN_RA_009, MD_USN_RA_010, MD_USN_SA_001, MD_USN_SA_003, MD_USN_SA_004, MD_USN_SA_005, MD_USN_SA_006, MD_USN_RA_011, MD_USN_RA_012 -->

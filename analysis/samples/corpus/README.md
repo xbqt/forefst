@@ -1,14 +1,15 @@
 # Evidence Corpus
 
 Curated structure-analysis outputs from eleven of the project's lab disk images (ReFS 3.4, 3.7, 3.9, 3.10 and 3.14,
-including a volume formatted by Insider build 29574). Each file is the output of one `refsanalysis.py` command run
-against a real disk image, regenerated with refsanalysis 1.14.0 (forefst 1.14.0) on 2026-11-20 by
-[`gen_corpus_samples.sh`](#reproducibility). The generator adds one header line naming the command and the tool
-version, and shows the image by its basename; the rest is the tool's output as printed. Every command exited 0.
+including a volume formatted by Insider build 29574). Each file is the output of one command run against a real disk
+image: `forefst.py structure` for the structure views, and the archived refsanalysis 1.14.0 for `attributes`, which
+forefst has no form of. They were regenerated on 2026-12-04 by [`gen_corpus_samples.sh`](#reproducibility). The
+generator adds one header line naming the command and the tool version, and shows the image by its basename; the rest
+is the tool's output as printed. Every command exited 0.
 Together they let you see the structures documented in [`docs/`](../../../docs/) as the tool reads them.
 
-This directory holds 16 structural outputs in 28 files: `boot`, `chkp` and `schema` at default verbosity, each with
-its `-vv` companion (`.vv.txt`), and `all` and `attributes` at default verbosity.
+This directory holds 16 structural outputs in 28 files: `structure boot`, `chkp` and `schema` at default verbosity,
+each with its `-vv` companion (`.vv.txt`), and `structure all` and `attributes` at default verbosity.
 
 For the image corpus itself (what it holds, how it was built), see [corpus_description.md](corpus_description.md).
 
@@ -29,14 +30,14 @@ corpus/
 
 ### bootstrap/ — Complete Bootstrap Chain
 
-These outputs show the traversal from the partition to the namespace: VBR → SUPB → CHKP → 13 global root tables →
-schema table → object table → parent-child table → directory tree. `all` runs nine structure tools in sequence
-(summary, boot, supb, chkp, schema, objects, parentchild, containers, files).
+These outputs show the traversal from the partition to the namespace's tables: VBR → SUPB → CHKP → 13 global root
+tables → schema table → object table → parent-child table. `structure all` runs every structure view in turn (boot,
+supb, chkp, containers, objects, schema, parentchild, allocators, upcase, heat); the directory tree is `forefst files`.
 
 | File | Command | What it shows |
 |------|---------|---------------|
-| `fs_win10_v34_2g.txt` | `refsanalysis win10refs2g.raw all` (v3.4, 2 GB, 4K clusters) | The chain on v3.4: checkpoint flags 0x2, 104-byte root references read directly (no offset list), 45 objects, 27 schema entries (15 system + 12 attribute types). The boot sector's checksum field (0x2A) is 0x0, which refs.sys does not read on this volume (its flags at 0x2C lack 0x40): the metadata checksum is CRC64 |
-| `fs_win11_v314_2g.txt` | `refsanalysis win11refsmini.raw all` (v3.14, 2 GB, 4K clusters) | The chain on v3.14: boot-sector checksum CRC64 (0x2A = 0x2), checkpoint flags 0x682, 48-byte root references through an indirect offset list, 24 objects, 29 schema entries (13 system + 16 attribute types) |
+| `fs_win10_v34_2g.txt` | `forefst win10refs2g.raw structure all` (v3.4, 2 GB, 4K clusters) | The chain on v3.4: checkpoint flags 0x2, 104-byte root references read directly (no offset list), 45 objects, 27 schema entries (15 system + 12 object and table schemas). The boot sector's checksum field (0x2A) is 0x0, which refs.sys does not read on this volume (its flags at 0x2C lack 0x40): the metadata checksum is CRC64 |
+| `fs_win11_v314_2g.txt` | `forefst win11refsmini.raw structure all` (v3.14, 2 GB, 4K clusters) | The chain on v3.14: boot-sector checksum CRC64 (0x2A = 0x2), checkpoint flags 0x682, 48-byte root references through an indirect offset list, 24 objects, 29 schema entries (13 system + 16 object and table schemas) |
 
 **Key observations visible in these outputs:**
 - The primary superblock (SUPB) is at LCN 0x1E — byte 0x101E000 of these images, whose partition starts at 0x1000000
@@ -53,10 +54,10 @@ schema table → object table → parent-child table → directory tree. `all` r
 
 | File | Command | What it shows |
 |------|---------|---------------|
-| `chkp_five_versions.txt` | `refsanalysis <image> chkp` on 5 images: Win11 21H2 (v3.7), 22H2 (v3.9), 23H2 (v3.10), the 22H2 volume after an Insider mount (upgraded to v3.14), a volume formatted by the Insider build (v3.14) | Checkpoint flags and root-reference size per version (table below) |
-| `boot_five_versions.txt` | `refsanalysis <image> boot` on the same 5 images | VBR version field: 3.7, 3.9, 3.10, 3.14, 3.14. The upgraded volume keeps its format-time fields: checksum field 0x2A = 0x0 and an all-zero Extended GUID (0x48), as on the 3.9 volume before the upgrade. The volume flags (0x2C) read 0x26 before and after the upgrade; they are not a format-time field — refs.sys writes them at run time (a writable mount sets 0x02) |
-| `schema_win10_v34.txt` | `refsanalysis win10refs2g.raw schema` (v3.4) | Schema table in v3.4: 27 entries (15 system + 12 attribute types) |
-| `schema_win11_v314.txt` | `refsanalysis win11refsmini.raw schema` (v3.14) | Schema table in v3.14: 29 entries (13 system + 16 object-table schemas). Net change from v3.4: four legacy system schemas (0xE050, 0xE070, 0xE0E0, 0xE0F0) and the two legacy object-table schemas (0x4, 0x6) are gone; two system schemas (0xE120, 0xE130) and six object-table schemas (0x1B0–0x200) are new (see [version_evolution.md](../../../docs/concepts/version_evolution.md)) |
+| `chkp_five_versions.txt` | `forefst <image> structure chkp` on 5 images: Win11 21H2 (v3.7), 22H2 (v3.9), 23H2 (v3.10), the 22H2 volume after an Insider mount (upgraded to v3.14), a volume formatted by the Insider build (v3.14) | Checkpoint flags and root-reference size per version (table below) |
+| `boot_five_versions.txt` | `forefst <image> structure boot` on the same 5 images | VBR version field: 3.7, 3.9, 3.10, 3.14, 3.14. The upgraded volume keeps its format-time fields: checksum field 0x2A = 0x0 and an all-zero Extended GUID (0x48), as on the 3.9 volume before the upgrade. The volume flags (0x2C) read 0x26 before and after the upgrade; they are not a format-time field — refs.sys writes them at run time (a writable mount sets 0x02) |
+| `schema_win10_v34.txt` | `forefst win10refs2g.raw structure schema` (v3.4) | Schema table in v3.4: 27 entries (15 system + 12 object and table schemas) |
+| `schema_win11_v314.txt` | `forefst win11refsmini.raw structure schema` (v3.14) | Schema table in v3.14: 29 entries (13 system + 16 object and table schemas). Net change from v3.4: four legacy system schemas (0xE050, 0xE070, 0xE0E0, 0xE0F0) and the two legacy object-table schemas (0x4, 0x6) are gone; two system schemas (0xE120, 0xE130) and six object-table schemas (0x1B0–0x200) are new (see [version_evolution.md](../../../docs/concepts/version_evolution.md)) |
 
 **CHKP flag evolution visible in `chkp_five_versions.txt`:**
 
@@ -75,10 +76,10 @@ what the upgrade changes.
 
 | File | Command (snapshot) | What it shows |
 |------|--------------------|---------------|
-| `boot_before_upgrade.txt` | `refsanalysis win10to11refs4g_beforewin11mount.raw boot` (before the Win11 mount) | VBR version 3.4, checksum field 0x2A = 0x0 (not read by refs.sys: the flags lack 0x40), volume flags 0x6, Extended GUID all zero |
-| `boot_after_upgrade.txt` | `refsanalysis win10to11refs4g_afterwin11mount.raw boot` (after the Win11 mount) | VBR version 3.14; 0x2A still 0x0, the Extended GUID still all zero, the volume flags still 0x6 |
-| `chkp_before_upgrade.txt` | `refsanalysis win10to11refs4g_beforewin11mount.raw chkp` | CHKP flags 0x2, root references 104 bytes read directly (no offset list), 63 container entries |
-| `chkp_after_upgrade.txt` | `refsanalysis win10to11refs4g_afterwin11mount.raw chkp` | CHKP flags 0x602, root references 48 bytes through an indirect offset list, version 3.14 at 0x54 and none at 0x50 (the version echo). The virtual clock goes from 27 to 68: 41 checkpoints were committed between the two images (the clock counts checkpoints, not file operations or transactions) |
+| `boot_before_upgrade.txt` | `forefst win10to11refs4g_beforewin11mount.raw structure boot` (before the Win11 mount) | VBR version 3.4, checksum field 0x2A = 0x0 (not read by refs.sys: the flags lack 0x40), volume flags 0x6, Extended GUID all zero |
+| `boot_after_upgrade.txt` | `forefst win10to11refs4g_afterwin11mount.raw structure boot` (after the Win11 mount) | VBR version 3.14; 0x2A still 0x0, the Extended GUID still all zero, the volume flags still 0x6 |
+| `chkp_before_upgrade.txt` | `forefst win10to11refs4g_beforewin11mount.raw structure chkp` | CHKP flags 0x2, root references 104 bytes read directly (no offset list), 63 container entries |
+| `chkp_after_upgrade.txt` | `forefst win10to11refs4g_afterwin11mount.raw structure chkp` | CHKP flags 0x602, root references 48 bytes through an indirect offset list, version 3.14 at 0x54 and none at 0x50 (the version echo). The virtual clock goes from 27 to 68: 41 checkpoints were committed between the two images (the clock counts checkpoints, not file operations or transactions) |
 
 **Key finding:** The VBR version field at 0x28 is updated to 3.14, while the format-time fields are not: the
 checksum field 0x2A keeps 0x0 and the Extended GUID at 0x48 stays all zero. The volume flags at 0x2C kept their value
@@ -91,10 +92,10 @@ marker 0x0080 and without a version echo at 0x50.
 
 | File | Command | What it shows |
 |------|---------|---------------|
-| `boot_crc64.txt` | `refsanalysis win11refsmini.raw boot` (CRC64, 4K) | VBR checksum field 0x2A = 0x2 (CRC64) |
-| `boot_sha256.txt` | `refsanalysis win11refs2g_sha256checksums.raw boot` (SHA-256, 4K) | VBR checksum field 0x2A = 0x4 (SHA-256) |
-| `chkp_crc64_4k.txt` | `refsanalysis win11refsmini.raw chkp` | CHKP flags 0x682, root reference size 0x30 (48 bytes) |
-| `chkp_sha256_4k.txt` | `refsanalysis win11refs2g_sha256checksums.raw chkp` | CHKP flags 0x682, root reference size 0x48 (72 bytes). The 24-byte increase is the 32-byte SHA-256 digest in place of the 8-byte CRC64 one |
+| `boot_crc64.txt` | `forefst win11refsmini.raw structure boot` (CRC64, 4K) | VBR checksum field 0x2A = 0x2 (CRC64) |
+| `boot_sha256.txt` | `forefst win11refs2g_sha256checksums.raw structure boot` (SHA-256, 4K) | VBR checksum field 0x2A = 0x4 (SHA-256) |
+| `chkp_crc64_4k.txt` | `forefst win11refsmini.raw structure chkp` | CHKP flags 0x682, root reference size 0x30 (48 bytes) |
+| `chkp_sha256_4k.txt` | `forefst win11refs2g_sha256checksums.raw structure chkp` | CHKP flags 0x682, root reference size 0x48 (72 bytes). The 24-byte increase is the 32-byte SHA-256 digest in place of the 8-byte CRC64 one |
 
 **Key finding:** The checkpoint's root-reference size depends on both the format and the checksum type: 104 bytes on
 volumes formatted at 3.4, 3.7 or 3.9 (an 8-byte CRC64 digest followed by zero padding), 48 bytes on 3.10 and 3.14 with
@@ -104,8 +105,8 @@ CRC64 (an upgraded volume included), 72 bytes on 3.14 with SHA-256.
 
 | File | Command | What it shows |
 |------|---------|---------------|
-| `attributes_win11_v314_baseline.txt` | `refsanalysis win11refsmini.raw attributes` (v3.14; 20 names: 11 directories, 9 files) | Baseline file attribute extraction: the four timestamps, attribute flags (`Directory_Internal` = 0x10000000), internal flags, security IDs, and storage — every file here holds its data inline, in its embedded record |
-| `attributes_win11_specials.txt` | `refsanalysis win11refs2tspecials.raw attributes` (v3.14; 1,550 names: 217 directories, 1,333 file names for 980 files) | Special files: 344 files carrying the reparse-point attribute (symbolic links on this volume, 508 names), alternate data streams (an `ADS:` line per stream under each name), hard links (more names than files), paths up to nine levels deep, and storage both inline and in extents, in embedded or split records. The volume carries no stream snapshots; for those see the `win11refs2tsnapshots` image under [`../disks/`](../disks/) |
+| `attributes_win11_v314_baseline.txt` | `refsanalysis win11refsmini.raw attributes` (the archived 1.14.0; v3.14; 20 names: 11 directories, 9 files) | Baseline file attribute extraction: the four timestamps, attribute flags (`Directory_Internal` = 0x10000000), internal flags, security IDs, and storage — every file here holds its data inline, in its embedded record |
+| `attributes_win11_specials.txt` | `refsanalysis win11refs2tspecials.raw attributes` (the archived 1.14.0; v3.14; 1,550 names: 217 directories, 1,333 file names for 980 files) | Special files: 344 files carrying the reparse-point attribute (symbolic links on this volume, 508 names), alternate data streams (an `ADS:` line per stream under each name), hard links (more names than files), paths up to nine levels deep, and storage both inline and in extents, in embedded or split records. The volume carries no stream snapshots; for those see the `win11refs2tsnapshots` image under [`../disks/`](../disks/) |
 
 **Key finding visible in baseline:** Directories show the attribute bit 28 (0x10000000), not bit 4 (0x10, the Win32
 `FILE_ATTRIBUTE_DIRECTORY` that Windows reports to programs). The tool prints the attribute word of the directory's
@@ -137,19 +138,20 @@ Each output can be reproduced by running the command in its header line (and in 
 disk image; the subcommand follows the image path.
 
 ```bash
-python3 refsanalysis.py <image.raw> all            # the fs_*.txt files
-python3 refsanalysis.py <image.raw> boot           # add -vv for boot_*.vv.txt
-python3 refsanalysis.py <image.raw> chkp           # add -vv for chkp_*.vv.txt
-python3 refsanalysis.py <image.raw> schema         # add -vv for schema_*.vv.txt
-python3 refsanalysis.py <image.raw> attributes     # the attributes_*.txt files
+python3 forefst.py <image.raw> structure all       # the fs_*.txt files
+python3 forefst.py <image.raw> structure boot      # add -vv for boot_*.vv.txt
+python3 forefst.py <image.raw> structure chkp      # add -vv for chkp_*.vv.txt
+python3 forefst.py <image.raw> structure schema    # add -vv for schema_*.vv.txt
+python3 archive/refsanalysis-1.14.0/refsanalysis.py <image.raw> attributes     # the attributes_*.txt files
 ```
 
-The `*_five_versions.txt` files concatenate the `boot` / `chkp` output of the five version-evolution images, one
+The `*_five_versions.txt` files concatenate the `structure boot` / `structure chkp` output of the five version-evolution images, one
 section per image under an `=== <image> ===` delimiter followed by that section's command.
 
 In this project's workspace, `analysis/tools/analysis_scripts/gen_corpus_samples.sh` regenerates all 28 files with
-the development tools, one command per file; it fails on a usage error, an error line, an empty output or a
-workspace path left in an output, and `--check` compares a fresh run with these files.
+the development tools (forefst, and the archived refsanalysis for `attributes`), one command per file; it fails on a
+usage error, an error line, an empty output or a workspace path left in an output, and `--check` compares a fresh run
+with these files.
 
 The disk images were formatted inside Windows 10, Windows 11 and Insider virtual machines and populated by hand or
 with the scripted workload `Generate-FSActivity.ps1`. See [`lab/`](../../lab/) for the methodology.

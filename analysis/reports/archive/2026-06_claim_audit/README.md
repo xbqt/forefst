@@ -40,7 +40,7 @@ citation) → a corpus-aware verdict. Result: **409 / 409 audited, 0 byte-layout
 | `audit_harness.py` | Regenerates all matrices/dossiers/index from `specs.jsonl` |
 | `images.csv` | The image-corpus manifest |
 | `dossiers/<ref_id>.md` | Per-claim dossier (claim ↔ canonical claim, verdict, static + disk proof) |
-| `proofs/static/`, `proofs/validation/<ref_id>.csv` | Exported decompiled functions + per-claim corpus matrices |
+| `proofs/static/`, `proofs/validation/<ref_id>.csv` | The functions each claim was checked against (a citation each: the build, the function, its address; the decompiled text is not published) + per-claim corpus matrices |
 
 **Regenerate:** `python3 audit_harness.py` (the ref_id↔claim correspondence gate rejects any ref_id not in
 `reference_table.csv`).

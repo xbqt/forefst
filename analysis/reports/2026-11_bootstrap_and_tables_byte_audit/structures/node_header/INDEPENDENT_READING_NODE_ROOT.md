@@ -8,7 +8,7 @@ decompilations named in the brief (`win10_e38fe4ac` = 17134, `win11_26100_9818_7
 `insider_67a922ae` = 29574). No disk image was opened, no tool was run on an image, no sub-agent/fork
 was spawned, and no file other than this report was written. Every offset below is a byte offset from
 the start of the struct pointer as the decompiler types it (Ghidra types `_SmsIndexHeader`/`_SmsIndexRoot`
-as a 1-byte-sized opaque struct, so `this + N` / `param_1[N]` on a `uint*` typed copy both mean byte
+as a 1-byte-sized opaque struct, so `this + N` / `arg1[N]` on a `uint*` typed copy both mean byte
 offset `N` unless stated otherwise). File:line citations into `driver_export/...` files are to the line
 number **within that extracted file** (each one restarts at line 1); citations into the full
 decompilations use the real source line number and are marked as such.
@@ -22,60 +22,60 @@ decompilations use the real source line number and are marked as such.
 Source: `driver_export/node_header/InitializeIndexHeader/26100.9818.c` and `.../29574.c` (17134: "not
 located" per that function's `IDENTITY.tsv` — not settled for 17134 under this name).
 
-`_SmsIndexHeader::InitializeIndexHeader(_SmsIndexHeader *this, _SmsPropertyDef *param_1, ulong param_2,
-uchar param_3, _EMS_INDEX_IH_FLAGS param_4, __uint64 param_5)` (26100.9818.c:7-32, 29574.c:7-31, byte-
+`_SmsIndexHeader::InitializeIndexHeader(_SmsIndexHeader *this, _SmsPropertyDef *arg1, ulong arg2,
+uchar arg3, _EMS_INDEX_IH_FLAGS arg4, __uint64 arg5)` (26100.9818.c:7-32, 29574.c:7-31, byte-
 identical logic, only statement order differs):
 
 ```
-26100.9818.c:13   if (8 < param_2 - 0x28) {
-26100.9818.c:14     *(undefined8 *)(this + (param_2 - 8)) = 0;      // zero the last 8 bytes of the buffer
-26100.9818.c:16   this[0xc] = (_SmsIndexHeader)param_3;              // +0x0C = param_3 (1 byte)
-26100.9818.c:17   *(undefined4 *)(this + 0x14) = 0;                  // +0x14 = 0
-26100.9818.c:18   *(undefined4 *)(this + 0x24) = 0;                  // +0x24 = 0
-26100.9818.c:19   *(undefined2 *)(this + 0xe) = 0;                   // +0x0E = 0
-26100.9818.c:20   *(__uint64 *)(this + 0x18) = param_5;              // +0x18 (u64) = param_5
-26100.9818.c:21   *(undefined4 *)this = 0x28;                        // +0x00 = 0x28 (constant)
-26100.9818.c:22   *(undefined4 *)(this + 4) = 0x28;                  // +0x04 = 0x28 (constant, == +0x00)
-26100.9818.c:23   *(ulong *)(this + 8) = param_2 - 0x28;             // +0x08 = param_2 - 0x28
-26100.9818.c:24   this[0xd] = (_SmsIndexHeader)(undefined1)param_4;  // +0x0D (low byte) = param_4
-26100.9818.c:25   *(ulong *)(this + 0x10) = param_2;                 // +0x10 = param_2
-26100.9818.c:26   *(ulong *)(this + 0x20) = param_2;                 // +0x20 = param_2 (== +0x10)
-26100.9818.c:27   if ((*(uint *)(param_1 + 0x2c) & 2) == 0) { return; }
-26100.9818.c:30   this[0xd] = (_SmsIndexHeader)((undefined1)param_4 | 4);  // +0x0D |= 4 if propertydef+0x2c bit1 set
+26100.9818.c:13   if (8 < arg2 - 0x28) {
+26100.9818.c:14     [this + (arg2 - 8)] (u64) = 0;      // zero the last 8 bytes of the buffer
+26100.9818.c:16   this[0xc] = arg3;              // +0x0C = arg3 (1 byte)
+26100.9818.c:17   this[+0x14] (u32) = 0;                  // +0x14 = 0
+26100.9818.c:18   this[+0x24] (u32) = 0;                  // +0x24 = 0
+26100.9818.c:19   this[+0xe] (u16) = 0;                   // +0x0E = 0
+26100.9818.c:20   this[+0x18] (u64) = arg5;              // +0x18 = arg5
+26100.9818.c:21   [this] (u32) = 0x28;                        // +0x00 = 0x28 (constant)
+26100.9818.c:22   this[+4] (u32) = 0x28;                  // +0x04 = 0x28 (constant, == +0x00)
+26100.9818.c:23   this[+8] (u32) = arg2 - 0x28;             // +0x08 = arg2 - 0x28
+26100.9818.c:24   this[0xd] = arg4;  // +0x0D (low byte) = arg4
+26100.9818.c:25   this[+0x10] (u32) = arg2;                 // +0x10 = arg2
+26100.9818.c:26   this[+0x20] (u32) = arg2;                 // +0x20 = arg2 (== +0x10)
+26100.9818.c:27   if ((arg1[+0x2c] (u32) & 2) == 0) { return; }
+26100.9818.c:30   this[0xd] = (arg4 | 4);  // +0x0D |= 4 if propertydef+0x2c bit1 set
 ```
 29574.c is the same statements in a slightly different order (lines 13-31), byte-identical semantics.
 
-So at init (`param_2` = the node's total allocated byte length, passed in by the caller):
+So at init (`arg2` = the node's total allocated byte length, passed in by the caller):
 - +0x00 (u32) = 0x28 — constant, the fixed header size.
 - +0x04 (u32) = 0x28 — equals +0x00 (empty node: "end of used entry data" == header size).
-- +0x08 (u32) = `param_2 - 0x28` — remaining capacity for entry data + offset-table growth.
-- +0x0C (1 byte) = `param_3` as passed by the caller (see Q3 below — this is the B+-tree node level).
-- +0x0D (1 byte) = low byte of `param_4` (an `_EMS_INDEX_IH_FLAGS`), with bit `0x04` forced on if the
+- +0x08 (u32) = `arg2 - 0x28` — remaining capacity for entry data + offset-table growth.
+- +0x0C (1 byte) = `arg3` as passed by the caller (see Q3 below — this is the B+-tree node level).
+- +0x0D (1 byte) = low byte of `arg4` (an `_EMS_INDEX_IH_FLAGS`), with bit `0x04` forced on if the
   owning table's `_SmsPropertyDef+0x2c` has bit `0x02` set.
 - +0x0E (u16) = 0.
-- +0x10 (u32) = `param_2` — equals total node size at init (slot/offset table starts at the very end;
+- +0x10 (u32) = `arg2` — equals total node size at init (slot/offset table starts at the very end;
   see Q5/Q6 below, it only moves toward 0x28 as rows are added).
 - +0x14 (u32) = 0 — slot/offset-table entry count.
-- +0x18 (u64) = `param_5` as passed by the caller (see Q6).
-- +0x20 (u32) = `param_2` — equals +0x10 at init (both ends of the as-yet-empty slot table coincide with
+- +0x18 (u64) = `arg5` as passed by the caller (see Q6).
+- +0x20 (u32) = `arg2` — equals +0x10 at init (both ends of the as-yet-empty slot table coincide with
   the buffer end).
 - +0x24 (u32) = 0.
-- bytes `0x28..param_2-8` (if `param_2-0x28 > 8`) are zeroed (last 8 bytes of the buffer only, per the
+- bytes `0x28..arg2-8` (if `arg2-0x28 > 8`) are zeroed (last 8 bytes of the buffer only, per the
   `if` guard — not the whole body).
 
-### Q3: callers of `InitializeIndexHeader` — what is passed for `param_3` (→ +0x0C)
+### Q3: callers of `InitializeIndexHeader` — what is passed for `arg3` (→ +0x0C)
 
 Searched `_SmsIndexHeader::InitializeIndexHeader` across the full decompilations. Call sites found and
 their enclosing function (26100.9818, `refs.decomp.c`, via `.decomp.index.tsv`):
 
-| caller (26100.9818) | src line | `param_3` expression | meaning |
+| caller (26100.9818) | src line | `arg3` expression | meaning |
 |---|---|---|---|
 | `DeleteIndexEntry` | 20410 | `'\0'` (constant 0) | re-init a leaf node to empty on delete-to-zero |
-| `InsertWithBucketSplit` | 142281 | `(uchar)_Var19` where `_Var19 = this_00[0xc]` | copy of the **split-off sibling's own level** (same level as source) |
-| `PopIndexRoot` | 222600 | `(uchar)CVar6` where `CVar6 = this[0xd4] + -1` | tree-depth counter minus 1 (tree shrinks, level decreases) |
-| `PushIndexRoot` | 222838 | `(uchar)param_2[0xc]` | copy of the **old root's level**, for the demoted child |
-| `PushIndexRoot` | 222846 | `(char)param_2[0xc] + '\x01'` | **old level + 1**, for the new root (tree grows) |
-| `UpdateEmbeddedTableSchema` | 224074 | `(uchar)p_Var7[0xc]` | copy of the old root's level, when resizing the embedded root |
+| `InsertWithBucketSplit` | 142281 | `v19` where `v19 = obj[0xc]` | copy of the **split-off sibling's own level** (same level as source) |
+| `PopIndexRoot` | 222600 | `v6` where `v6 = this[0xd4] + -1` | tree-depth counter minus 1 (tree shrinks, level decreases) |
+| `PushIndexRoot` | 222838 | `arg2[0xc]` | copy of the **old root's level**, for the demoted child |
+| `PushIndexRoot` | 222846 | `arg2[0xc] + '\x01'` | **old level + 1**, for the new root (tree grows) |
+| `UpdateEmbeddedTableSchema` | 224074 | `v7[0xc]` | copy of the old root's level, when resizing the embedded root |
 
 (`refs.decomp.c:20351-20420` = `CmsBPlusTable::DeleteIndexEntry`; `:142105` =
 `CmsBPlusTable::InsertWithBucketSplit`; `:222565` = `PopIndexRoot`; `:222693` = `PushIndexRoot`;
@@ -84,7 +84,7 @@ their enclosing function (26100.9818, `refs.decomp.c`, via `.decomp.index.tsv`):
 29574 (`winsider-refs.decomp.c`) shows the same caller set by name/role (`CreateIndex` line 36576,
 `InsertWithBucketSplit` line 289939, `PopIndexRoot` line 290450, `PushIndexRoot` lines 290656/290664,
 `UpdateEmbeddedTableSchema` line 291629, plus `AbortUndoRecords` line 195627 and an unnamed
-`FUN_1401f2370` at 456581 that 26100.9818 exposes as `DeleteIndexEntry`/`FUN_1401c9c70` respectively —
+`func@1401f2370` at 456581 that 26100.9818 exposes as `DeleteIndexEntry`/`func@1401c9c70` respectively —
 the decompiler's symbol recovery differs slightly between builds but the call pattern (level 0 on
 delete/abort-reinit; copy-level on split/schema-resize; level±1 on root push/pop) is the same).
 
@@ -95,24 +95,24 @@ toward the root.** This is independently corroborated by `CheckIndexHeaderRecurs
 ### Q4: +0x0D bits
 
 Writers:
-- `InitializeIndexHeader` sets the low byte from the caller's `param_4` and forces bit `0x04` on when the
+- `InitializeIndexHeader` sets the low byte from the caller's `arg4` and forces bit `0x04` on when the
   owning `_SmsPropertyDef+0x2c` has bit `0x02` set (`26100.9818.c:27-30`, `29574.c:27-28`).
 - `RemoveOffsetEntries` (26100.9818, `refs.decomp.c:89462-89481`) / the inlined equivalent in
   `MarkIndexEntryDeleted` (29574, `winsider-refs.decomp.c:164985-165013`): when the slot count drops to
   0, or drops to 1 while bit `0x01` is already set, **clears bit `0x08`** and zeroes +0x18:
   ```
-  refs.decomp.c:89477   if ((iVar1 == 0) || ((((byte)this[0xd] & 1) != 0 && (iVar1 == 1)))) {
+  refs.decomp.c:89477   if ((v1 == 0) || (((this[0xd] & 1) != 0 && (v1 == 1)))) {
   refs.decomp.c:89478     this[0xd] = (_SmsIndexHeader)((byte)this[0xd] & 0xf7);
-  refs.decomp.c:89479     *(undefined8 *)(this + 0x18) = 0;
+  refs.decomp.c:89479     this[+0x18] (u64) = 0;
   ```
   (`winsider-refs.decomp.c:165009-165011`, identical.)
 
 Readers, in `CheckIndexHeaderRecurse` (`driver_export/node_header/CheckIndexHeaderRecurse/26100.9818.c`):
 - bit `0x01` (line 86-92): if clear, +0x0C must be `0`; if set, `(byte)(+0x0C - 1)` must be `<= 0xf6`
   (i.e. +0x0C in `1..0xf7`) — ties level-is-nonzero to this bit (effectively "this is not a leaf node").
-- bit `0x02` (line 566, "`((byte)param_1[0xd] & 2) == 0`" guarding the last-entry/upper-bound check at
+- bit `0x02` (line 566, "`(arg1[0xd] & 2) == 0`" guarding the last-entry/upper-bound check at
   the end of the function) — gates a check that only runs when this bit is clear; not conclusively named
-  from this read, but it is tested together with "is this the last live slot" (`(int)uVar30 == 0`), so it
+  from this read, but it is tested together with "is this the last live slot" (`v30 == 0`), so it
   behaves as something like "this node is the tree's rightmost node" (skip the upper-bound-vs-table-key
   check for the rightmost node). Effect if the gated checks fail: `CheckIndexHeaderRecurse` returns
   `0xc0000518`.
@@ -120,15 +120,15 @@ Readers, in `CheckIndexHeaderRecurse` (`driver_export/node_header/CheckIndexHead
   gates whether the slot table's second u16 (the "stream index" secondary field) is checked against
   +0x18-derived values at all; also gated by the owning property's `+0x2c` bit `0x02`.
   ```
-  26100.9818.c:576  if (((*(uint *)(param_3 + 0x2c) & 2) != 0) && (((byte)param_1[0xd] & 8) != 0)) {
-  26100.9818.c:577    for (p_Var41 = p_Var42; ...)
-  26100.9818.c:579      if ((ulonglong)*(ushort *)(p_Var41 + 2) + *(longlong *)(param_1 + 0x18) != lVar35)
-  26100.9818.c:580      goto LAB_14007c8c4;
+  26100.9818.c:576  if (((arg3[+0x2c] (u32) & 2) != 0) && ((arg1[0xd] & 8) != 0)) {
+  26100.9818.c:577    for (v41 = v42; ...)
+  26100.9818.c:579      if (v41[+2] (u16) + arg1[+0x18] (u64) != v35)
+  26100.9818.c:580      goto label@14007c8c4;
   ```
   and the complementary branch (bit clear ⇒ +0x18 must be zero, when formatted since 0x30f):
   ```
-  26100.9818.c:586  (((byte)param_1[0xd] & 8) != 0 || (bVar19 = CmsVolume::FormattedSinceVersion(this,0x30f), !bVar19))
-  26100.9818.c:587       || (*(longlong *)(param_1 + 0x18) == 0)))) && ...
+  26100.9818.c:586  ((arg1[0xd] & 8) != 0 || (v19 = CmsVolume::FormattedSinceVersion(this,0x30f), !v19))
+  26100.9818.c:587       || (arg1[+0x18] (u64) == 0)))) && ...
   ```
   29574 reproduces the same two conditions verbatim (`29574.c:383, 390-391, ...`, confirmed in the full
   decompilation reading above).
@@ -139,38 +139,38 @@ Also used by `MmsMoveIndexEntriesLow` (both builds, see Q6): property+0x2c bit `
 ### Q5: +0x08 — what it counts, every writer found
 
 Writers found:
-- `InitializeIndexHeader`: `+0x08 = param_2 - 0x28` (capacity after the header).
-- `AllocateIndexEntrySpace(this, param_1)` (`driver_export/node_header/AllocateIndexEntrySpace/26100.9818.c:9-10`,
+- `InitializeIndexHeader`: `+0x08 = arg2 - 0x28` (capacity after the header).
+- `AllocateIndexEntrySpace(this, arg1)` (`driver_export/node_header/AllocateIndexEntrySpace/26100.9818.c:9-10`,
   identical in `29574.c`):
   ```
-  *(ulong *)(this + 4) = *(int *)(this + 4) + param_1;   // +0x04 += param_1
-  *(ulong *)(this + 8) = *(int *)(this + 8) - param_1;   // +0x08 -= param_1
+  this[+4] (u32) = this[+4] (u32) + arg1;   // +0x04 += arg1
+  this[+8] (u32) = this[+8] (u32) - arg1;   // +0x08 -= arg1
   ```
   (called from `AllocateNextIndexEntry`, `refs.decomp.c:10914-10926`, a thin wrapper.)
 - `MarkIndexEntryDeleted` (`refs.decomp.c:88587-88614`, 26100.9818): on deleting an entry of resolved
-  byte-length `uVar2`, `*(uint *)(this + 8) = *(int *)(this + 8) + uVar2;` (+0x08 grows back by the
-  entry's own byte length), *and separately* calls `RemoveOffsetEntries(this, param_2, 1)`.
+  byte-length `v2`, `this[+8] (u32) = this[+8] (u32) + v2;` (+0x08 grows back by the
+  entry's own byte length), *and separately* calls `RemoveOffsetEntries(this, arg2, 1)`.
 - `RemoveOffsetEntries(this, shift_count, remove_count)` (`refs.decomp.c:89462-89481`, 26100.9818):
-  `*(ulong *)(this + 8) = *(int *)(this + 8) + remove_count * 4;` — +0x08 also grows by 4 bytes per
+  `this[+8] (u32) = this[+8] (u32) + remove_count * 4;` — +0x08 also grows by 4 bytes per
   removed slot-table entry.
   (On 29574 the same two effects — `+0x08 += entry_len`, then `+0x08 += 4` — are both inlined directly
-  into `MarkIndexEntryDeleted` as a single `+ uVar2 + 4` addition: `winsider-refs.decomp.c:165004`
-  `*(uint *)(this + 8) = *(int *)(this + 8) + uVar2 + 4;` — functionally identical to 26100.9818's two
+  into `MarkIndexEntryDeleted` as a single `+ v2 + 4` addition: `winsider-refs.decomp.c:165004`
+  `this[+8] (u32) = this[+8] (u32) + v2 + 4;` — functionally identical to 26100.9818's two
   separate additions, just not factored into a separate `RemoveOffsetEntries` symbol in that build.)
-- `MmsMoveIndexEntriesLow(param_1, srcIdx, count, param_4, param_5)` (`refs.decomp.c:97741-97808`,
+- `MmsMoveIndexEntriesLow(arg1, srcIdx, count, arg4, arg5)` (`refs.decomp.c:97741-97808`,
   26100.9818; `winsider-refs.decomp.c:150147-...`, 29574): on the **destination** node, per entry moved:
-  `*(uint *)(param_4 + 8) = *(int *)(param_4 + 8) + (-4 - uVar2);` — +0x08 shrinks by `entry_len + 4`
-  (4 bytes for the new slot-table entry, `uVar2` bytes for the entry data) — the exact mirror image of
+  `arg4[+8] (u32) = arg4[+8] (u32) + (-4 - v2);` — +0x08 shrinks by `entry_len + 4`
+  (4 bytes for the new slot-table entry, `v2` bytes for the entry data) — the exact mirror image of
   the delete-side growth above.
 
 **+0x08 is free/remaining capacity in bytes for entry data plus the 4-byte-per-row slot/offset table** —
 confirmed directly by the arithmetic in all four writer functions, consistent in both builds.
 
 `CheckIndexHeaderRecurse` reads it only as a cross-check, never writes it: e.g.
-`26100.9818.c:177 if (*(uint *)(param_1 + 8) < uVar26) goto LAB_14007c8c4;` and the final leaf-path
+`26100.9818.c:177 if (arg1[+8] (u32) < v26) goto label@14007c8c4;` and the final leaf-path
 consistency test `26100.9818.c:302-304`
-`if (((param_1[0xc] != 0) || (*(uint *)(param_1 + 8) != uVar26)) || (*(uint*)(param_1+0x14) != uVar43)) goto FAIL;`
-(uVar26 there is the sum of hole/deleted-row sizes freed within the node, uVar43 the live-slot count —
+`if (((arg1[0xc] != 0) || (arg1[+8] (u32) != v26)) || (arg1[+0x14] (u32) != v43)) goto FAIL;`
+(v26 there is the sum of hole/deleted-row sizes freed within the node, v43 the live-slot count —
 i.e. the check demands +0x08 equal the *computed* free-space total and +0x14 equal the *computed*
 live-slot count, independently of the value init wrote).
 
@@ -178,23 +178,23 @@ live-slot count, independently of the value init wrote).
 
 - `RemoveOffsetEntries` (26100.9818, `refs.decomp.c:89468-89476`):
   ```
-  if ((param_1 != 0) && (param_2 != 0)) {
-    memmove(this + *(uint *)(this + 0x10) + param_2 * 4, this + *(uint *)(this + 0x10), param_1 << 2);
+  if ((arg1 != 0) && (arg2 != 0)) {
+    memmove(this + this[+0x10] (u32) + arg2 * 4, this + this[+0x10] (u32), arg1 << 2);
   }
-  *(ulong *)(this + 0x10) = *(int *)(this + 0x10) + param_2 * 4;   // +0x10 += remove_count*4
-  iVar1 = *(int *)(this + 0x14) - param_2;
-  *(int *)(this + 0x14) = iVar1;                                   // +0x14 -= remove_count
+  this[+0x10] (u32) = this[+0x10] (u32) + arg2 * 4;   // +0x10 += remove_count*4
+  v1 = this[+0x14] (u32) - arg2;
+  this[+0x14] (u32) = v1;                                   // +0x14 -= remove_count
   ```
   (29574's inlined `MarkIndexEntryDeleted`, `winsider-refs.decomp.c:165005-165008`, does the same:
   `memmove(this + *(this+0x10) + 4, this + *(this+0x10), count*4); *(this+0x10) += 4; *(this+0x14) -= 1;`)
 - `MmsMoveIndexEntriesLow` (26100.9818, `refs.decomp.c:97759-97761`; 29574,
   `winsider-refs.decomp.c:150166-150167`):
   ```
-  *(ulong *)(param_4 + 0x14) = *(int *)(param_4 + 0x14) + param_3;      // +0x14 += entries moved in
-  *(ulong *)(param_4 + 0x10) = *(int *)(param_4 + 0x10) + param_3 * -4; // +0x10 -= 4*entries moved in
+  arg4[+0x14] (u32) = arg4[+0x14] (u32) + arg3;      // +0x14 += entries moved in
+  arg4[+0x10] (u32) = arg4[+0x10] (u32) + arg3 * -4; // +0x10 -= 4*entries moved in
   ```
-  then for each moved entry it writes one new slot-table record at `param_4 + *(+0x10) + running_index*4`
-  (two u16s: the new in-node offset, and either `-1` or `(entry_field - *(longlong*)(param_4+0x18))` as
+  then for each moved entry it writes one new slot-table record at `arg4 + [+0x10] + running_index*4`
+  (two u16s: the new in-node offset, and either `-1` or `(entry_field - arg4[+0x18] (u64))` as
   the secondary field, per the +0x0D bit-8/property+0x2c-bit-2 gate described under Q4).
 
 **Conclusion: +0x10 is the byte offset, from the start of the node, where the slot/offset table begins,
@@ -208,8 +208,8 @@ re-`InitializeIndexHeader` call ever changes it).
 
 Each slot is 4 bytes: a little-endian u16 "entry offset within the node" at slot+0, and a second u16 at
 slot+2 used only when the stream/ADS cross-check (Q4, +0x0D bit 0x08) applies — this is directly visible
-in `CheckIndexHeaderRecurse`'s slot loop (`26100.9818.c:466-469` builds `p_Var42` from +0x10 and steps by
-4; `26100.9818.c:579` reads `*(ushort *)(p_Var41 + 2)` as the slot's second field) and in
+in `CheckIndexHeaderRecurse`'s slot loop (`26100.9818.c:466-469` builds `v42` from +0x10 and steps by
+4; `26100.9818.c:579` reads `v41[+2] (u16)` as the slot's second field) and in
 `MmsMoveIndexEntriesLow`'s per-entry write of the same two u16s.
 
 ### Q2: every test `CheckIndexHeaderRecurse` makes on the header, and who calls it
@@ -221,7 +221,7 @@ validation; **not settled whether 17134 has an equivalent node-header validator 
 within the files read.
 
 Sequential header-level tests (26100.9818.c line numbers; 29574.c is the same checks against
-`param_1[0]/[1]/[3]/[4]/[5]/[8]` since `param_1` is typed `uint*` there — verified identical at
+`arg1[0]/[1]/[3]/[4]/[5]/[8]` since `arg1` is typed `uint*` there — verified identical at
 `29574.c:49-77`):
 
 | line | test | effect |
@@ -231,7 +231,7 @@ Sequential header-level tests (26100.9818.c line numbers; 29574.c is the same ch
 | 71-73 | `+0x10 < +0x04` | fail |
 | 75-77 | `+0x20 < +0x10` | fail |
 | 79-81 | `(+0x20 − +0x10) < (+0x14 << 2)` | fail — slot table region must hold `+0x14` 4-byte slots |
-| 82-84 | `param_2 (buffer length passed in) < +0x20` | fail |
+| 82-84 | `arg2 (buffer length passed in) < +0x20` | fail |
 | 86-92 | +0x0D bit `0x01` clear ⇒ +0x0C must `== 0`; set ⇒ `(byte)(+0x0C−1) <= 0xf6` | fail otherwise (ties level-nonzero to the bit) |
 | 93-94 | `+0x04 > CmsVolume+0xcf4` (max node size for the volume) | fail |
 | 96-98 | `(+0x00 & 7) != 0` | fail — +0x00 (and by the equal-at-init relation, the header size) must be 8-byte aligned |
@@ -245,7 +245,7 @@ Who calls it (26100.9818, `refs.decomp.c`):
 - `CheckIndexRootRecurse` (`refs.decomp.c:108417-108448`) calls it at line 108440, after its own root-
   descriptor checks (Part B); `CheckIndexRootRecurse` is itself called (a) from `CheckPage` for the
   page's own root and (b) from **within** `CheckIndexHeaderRecurse`'s own entry-walk (line 448,
-  `driver_export/.../26100.9818.c:446`: `CheckIndexRootRecurse(p_Var41 + uVar23, uVar31, pSVar27, param_4)`)
+  `driver_export/.../26100.9818.c:446`: `CheckIndexRootRecurse(v41 + v23, v31, v27, arg4)`)
   for an **embedded root found as a row's value** — i.e. the two functions are mutually recursive, walking
   nested/embedded tables.
 
@@ -264,38 +264,38 @@ entry-walk calls `CheckIndexRootRecurse` for embedded roots (confirmed by the id
   reader of this offset was found in `node_header/`, `page_header/CheckPage`, or the
   `CheckIndexHeaderRecurse` body in either build. **Not settled by this code read** what, if anything,
   reads or changes +0x0E after init.
-- **+0x18** (u64): writer = `InitializeIndexHeader` (`= param_5`, caller-supplied — see below);
+- **+0x18** (u64): writer = `InitializeIndexHeader` (`= arg5`, caller-supplied — see below);
   `RemoveOffsetEntries`/inlined-`MarkIndexEntryDeleted` zero it when the node becomes empty/near-empty
   (Q4). `MmsMoveIndexEntriesLow` reads the **destination** node's +0x18 to compute each moved stream
   entry's secondary slot field:
   ```
   refs.decomp.c:97762-97773 (26100.9818):
-    if ((((*(uint *)(param_5 + 0x2c) & 2) == 0) || (((byte)param_4[0xd] & 8) == 0)) ||
-       ((*(ushort *)(_Dst + 8) & 2) != 0)) {
-      sVar3 = -1;
+    if ((((arg5[+0x2c] (u32) & 2) == 0) || ((arg4[0xd] & 8) == 0)) ||
+       ((_Dst[+8] (u16) & 2) != 0)) {
+      v3 = -1;
     } else {
-      uVar4 = ...;                                   // offset within the moved entry
-      sVar3 = *(short *)(_Dst + uVar4) - *(short *)(param_4 + 0x18);
+      v4 = ...;                                   // offset within the moved entry
+      v3 = [_Dst + v4] (u16) - arg4[+0x18] (u16);
     }
   ```
   `CheckIndexHeaderRecurse` reads +0x18 as the cross-check base for every slot's secondary field when
   +0x0D bit `0x08` and the owning property's `+0x2c` bit `0x02` are both set
   (`26100.9818.c:576-580`), and requires it to be **zero** when that bit is clear and the volume is
   `FormattedSinceVersion(0x30f)` (`26100.9818.c:584-588`; `29574` reproduces the same version-gated
-  zero-check in its tail block). Who supplies `param_5` into `InitializeIndexHeader` (the initial value
+  zero-check in its tail block). Who supplies `arg5` into `InitializeIndexHeader` (the initial value
   of +0x18): every caller found under Q3 except the split/schema-resize ones passes literal `0`
   (`DeleteIndexEntry`, `PopIndexRoot`, `PushIndexRoot`'s first call); `InsertWithBucketSplit`'s call also
   passes `0`. **Not settled by this read which call path ever initializes +0x18 to a non-zero value** —
   only the post-init mutation inside `MmsMoveIndexEntriesLow` (via a *separate* assignment to the slot's
   secondary field, not to +0x18 itself) and the zero-the-whole-field path in `RemoveOffsetEntries` were
-  found to touch it after creation; no call site passing a non-zero `param_5` was found in either build's
+  found to touch it after creation; no call site passing a non-zero `arg5` was found in either build's
   `node_header` or the grep'd call sites above.
 - **+0x24** (u32): writer = `InitializeIndexHeader` (`= 0`, both builds). No other writer found. Reader:
-  `CheckIndexHeaderRecurse` uses a **local** flag it names via `param_4` (the caller's scratch/context
+  `CheckIndexHeaderRecurse` uses a **local** flag it names via `arg4` (the caller's scratch/context
   block) at `+0x24`/`+0x25` of *that* context struct for an unrelated purpose — this is not the node
-  header's own +0x24 and should not be confused with it (the node header's `param_1 + 0x24` was not seen
+  header's own +0x24 and should not be confused with it (the node header's `arg1 + 0x24` was not seen
   read anywhere in the `CheckIndexHeaderRecurse` body; all `+0x24` accesses found inside that function are
-  on `param_4`, the caller-supplied check-context pointer, not on `param_1`, the node header). **Not
+  on `arg4`, the caller-supplied check-context pointer, not on `arg1`, the node header). **Not
   settled by this code read what consumes the node header's own +0x24** after it is zeroed at init.
 
 ---
@@ -304,13 +304,13 @@ entry-walk calls `CheckIndexRootRecurse` for embedded roots (confirmed by the id
 
 The `page + 0x50` idiom is directly confirmed in all three builds:
 - 26100.9818, `CmsCowRootComposite::CreateNewRoot`, `refs.decomp.c:102834`:
-  `*param_4 = (_SmsIndexRoot *)(*(longlong *)(*param_5 + 0x68) + 0x50);`
+  `*arg4 = ([*arg5 + 0x68] (u64) + 0x50);`
 - 26100.9818, `CmsBPlusTable::CheckPage`, `refs.decomp.c:108326`:
-  `puVar18 = (uint *)(piVar5 + 0x14);` where `piVar5 = *(int **)(param_1 + 0x68)` is the page's mapped
-  data pointer — `piVar5 + 0x14` on an `int*` is byte offset `0x50`.
+  `v18 = (v5 + 0x14);` where `v5 = arg1[+0x68]` is the page's mapped
+  data pointer — `v5 + 0x14` on an `int*` is byte offset `0x50`.
 - 17134, `CmsCowRootComposite::PrepareWriteRoot`,
-  `driver_export/table_root/PrepareWriteRoot/17134@1c00027c0.c`: `p_Var5 = (_SmsIndexRoot *)(local_res18 + 0x50);`
-  where `local_res18` is typed `_SmsPageHeader*` (one less pointer indirection than the 26100.x idiom —
+  `driver_export/table_root/PrepareWriteRoot/17134@1c00027c0.c`: `v5 = (tmp_res18 + 0x50);`
+  where `tmp_res18` is typed `_SmsPageHeader*` (one less pointer indirection than the 26100.x idiom —
   the page-header object type differs across these builds, but the `+0x50` offset to the root is the
   same).
 
@@ -332,12 +332,12 @@ located in 26100.x/29574 under this name, see note at the end of this section):
 (`driver_export/table_root/PrepareWriteRoot/17134@1c00027c0.c` and `.../17134@1c0004b80.c`), both contain
 the identical tail:
 ```
-if (*(short *)(*param_3 + 0x14) == 0) {
-  *(undefined2 *)(*param_3 + 0x14) = 2;
-  *(undefined2 *)(*param_3 + 0x16) = 0;
+if ([*arg3 + 0x14] (u16) == 0) {
+  [*arg3 + 0x14] (u16) = 2;
+  [*arg3 + 0x16] (u16) = 0;
 }
 ```
-`*param_3` is the pinned, on-disk root pointer (`page+0x50`, set a few lines earlier in the same function
+`*arg3` is the pinned, on-disk root pointer (`page+0x50`, set a few lines earlier in the same function
 from the just-pinned page). **+0x14 (u16) is lazily set to `2`, and +0x16 (u16) to `0`, the first time the
 root is prepared for a write while +0x14 is still `0`.** This runs on every call to `PrepareWriteRoot`
 (i.e. whenever the composite is about to modify its root page), not only at table creation.
@@ -345,13 +345,13 @@ root is prepared for a write while +0x14 is still `0`.** This runs on every call
 `CmsCowRootComposite::CreateNewRoot` (26100.9818, `refs.decomp.c:102810-102837`) formats a brand new
 *page-resident* root: it pins a fresh page (`CmsVolume::Pin(..., flags=7, ...)`, flag 7 observed
 elsewhere to mean "allocate/zero-fill new page"), then writes only to the in-memory composite object
-`this` (**not** demonstrably through `*param_4`, which is the actual `page+0x50` out-pointer and is
+`this` (**not** demonstrably through `*arg4`, which is the actual `page+0x50` out-pointer and is
 assigned but never dereferenced for a write in this function):
 ```
 this[0xd] = (CmsCowRootComposite)((byte)this[0xd] | 1);
 this[9]   = (CmsCowRootComposite)0x1;
-*(int *)(this + 0x18) = *(int *)(*param5 + 0x120) + -0x50;   // page_size - 0x50
-*param_4  = (_SmsIndexRoot *)(*(longlong *)(*param_5 + 0x68) + 0x50);
+this[+0x18] (u32) = [*param5 + 0x120] (u32) + -0x50;   // page_size - 0x50
+*arg4  = ([*arg5 + 0x68] (u64) + 0x50);
 ```
 Because a freshly `Pin`'d-with-format page is zero-filled by the formatter (`FormatPageHeaderInternal`,
 `refs.decomp.c:93867-93913`, zeroes bytes `0x00-0x4F` of the page but stops at the page **header**, i.e.
@@ -371,20 +371,20 @@ prove the on-disk root's own +0x09/+0x18 are written the same way for the plain 
 flagged here rather than asserted.
 
 `CmsBPlusTable::CreateIndex`, embedded-adopt path (26100.9818, `refs.decomp.c:102320-102400`), reads an
-**existing, on-disk** embedded root (`p_Var14`, computed as `row_entry + (u16 value-offset at
+**existing, on-disk** embedded root (`v14`, computed as `row_entry + (u16 value-offset at
 entry+0x0A)` — i.e. genuinely the bytes of an `_SmsIndexRoot` embedded in a row's value) and copies
 several of its fields into the owning `CmsBPlusTable` object's own cache fields:
 ```
-refs.decomp.c:102388   this[0xd4] = *(CmsBPlusTable *)(p_Var14 + uVar2 + 0xc);
-refs.decomp.c:102389   *(undefined8 *)(this + 0x30) = *(undefined8 *)(local_a8 + 0x20);
-refs.decomp.c:102390   *(undefined8 *)(this + 0x38) = *(undefined8 *)(local_a8 + 0x18);
-refs.decomp.c:102391   CVar16 = (CmsBPlusTable)(((byte)local_a8[8] & 4) << 3 | (byte)this[0xf] & 0xdf);
-refs.decomp.c:102392   this[0xf] = CVar16;
-refs.decomp.c:102393   this[0x10] = (CmsBPlusTable)(((byte)local_a8[8] & 8) * '\x02' | (byte)this[0x10] & 0xef);
-refs.decomp.c:102395   *(undefined2 *)(this + 0xd0) = *(undefined2 *)(local_a8 + 0x14);
-refs.decomp.c:102396   *(undefined2 *)(this + 0xd2) = *(undefined2 *)(local_a8 + 0x16);
+refs.decomp.c:102388   this[0xd4] = v14 + v2[+0xc];
+refs.decomp.c:102389   this[+0x30] (u64) = tmp_a8[+0x20] (u64);
+refs.decomp.c:102390   this[+0x38] (u64) = tmp_a8[+0x18] (u64);
+refs.decomp.c:102391   v16 = ((tmp_a8[8] & 4) << 3 | this[0xf] & 0xdf);
+refs.decomp.c:102392   this[0xf] = v16;
+refs.decomp.c:102393   this[0x10] = ((tmp_a8[8] & 8) * '\x02' | this[0x10] & 0xef);
+refs.decomp.c:102395   this[+0xd0] (u16) = tmp_a8[+0x14] (u16);
+refs.decomp.c:102396   this[+0xd2] (u16) = tmp_a8[+0x16] (u16);
 ```
-(`local_a8 == p_Var14`, the on-disk embedded root.) This is a **read**, not a write, of the root's
+(`tmp_a8 == v14`, the on-disk embedded root.) This is a **read**, not a write, of the root's
 +0x18, +0x08, +0x14, +0x16 (and the already-read +0x0C/+0x10 geometry pair, see Q8) — it establishes
 field *identity* (same offsets matter) rather than who writes them; the companion write side for these
 same fields on the page-resident path was not found beyond what `CreateNewRoot`/`PrepareWriteRoot`
@@ -405,19 +405,19 @@ on 26100.x/29574 under a different function name/shape**, or was restructured aw
 actually validates an `_SmsIndexRoot`-shaped blob, called both for the page's own root from `CheckPage`
 and for an embedded root found as a row's value from inside `CheckIndexHeaderRecurse`'s own entry walk).
 29574 body (`analysis/static/decompiled/insider_67a922ae/winsider-refs.decomp.c:36692-36710`,
-`param_1` typed `uint*`):
+`arg1` typed `uint*`):
 ```
-if (*(byte *)(param_4 + 0x22) < 3) {
-  uVar1 = (ushort)param_1[1];                                  // +0x04 (low u16)
-  if (0x27 < uVar1) {                                          // +0x04 > 0x27  (>= 0x28)
-    uVar2 = *param_1;                                          // +0x00 (u32)
-    uVar4 = (ulonglong)uVar2;
-    if (((((uVar1 < uVar2) && (*(uint *)(param_3 + 0x1c) <= uVar2 - uVar1)) &&
-         (uVar4 + 0x28 < (ulonglong)param_2)) &&
-        (((param_1[3] == *(ulong *)(param_3 + 0x10) && (param_1[4] == *(uint *)(param_3 + 0xc)))
-         || (param_3 = CmsSchemaTable::GetPropertyDef(..., param_1[3]), param_3 != NULL)))) &&
-       ((*(byte *)((longlong)param_1 + uVar4 + 0xd) & 2) != 0)) {
-      return CheckIndexHeaderRecurse((longlong)param_1 + uVar4, param_2 - uVar2, param_3, param_4);
+if (arg4[+0x22] (u8) < 3) {
+  v1 = arg1[1];                                  // +0x04 (low u16)
+  if (0x27 < v1) {                                          // +0x04 > 0x27  (>= 0x28)
+    v2 = *arg1;                                          // +0x00 (u32)
+    v4 = v2;
+    if (((((v1 < v2) && (arg3[+0x1c] (u32) <= v2 - v1)) &&
+         (v4 + 0x28 < arg2)) &&
+        (((arg1[3] == arg3[+0x10] (u32) && (arg1[4] == arg3[+0xc] (u32)))
+         || (arg3 = CmsSchemaTable::GetPropertyDef(..., arg1[3]), arg3 != NULL)))) &&
+       (([arg1 + v4 + 0xd] (u8) & 2) != 0)) {
+      return CheckIndexHeaderRecurse(arg1 + v4, arg2 - v2, arg3, arg4);
     }
   }
 }
@@ -444,8 +444,8 @@ checked against the live schema definition with a lookup-by-+0x0C fallback.
 Also confirmed independently at table creation/adopt time, `CmsBPlusTable::CreateIndex`
 (26100.9818, `refs.decomp.c:102321-102327`):
 ```
-if ((*(uint *)(p_Var14 + 0xc) == *(uint *)(*(longlong *)(this + 0x18) + 0x10)) &&
-   (*(uint *)(p_Var14 + 0x10) == *(uint *)(*(longlong *)(this + 0x18) + 0xc))) {
+if ((v14[+0xc] (u32) == [this[+0x18] (u64) + 0x10] (u32)) &&
+   (v14[+0x10] (u32) == [this[+0x18] (u64) + 0xc] (u32))) {
 ```
 — the same +0x0C-vs-X+0x10 / +0x10-vs-X+0xc crossed pairing, here against the owning table/volume
 object's own `+0x10`/`+0xc`, corroborating that +0x0C and +0x10 together form an identity/geometry pair
@@ -460,14 +460,14 @@ checked for agreement wherever the root is adopted.
 - **+0x14 / +0x16** (u16 pair): lazily defaulted by `PrepareWriteRoot` to `{2, 0}` (Q7, 17134 only).
   Tested at adopt time in `CmsBPlusTable::CreateIndex` (`refs.decomp.c:102401-102410`):
   ```
-  if (*(ushort *)(local_a8 + 0x16) < 0xff) {
-    if (*(ushort *)(local_a8 + 0x14) == (ushort)*(byte *)(*(longlong *)(param_1 + 8) + 0x58)) {
-      if (((byte)local_a8[8] & 2) != 0) { this[0xf] = (CmsBPlusTable)((byte)CVar16 | 4); }
+  if (tmp_a8[+0x16] (u16) < 0xff) {
+    if (tmp_a8[+0x14] (u16) == [arg1[+8] (u64) + 0x58] (u8)) {
+      if ((tmp_a8[8] & 2) != 0) { this[0xf] = (v16 | 4); }
     } else {
-      iVar7 = -0x3fffff45;
+      v7 = -0x3fffff45;
     }
   } else {
-    iVar7 = -0x3fffffce;
+    v7 = -0x3fffffce;
   }
   ```
   i.e. **+0x16 must be `< 0xFF`** (else fail `-0x3fffffce`), and **+0x14 must equal a byte read from the
@@ -480,9 +480,9 @@ checked for agreement wherever the root is adopted.
   `node+0x20` (the **embedded node's** own +0x20, i.e. `(root + root[0x00])` is the node, so `+0x20` there
   is the node-header field already covered in Part A), not the root descriptor's *own* +0x20:
   ```
-  refs.decomp.c:102326 (CreateIndex):  if (*(int *)(p_Var14 + (ulonglong)uVar2 + 0x20) + uVar2 < 0xffff) {
+  refs.decomp.c:102326 :  if ([v14 + v2 + 0x20] (u32) + v2 < 0xffff) {
   ```
-  (`uVar2 = *p_Var14` = root+0x00, so `p_Var14 + uVar2 + 0x20` = `(root + root[0x00]) + 0x20` = node+0x20;
+  (`v2 = *v14` = root+0x00, so `v14 + v2 + 0x20` = `(root + root[0x00]) + 0x20` = node+0x20;
   this checks `node_total_size + root_header_offset < 0xFFFF`, a packing-size sanity bound for an embedded
   root+node pair, not a read of the root's own +0x20 field.) **No direct read or write of the root
   descriptor's own +0x20 was found in this code read; not settled.**
@@ -491,12 +491,12 @@ checked for agreement wherever the root is adopted.
 
 - **+0x18**: the only concrete numeric write found is to the **in-memory composite object** at the same
   offset (`CmsCowRootComposite::CreateNewRoot`, `refs.decomp.c:102833`,
-  `*(int *)(this + 0x18) = *(int *)(*param_5 + 0x120) + -0x50;`, i.e. `page_size - 0x50` — the capacity
+  `this[+0x18] (u32) = [*arg5 + 0x120] (u32) + -0x50;`, i.e. `page_size - 0x50` — the capacity
   available after the fixed 0x50-byte page header; and the matching read in the `CreateIndex` "compact"
-  branch, `refs.decomp.c:102511`, `*(uint *)(local_a8 + 0x18) = *(int *)(local_a0 + 0x120) - 0x50;` on
+  branch, `refs.decomp.c:102511`, `tmp_a8[+0x18] (u32) = tmp_a0[+0x120] (u32) - 0x50;` on
   what that code's own typing makes the composite object again, not demonstrably the raw page bytes — see
   the Q7 caveat). The **on-disk** root's +0x18 is read, not written, in `CreateIndex`'s embedded-adopt
-  path (`refs.decomp.c:102389`, `*(undefined8 *)(this + 0x38) = *(undefined8 *)(local_a8 + 0x18);` —
+  path (`refs.decomp.c:102389`, `this[+0x38] (u64) = tmp_a8[+0x18] (u64);` —
   copied into the owning table object's own `+0x38` cache field). Taken together, **+0x18 behaves as a
   per-root capacity value equal to `(page or embedded-buffer size) − 0x50`**, set once when the root/page
   is created and read back at adopt/open time; this read found no insert/delete/split/merge path that
@@ -509,17 +509,17 @@ checked for agreement wherever the root is adopted.
 ### Build-difference note (17134 vs 26100.9818/29574), `CheckPage`
 
 17134's `CmsBPlusTable::CheckPage` (`driver_export/page_header/CheckPage/17134.c`, 258 bytes) is
-considerably coarser than the later builds': it reads only `uVar1 = *(uint *)(page+0x70-deref + 0x50)`
+considerably coarser than the later builds': it reads only `v1 = [page+0x70-deref + 0x50] (u32)`
 (root +0x00) and checks, depending on which of two checksum-compare branches is taken, either
-`uVar1 > 0x27` or `uVar1 > 7`, then `uVar1 + 0x28 < available_space`:
+`v1 > 0x27` or `v1 > 7`, then `v1 + 0x28 < available_space`:
 ```
-17134.c:21   uVar1 = *(uint *)(*(longlong *)(param_2 + 0x70) + 0x50);
-17134.c:22   if (iVar4 == 0) {
-17134.c:23     if (0x27 < uVar1) {
-17134.c:24       return ~-(uint)((ulonglong)uVar1 + 0x28 < (ulonglong)(iVar5 - 0x50)) & 0xc0000470;
+17134.c:21   v1 = [arg2[+0x70] (u64) + 0x50] (u32);
+17134.c:22   if (v4 == 0) {
+17134.c:23     if (0x27 < v1) {
+17134.c:24       return ~-(v1 + 0x28 < (v5 - 0x50)) & 0xc0000470;
 17134.c:25     }
-17134.c:26   } else if (7 < uVar1) {
-17134.c:27     return ~-(uint)((ulonglong)uVar1 + 0x28 < (ulonglong)(iVar5 - 0x50)) & 0xc0000470;
+17134.c:26   } else if (7 < v1) {
+17134.c:27     return ~-(v1 + 0x28 < (v5 - 0x50)) & 0xc0000470;
 17134.c:28   }
 ```
 It does **not** read +0x04, +0x0C, or +0x10, and does not call any node-header-recursion function by a
@@ -558,17 +558,17 @@ left as written (it is the reading's record), and the export's lines are, each r
 
 | Cited here | The export's line | Quote (start) |
 |---|---|---|
-| 26100.9818.c:576 | `node_header/CheckIndexHeaderRecurse/26100.9818.c` :552 | `if (((*(uint *)(param_3 + 0x2c) & 2) != 0) && (((byte)param_1[0xd] & 8) != 0))` |
-| 26100.9818.c:577 | :553 | `for (p_Var41 = p_Var42; ...` |
-| 26100.9818.c:579 | :568 | `if ((ulonglong)*(ushort *)(p_Var41 + 2) + *(longlong *)(param_1 + 0x18) != lVar35)` |
-| 26100.9818.c:580 | :569 | `goto LAB_14007c8c4;` (the one after :568; the label is the target of many lines) |
-| 26100.9818.c:586 | :575-576 | `(((byte)param_1[0xd] & 8) != 0 \|\| (bVar19 = CmsVolume::FormattedSinceVersion(this,0x30f), !bVar19))` |
-| 26100.9818.c:587 | :577 | `\|\| (*(longlong *)(param_1 + 0x18) == 0)))) &&` |
-| 17134.c:21 | `page_header/CheckPage/17134.c` :27 | `uVar1 = *(uint *)(*(longlong *)(param_2 + 0x70) + 0x50);` |
-| 17134.c:22 | :28 | `if (iVar4 == 0) {` |
-| 17134.c:23 | :29 | `if (0x27 < uVar1) {` |
-| 17134.c:24 | :30 | `return ~-(uint)((ulonglong)uVar1 + 0x28 < (ulonglong)(iVar5 - 0x50)) & 0xc0000470;` |
-| 17134.c:26 | :32-33 | `} else if (7 < uVar1) {` (two lines in the export) |
+| 26100.9818.c:576 | `node_header/CheckIndexHeaderRecurse/26100.9818.c` :552 | `if (((arg3[+0x2c] (u32) & 2) != 0) && ((arg1[0xd] & 8) != 0))` |
+| 26100.9818.c:577 | :553 | `for (v41 = v42; ...` |
+| 26100.9818.c:579 | :568 | `if (v41[+2] (u16) + arg1[+0x18] (u64) != v35)` |
+| 26100.9818.c:580 | :569 | `goto label@14007c8c4;` (the one after :568; the label is the target of many lines) |
+| 26100.9818.c:586 | :575-576 | `((arg1[0xd] & 8) != 0 \|\| (v19 = CmsVolume::FormattedSinceVersion(this,0x30f), !v19))` |
+| 26100.9818.c:587 | :577 | `\|\| (arg1[+0x18] (u64) == 0)))) &&` |
+| 17134.c:21 | `page_header/CheckPage/17134.c` :27 | `v1 = [arg2[+0x70] (u64) + 0x50] (u32);` |
+| 17134.c:22 | :28 | `if (v4 == 0) {` |
+| 17134.c:23 | :29 | `if (0x27 < v1) {` |
+| 17134.c:24 | :30 | `return ~-(v1 + 0x28 < (v5 - 0x50)) & 0xc0000470;` |
+| 17134.c:26 | :32-33 | `} else if (7 < v1) {` (two lines in the export) |
 | 17134.c:27 | :34 | `return ~-(uint)(...) & 0xc0000470;` |
 
 The decision items resting on these lines: 4.4, 4.5, 4.6 and 4.7 (the key-base test, export :552-577; the lead read

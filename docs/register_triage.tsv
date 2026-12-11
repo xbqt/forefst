@@ -19,3 +19,4 @@ GN_MISC_001	internal-only	a prior-work remark on format 3.2, outside the corpus
 GN_MISC_002	internal-only	a prior-work reference (format 1.2 read with EnCase)
 FS_OTBL_SA_008	internal-only	a driver call chain (RefsOpenFcbById) behind rows the pages cite
 MD_DATA_RA_026	internal-only	a defect of this project's reader, fixed in 1.10
+AP_REDO_044	internal-only	the value shapes of each redo opcode (counts, sizes, order): a reader's detail behind the pages' statement that values are read by their descriptors

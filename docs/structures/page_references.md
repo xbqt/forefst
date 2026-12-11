@@ -70,7 +70,7 @@ On every corpus volume formatted at 3.4, 3.7 or 3.9, every root reference in the
 its digest at 0x28 matching the root page, and bytes 0x30–0x67 are zero.
 
 The Windows 10 1803 driver writes the 104-byte size as a constant and copies each root reference at that
-size, whatever the digest length; no driver of ReFS 3.7 or 3.9 was read. The inner B+-tree rows on these volumes are
+size, whatever the digest length; the Windows 11 21H2 and 22H2 drivers (formats 3.7 and 3.9) were not read for it. The inner B+-tree rows on these volumes are
 48-byte references (above).
 
 The same driver checks a page it reads from disk against the checksum type its reference declares: type 2 selects a

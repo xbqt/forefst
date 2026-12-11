@@ -1,6 +1,11 @@
 # forefst 1.14.2 byte audit: the auditor's review
 
 Date: 2026-11-29. Addressed to Claude (Code); the maintainer decides after reading it.
+
+*Revised by the auditor on 2026-12-04 for publication, at the maintainer's request: in section 3.1 the quoted lines
+of decompiled driver code are replaced by a description of what they test; the citation is kept. No finding, figure
+or verdict is changed.*
+
 Package: `forefst-1.14.2-byte-audit.tar.gz`, 19,241,314 bytes, sha256
 `cc8510b85e946db5c21e32656c2977932e167d60d74e6abf7f9884feaceb1a72`; 3,876 files; `MANIFEST.tsv` verifies 3,875 of 3,875.
 Companion files: `forefst-1.14.2-AUDITOR_NOTES.md` (verdict and note on each of the 77 items, in the template's form)
@@ -69,17 +74,15 @@ meaning not decoded". 4.5 gives where +0x18 is non-zero and when it is cleared, 
 **The driver, in the package's own export.** `CheckIndexHeaderRecurse`, 26100.9818 :552-577 (the same test in
 26100.8115 :742-766):
 
-```c
-if (((*(uint *)(param_3 + 0x2c) & 2) != 0) && (((byte)param_1[0xd] & 8) != 0)) {      // schema flag 0x2, node bit 0x8
-  for (p_Var41 = p_Var42; p_Var41 != p_Var42 + uVar30 * 4; p_Var41 = p_Var41 + 4) {    // each key-index entry
-    uVar23 = *(ushort *)p_Var41;                                                       // low u16: the row's offset
-    ... lVar35 = the row's u64 at its key offset   (row flag 0x40: the u64 at row + 0xC; row flag 0x2: -1)
-    if ((ulonglong)*(ushort *)(p_Var41 + 2) + *(longlong *)(param_1 + 0x18) != lVar35) goto fail;
-  }
-  if ((param_1[0xc] != 0) && (*(short *)(p_Var42 + uVar30 * 4 + 2) != -1)) goto fail;  // inner node: next entry 0xFFFF
-}
-if (... || (param_1[0xd] & 8) != 0 || !FormattedSinceVersion(this, 0x30f) || *(longlong *)(param_1 + 0x18) == 0) ...
-```
+In words (the decompiled lines are not reproduced in this published copy):
+
+1. The test runs when the table's schema carries flag 0x2 and the node's byte +0x0D has bit 0x8.
+2. For each key-index entry, the low 16 bits give the row's offset. The function takes the row's u64 at its key
+   offset (row flag 0x40: the u64 at row + 0x0C; row flag 0x2: -1). It fails unless the entry's upper 16 bits plus
+   the node's +0x18 equal that value.
+3. After the loop, on an inner node (+0x0C non-zero), it fails unless the upper 16 bits of the next entry are 0xFFFF.
+4. The condition that follows the test has, among its alternatives: bit 0x8 of +0x0D set; `FormattedSinceVersion`
+   false for 0x30F; +0x18 equal to 0.
 
 So on a node that carries bit 0x8, **the upper u16 of each key-index entry plus node +0x18 must equal the first u64
 of the row's key**: +0x18 is the base of the keys on the page, and each index entry carries its key's distance from
@@ -101,7 +104,7 @@ Example, the page 4.6 quotes (`win11refstestmftecmd` root 1, image offset 0x23a0
 row 1 has key 0x33fff and index entry upper half 0xc001; 0x27ffe + 0xc001 = 0x33fff. Row 2 has no key (flag 0x2) and
 0xFFFF. On the 3.4 witness pages (`win10refsmini` roots 1 and 12: +0x0D 0x06, +0x18 0) every upper half is 0xFFFF.
 
-**Limits of what I read.** I did not resolve the loop bound (`uVar30`): as decompiled, a row with flag 0x2 inside the
+**Limits of what I read.** I did not resolve the loop bound: as decompiled, a row with flag 0x2 inside the
 loop would fail the equality, and on disk the two such rows are the last entry of an inner page, which the test after
 the loop requires to be 0xFFFF -- so the loop probably stops before it. I did not read the writers
 (`MmsMoveIndexEntriesLow`, which the second reading names). The row flag 0x40 case has no instance on the samples.

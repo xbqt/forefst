@@ -75,24 +75,16 @@ page in memory is unchanged. Copy-on-write happens when that page is written: it
 The reason recovery can be redo-only is therefore on disk: a changed page is written to new clusters, so the last
 checkpoint's tree is still intact after a crash, and recovery only has to replay forward.
 
-```c
-// MsUpdateDataWithRoot (refs.sys, Windows 11 24H2) — thin dispatcher into the virtual table method
-void MsUpdateDataWithRoot(CmsTransactionContext *param_1, CmsBPlusTable *param_2, ...)
-{
-    if (*(code **)(*(longlong *)param_2 + 0x10) == CmsBPlusTable::UpdateDataWithRoot)
-        CmsBPlusTable::UpdateDataWithRoot(param_2,param_1,param_3,param_4,param_5,param_6);
-    else
-        (**(code **)(*(longlong *)param_2 + 0x10))(param_2);
-}
-```
+```text
+MsUpdateDataWithRoot (Windows 11 24H2)
+    call the table's own UpdateDataWithRoot      # a virtual method; for a B+-tree: CmsBPlusTable::UpdateDataWithRoot
 
-```c
-// CmsBPlusTable::UpdateDataWithRoot (refs.sys, Windows 11 24H2, excerpt)
-pSVar4 = AllocateUndo(this,param_1,0xc,uVar7,param_3,param_4, ...);   // undo record, in memory
-if (pSVar4 == 0) { lVar3 = -0x3fffff66; goto LAB_exit; }             // no undo record: return, page unchanged
-lVar3 = CmsTransactionContext::AddRedoRecord(param_1,this,4, ...);    // redo record (skipped for an unlogged table)
-FormatUndoRecord(this,param_1,pSVar4,0,pvVar9,param_3,param_4);       // the undo record keeps the old bytes
-memcpy(pvVar9 + param_4,param_2,param_3);                             // the new bytes go into the pinned page
+CmsBPlusTable::UpdateDataWithRoot (excerpt)
+    undo = AllocateUndo(...)                     # an undo record, in memory
+    if there is none: return an error            # the page is not changed
+    AddRedoRecord(transaction, table, 4, ...)    # the redo record (none for an unlogged table)
+    FormatUndoRecord(undo, the old bytes)        # the undo record keeps the old bytes
+    copy the new bytes into the pinned page, at the offset given
 ```
 
 ## What CoW leaves on disk

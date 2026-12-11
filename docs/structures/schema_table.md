@@ -126,9 +126,14 @@ table of its own, in its `$DATA` record.
 The driver picks the file, directory and data-stream ids when it mounts the volume, from the volume's format version.
 
 - A new object gets the ids of the volume's format.
-- An object created under an older format keeps its old id until it is opened on a volume of format 3.6 or later. The
-  driver then moves its table to the current id: it rewrites the id, or re-keys the table's rows when the key format
-  changed.
+- An object created under an older format keeps its old id until **a mount that is not write-protected** opens it on a
+  volume of format 3.6 or later. The driver then moves its table to the current id: it rewrites the id, or re-keys the
+  table's rows when the key format changed, and it writes no time (read on the Windows 11 24H2 driver; in our tests the converted directories kept their times and their rows'
+  values byte for byte, and listing a directory converted that directory but not the directories listed in it). Only the new
+  root page's checkpoint clock and, while the log holds it, the conversion's log record date it. In the driver's code
+  (read on Windows 11 24H2 and the first Insider build; not tested on a write-protected device), a mount of a device
+  that answers "write-protected" (a write blocker that does so, for example) converts nothing; by that reading a
+  converted object's key form shows that a writable mount opened it after the upgrade, not that it was written to.
 - So a volume upgraded from 3.4 to 3.14 holds both: on the upgraded volumes measured, file records and directory own
   rows still carry an older id.
 
@@ -190,8 +195,8 @@ the stream-set schemas 0x120 / 0x1A0 (why they differ is not read). `u32[7]` is 
 
 The measurements and readings behind the text:
 
-- The roles: the mount's three slots (file, data stream, directory) set by format version in `RefsMountVolume`, on
-  every driver build read (Windows 10 1803 to an Insider build); the upgrade on open in `OpenRefsObjectForFcb` (Windows 11 24H2); 0x140 created for
+- The roles: the mount's three slots (file, data stream, directory) set by format version in `RefsMountVolume`, in
+  Windows 10 1803, Windows 11 24H2 and the first Insider build; the upgrade on open in `OpenRefsObjectForFcb` (Windows 11 24H2); 0x140 created for
   OID 0x530 by `RefsSecurityInitialize`, 0x150 / 0x160 by `InitializeVolumeInfoTable` / `InitializeReparseIndexTable` (Windows 11 24H2);
   0x110 / 0x120 / 0x170 used by Windows 10 1803 only without the boot-sector flag 0x04.
 - On disk: every record of the test volumes carries its format's id, the older ids

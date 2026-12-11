@@ -667,7 +667,7 @@ def _r4_classify(sc, form, lines, names):
                     sc.rec_keys.add(m.group(2))
             continue                                   # stdout carries the export; a statement goes to stderr
         if form == ("usn",):
-            if ln.startswith("  Top files by record count:"):
+            if ln.startswith("  Top objects by record count"):   # identity audit W04 (1.14.3): by FileRef
                 in_top = True
                 sc.statements.append(ln)
                 continue
@@ -796,6 +796,22 @@ def _survivors_claimed_above(sentences, tail):
         if [n for n in ns if n > tail]:
             out.append(s)
     return out
+
+
+# J.5 (A) (1.14.3): `details` names the record a LastUsn lands on when it is another file's, always labelled so: the text
+# line "(the change journal's record at this USN is another file's: NAME, REF, TIME)" and the JSON block "USNRecord"
+# with "AtThisUSN": "another file's" (its name, ObjectRef, time; never its reason). Only that labelled form is allowed.
+# The JSON shape (the other file's ObjectRef / FileName / Timestamp inside `USNRecord`, told apart by `AtThisUSN`) is
+# the MAINTAINER'S DECISION F16 (2026-12-06, after the auditor proposed renaming them `OtherFile`), not a test fix: the
+# 60 guard cases were updated to it, and they still fail any mention of the other file outside this labelled form.
+_LABELLED_OTHER = re.compile(
+    r"\(the change journal's record at this USN is another file's: [^\n]*\)"   # to the line's last ')': names may hold one
+    r"""|"USNRecord"\s*:\s*\{[^{}]*"AtThisUSN"\s*:\s*"another file's"[^{}]*\}""")
+
+
+def _strip_labelled_other(text):
+    """The text without J.5 (A)'s labelled presentation of another file's record (see _LABELLED_OTHER)."""
+    return _LABELLED_OTHER.sub("", text)
 
 
 def _other_record_shown(text, rec):
@@ -1609,6 +1625,7 @@ def test_s2_guard_details_does_not_attach_another_files_record(case, fmt):
     _keep(r.rc == 0 and named, "details must still describe the object" + r.ctx(rel))
     _keep(re.search(r"(?i)(?<![0-9a-z])(?:%d|0x%x)(?![0-9a-z])" % (usn, usn), text) is not None,
           "details must still show the pointer %d" % usn + r.ctx(rel))
+    text = _strip_labelled_other(text)      # J.5 (A): another file's record, labelled as such, is allowed
     assert rec_name.lower() not in text.lower(), (
         "%s: the record at USN %d belongs to %r (another file, another instance or numbering) and is attributed to "
         "this file" % (path_in_vol, usn, rec_name)) + r.ctx(rel)
@@ -3112,9 +3129,10 @@ def test_g3_matchers_accept_corrected_wording_and_reject_todays_lines():
     und = "  %-23s  %-5s  %-10s  %-26s  %s" % ("(undated)", "MLog", "—", "Restart…", "RENAME")
     sc = _r4_classify(_Scan(), ("timeline",), [ev, und, "  the journal restarted at 2026-05-11 10:37:29"], {})
     assert sc.statements == ["  the journal restarted at 2026-05-11 10:37:29"], sc.statements
-    sc = _r4_classify(_Scan(), ("usn",), ["  Top files by record count:", "    RestartAgent.exe     12", "",
+    _top = "  Top objects by record count (FileRef, records, the names its records carry):"
+    sc = _r4_classify(_Scan(), ("usn",), [_top, "    0x701:0x2                   12  RestartAgent.exe", "",
                                           "  Unique filenames:    5"], {})
-    assert sc.statements == ["  Top files by record count:", "", "  Unique filenames:    5"], sc.statements
+    assert sc.statements == [_top, "", "  Unique filenames:    5"], sc.statements
     sc = _r4_classify(_Scan(), ("usn", "--json"), ['  "Records": [', '      "USN": 1,', '      "instance": "earlier"'], {})
     assert sc.keys == {(2, "Records"), (6, "USN"), (6, "instance")} and sc.rec_keys == {"USN", "instance"} \
         and not sc.statements

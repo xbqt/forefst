@@ -38,25 +38,25 @@ of 4 (see test below).
 **Write**, `CmsBPlusTable::CreateIndex`, 17134, file
 `analysis/reports/v1.14.2/driver_export/table_root/CreateIndex/17134@1c00415b0.c`:
 
-- line 141: `*(uint *)local_78 = *(int *)(*(longlong *)(this + 0x18) + 0x1c) + 0x28;`
-  (`local_78` is typed `_SmsIndexRoot *`, i.e. the descriptor pointer; this stores a u32 at desc+0x00.)
-- line 181 (same function, same path): `p_Var23 = (_SmsIndexHeader *)(local_78 + *(uint *)local_78);`
-  (`p_Var23` is typed `_SmsIndexHeader *`, the node header pointer.)
+- line 141: `[tmp_78] (u32) = [this[+0x18] (u64) + 0x1c] (u32) + 0x28;`
+  (`tmp_78` is typed `_SmsIndexRoot *`, i.e. the descriptor pointer; this stores a u32 at desc+0x00.)
+- line 181 (same function, same path): `v23 = (tmp_78 + [tmp_78] (u32);`
+  (`v23` is typed `_SmsIndexHeader *`, the node header pointer.)
 
 **Read**, `CmsCompositeBase::FindIndexHeaderInPage`, build 26100.9818, file
 `analysis/reports/v1.14.2/driver_export/node_header/FindIndexHeaderInPage/26100.9818.c`, lines 41-44:
 
 ```
-if (*(CmsCompositeBase **)(*(longlong *)(param_2 + 0x60) + 0x70) == this) {
-    p_Var4 = (_SmsIndexHeader *)
-             ((ulonglong)*(uint *)(*(longlong *)(param_2 + 0x68) + 0x50) +
-             *(longlong *)(param_2 + 0x68) + 0x50);
+if ([arg2][+0x60] (u64) + 0x70) == this) {
+    v4 = (_SmsIndexHeader *)
+             ([arg2[+0x68] (u64) + 0x50] (u32) +
+             arg2[+0x68] (u64) + 0x50);
 }
 ```
 
-Here `param_2` is the `SmsPage *`, `*(longlong*)(param_2+0x68)` is the page's mapped data buffer
-(call it `pageBase`). `*(uint *)(pageBase + 0x50)` reads the u32 at page+0x50 — exactly R1 — and the
-function's result is `pageBase + 0x50 + R1`. Width: 4 bytes (`*(uint *)` cast) in both citations.
+Here `arg2` is the `SmsPage *`, `arg2[+0x68] (u64)` is the page's mapped data buffer
+(call it `pageBase`). `pageBase[+0x50] (u32)` reads the u32 at page+0x50 — exactly R1 — and the
+function's result is `pageBase + 0x50 + R1`. Width: 4 bytes (`*` cast) in both citations.
 
 Two independent functions, two different builds (17134 and 26100.9818), one on the "create new root"
 side and one on the generic "find the node header given a page" side, agree on the same read/write
@@ -125,13 +125,13 @@ table's root bucket) but not a byte-level breakdown of that region, since that g
 **Write**, `CmsBPlusTable::CreateIndex`, 17134, same file as above, lines 167-169:
 
 ```
-uVar7 = 0x28;
-*(uint *)(local_78 + 0xc) = *(uint *)(*(longlong *)(this + 0x18) + 0x10);
-*(uint *)(local_78 + 0x10) = *(uint *)(*(longlong *)(this + 0x18) + 0xc);
+v7 = 0x28;
+tmp_78[+0xc] (u32) = [this[+0x18] (u64) + 0x10] (u32);
+tmp_78[+0x10] (u32) = [this[+0x18] (u64) + 0xc] (u32);
 ```
 
-`local_78 + 0x10` is desc+0x10 = R2; it is assigned from `*(this+0x18 + 0xc)` (a per-table/schema field),
-width u32 (`*(uint *)` cast). Note the companion field desc+0x0C is assigned, in the same two lines, from
+`tmp_78 + 0x10` is desc+0x10 = R2; it is assigned from `*(this+0x18 + 0xc)` (a per-table/schema field),
+width u32 (`*` cast). Note the companion field desc+0x0C is assigned, in the same two lines, from
 the *other* schema offset (`this+0x18+0x10`) — the two source offsets are swapped relative to the two
 destination offsets.
 
@@ -139,10 +139,10 @@ destination offsets.
 `CmsCowRootComposite::PinRoot` at line 266-274, as opposed to the "create new root" branch above):
 
 ```
-if ((*(uint *)(local_78 + 0xc) != *(uint *)(*(longlong *)(this + 0x18) + 0x10)) ||
-   (*(uint *)(local_78 + 0x10) != *(uint *)(*(longlong *)(this + 0x18) + 0xc))) {
-  lVar6 = -0x3ffffff3;
-  goto LAB_1c004198d;
+if ((tmp_78[+0xc] (u32) != [this[+0x18] (u64) + 0x10] (u32)) ||
+   (tmp_78[+0x10] (u32) != [this[+0x18] (u64) + 0xc] (u32))) {
+  v6 = -0x3ffffff3;
+  goto label@1c004198d;
 }
 ```
 
@@ -151,11 +151,11 @@ i.e. a mismatch here makes `CreateIndex` reject the existing on-disk root outrig
 
 **Cross-build confirmation**, `CmsBPlusTable::CreateIndex`, build 26100.9818, file
 `analysis/reports/v1.14.2/driver_export/table_root/CreateIndex/26100.9818@140075b10.c`, lines 103-104
-(same shape, different local variable name `p_Var14` for the descriptor pointer):
+(same shape, different local variable name `v14` for the descriptor pointer):
 
 ```
-if ((*(uint *)(p_Var14 + 0xc) == *(uint *)(*(longlong *)(this + 0x18) + 0x10)) &&
-   (*(uint *)(p_Var14 + 0x10) == *(uint *)(*(longlong *)(this + 0x18) + 0xc))) {
+if ((v14[+0xc] (u32) == [this[+0x18] (u64) + 0x10] (u32)) &&
+   (v14[+0x10] (u32) == [this[+0x18] (u64) + 0xc] (u32))) {
 ```
 
 Same two offsets (desc+0xC, desc+0x10), same two schema source offsets (this+0x18+0x10, this+0x18+0xc),

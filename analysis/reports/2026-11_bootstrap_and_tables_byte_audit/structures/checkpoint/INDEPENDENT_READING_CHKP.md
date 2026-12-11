@@ -7,7 +7,7 @@ throughout: **17134** (v3.4), **26100.9818** (v3.14), **29574** (Insider v3.14+)
 citations are to files under `analysis/reports/v1.14.2/driver_export/chkp/`,
 `.../driver_export/page_header/`, `.../driver_export/supb/`, or
 `analysis/static/decompiled/<dir>/*.decomp.c`. Offsets are byte offsets into the
-`SmsCheckpointRecord`/`_SmsCheckpointRecord` structure (`param_1`) unless stated otherwise.
+`SmsCheckpointRecord`/`_SmsCheckpointRecord` structure (`arg1`) unless stated otherwise.
 
 ---
 
@@ -26,7 +26,7 @@ and a few newer fields differ.
 
 **+0x60 (8B), +0x68 (8B), +0x70 (8B)** — copied verbatim from three `CmsVolume` fields that
 `ReadLatestCheckpoint` fills in from the previously-chosen on-disk checkpoint (see Q5):
-- 17134: `*(undefined8*)(param_1+0x60)=*(undefined8*)(this+0x670)` /
+- 17134: `arg1[+0x60] (u64)=this[+0x670] (u64)` /
   `+0x68 = this+0x678` / `+0x70 = this+0x690`
   (`chkp/FormatCheckpointRecord/17134.c:42,44,45`).
 - 26100.9818: `+0x60 = this+0x7f0`, `+0x68 = this+0x7f8`, `+0x70 = this+0x810`
@@ -34,23 +34,23 @@ and a few newer fields differ.
 - 29574: `+0x60 = this+0x840`, `+0x68 = this+0x848`, `+0x70 = this+0x860`
   (`chkp/FormatCheckpointRecord/29574.c:45-47`).
 - +0x60 is confirmed to be the volume's **current checkpoint virtual clock**: on 26100.9818,
-  `CmsVolume::GetCurrentCheckpointVirtualClock` is simply `return *(__int64*)(this+0x7f0);`
+  `CmsVolume::GetCurrentCheckpointVirtualClock` is simply `return this[+0x7f0] (u64);`
   (`win11_26100_9818_7113ffc2/refs.decomp.c:151262-151266`), the same field FormatCheckpointRecord
   reads for +0x60, and `FormatSuperPageHeader` calls that same accessor to fill the *page header's*
   own clock field at +0x10 (see Q6). This is also the field `ChooseCheckpointRecord`/
   `ChooseCheckpointRecord<0>` compare (see Q5).
 
-**+0x90 (4B, int)** — table-root count: `*(int*)(param_1+0x90) = iVar1 + 0xd`, where `iVar1` is a
+**+0x90 (4B, int)** — table-root count: `arg1[+0x90] (u32) = v1 + 0xd`, where `v1` is a
 cached "extra table" count on the volume (17134 `this+0x6b8`, 26100.9818 `this+0x840`, 29574
-`this+0x890`). `0xd` = 13 fixed roots; `iVar1` extra per-table roots beyond the fixed 13.
+`this+0x890`). `0xd` = 13 fixed roots; `v1` extra per-table roots beyond the fixed 13.
 (`.../17134.c:47-48`, `.../26100.9818.c:50-51`, `.../29574.c:48-49`.)
 
 **+0x54 (2B)**, **+0x56 (2B)** — a version-byte pair, zero-extended from single bytes of the
 volume's cached format-version fields:
-- 17134: `*(undefined2*)(param_1+0x54)=*(undefined2*)(this+0x6bc)`;
-  `+0x56 = *(undefined2*)(this+0x6be)` (`17134.c:49-50`) — here both are copied as full 16-bit
+- 17134: `arg1[+0x54] (u16)=this[+0x6bc] (u16)`;
+  `+0x56 = this[+0x6be] (u16)` (`17134.c:49-50`) — here both are copied as full 16-bit
   values from `this`, not truncated bytes.
-- 26100.9818 / 29574: `*(ushort*)(param_1+0x54) = (ushort)(byte)this[...]` for the **major**
+- 26100.9818 / 29574: `arg1[+0x54] (u16) = this[...]` for the **major**
   version byte and `+0x56 = (ushort)(byte)this[...+1]` for the **minor** byte — i.e. each is a
   single byte, zero-extended to 16 bits (`26100.9818.c:52-53`, `29574.c:50-51`). These are read
   back by `ReadLatestCheckpoint` against the *different* field `+0x50/+0x52` (see Q6) — **+0x54/
@@ -65,9 +65,9 @@ volume's cached format-version fields:
 **+0x58 (4B)** — offset, within the record, of the record's own **self-descriptor**
 (a `LcnWithChecksum`-sized trailer checksummed/verified by
 `ComputeOrVerifySelfChecksumBlock<SmsCheckpointRecord>`, see Q4). On 17134 this is folded into a
-single computed value (`uVar8 = round8((iVar1+0xd)*4+0xb) + 0x98`, written at `17134.c:53-55`); on
+single computed value (`v8 = round8((v1+0xd)*4+0xb) + 0x98`, written at `17134.c:53-55`); on
 26100.9818/29574 it is written together with +0x5c as one 8-byte store:
-`*(ulonglong*)(param_1+0x58) = CONCAT44(size+7, offset) & 0xfffffff8ffffffff` — low dword
+`arg1[+0x58] (u64) = (size+7: offset) & 0xfffffff8ffffffff` — low dword
 (+0x58) = offset, high dword (+0x5c) = size rounded down to a multiple of 8
 (`26100.9818.c:63`; `29574.c:64`, where it's split into two plain stores). The byte at
 `offset+0x22` (i.e. `(CHKP+0x58 value)+0x22`) is stamped with the **checksum-algorithm selector**:
@@ -88,17 +88,17 @@ then populated** (26100.9818/29574 only; 17134 does not pre-zero, it copies/over
 entry unconditionally):
 - `memset(_Dst,0,size)` (`26100.9818.c:126`; `29574.c:137`), then
 - if the table's cached root pointer is NULL, **or** `idx==4` and volume flag `0x4000` is set
-  (the special-cased root 4, matching CLAUDE.md's "uVar8==4" note), the first 32 bytes are stamped
+  (the special-cased root 4, matching CLAUDE.md's "v8==4" note), the first 32 bytes are stamped
   with the sentinel `0xFFFFFFFFFFFFFFFF` ×4 (`26100.9818.c:127-132`; `29574.c:138-143`; 17134 copies a
   static `MsUnusedLcnWithChecksumAndBuffer` object instead, `17134.c:96-97,112-129`);
 - otherwise `memmove`s `declared_size+0x28` bytes from the table's cached row (`+0x70`→`+0x20`) into
   the root slot (`26100.9818.c:133-137`; `29574.c:144-148`).
 
 **+0x88 (4B offset), +0x8C (4B size)** — the optional caller-supplied blob (the "user payload"):
-- 17134: `param_3`/`param_2` are a raw `(void* ptr, ulong size)` pair. If size is 0, both +0x88 and
+- 17134: `arg3`/`arg2` are a raw `(void* ptr, ulong size)` pair. If size is 0, both +0x88 and
   +0x8C are zeroed (`17134.c:65-67`); else +0x88=offset (end of the root-offset table region),
   +0x8C=size, and the bytes are `memcpy`'d in (`17134.c:69-74`).
-- 26100.9818 / 29574: `param_3` is a 3-word `utl::optional<span<byte>>` (`ptr, size, has_value`).
+- 26100.9818 / 29574: `arg3` is a 3-word `utl::optional<span<byte>>` (`ptr, size, has_value`).
   If `has_value==0`, only +0x88 is zeroed (`26100.9818.c:77-80`; `29574.c:76-80`); else +0x88/+0x8C
   are set and the bytes `memmove`'d in (`26100.9818.c:81-86`; `29574.c:81-89`). (This is the same
   blob later read back by `SmsCheckpointRecord::GetUserPayload`, see Q5.)
@@ -119,15 +119,15 @@ entry unconditionally):
   `CmsRollbackProtection::GetInfoAsBinaryBlobToPersist` and `memmove`'d in just like the user
   payload (`26100.9818.c:87-104`; `29574.c:90-109`).
 - 29574 only: a second, separate check of the same `VersionCheck(this,0x30d)` condition then calls
-  `CmsVolumeAttestation::CreateEmptyHmacStructure(..., param_1, local_res8)`, which writes an HMAC
-  structure at the running cursor `local_res8[0]` and advances it (`29574.c:111-116`). **This call
+  `CmsVolumeAttestation::CreateEmptyHmacStructure(..., arg1, tmp_res8)`, which writes an HMAC
+  structure at the running cursor `tmp_res8[0]` and advances it (`29574.c:111-116`). **This call
   does not exist in the 26100.9818 FormatCheckpointRecord body at all** — it is Insider-build-only
   in the three builds read here. No fixed named offset for this structure was identified in this
   decompilation (it is addressed only through the running cursor variable); not settled by the code
   read.
 
 **Extra ("beyond the fixed 13") table roots**, for `idx = 0xD .. count-1` when
-`*(uint*)(param_1+0x90) > 0xD`: each entry's offset is recorded via `GetGlobalTableOffset(idx)`
+`arg1[+0x90] (u32) > 0xD`: each entry's offset is recorded via `GetGlobalTableOffset(idx)`
 and the entry (`declared_size+0x28` bytes, 8-byte aligned) is `memmove`'d in from a
 volume-cached array of extra-table cache entries (17134 `this+0x6b0`, `17134.c:131-144`; 26100.9818
 `this+0x838`, `26100.9818.c:141-154`; 29574 `this+0x888`, `29574.c:151-164`). This array is the one
@@ -142,13 +142,13 @@ populated at mount time by `ReadLatestCheckpoint` (see Q5) and kept current ther
 volume's `Checkpoint` routine, immediately followed by `FormatPageHeader`/`FormatSuperPageHeader`
 over the same buffer and then a self-checksum compute:
 - 17134: `CmsVolume::Checkpoint` (`win10_e38fe4ac/refs_win10.decomp.c:54280` function header),
-  `FormatCheckpointRecord(this,*(_SmsCheckpointRecord**)(this+0x5a8),local_f8,local_160);` at
+  `FormatCheckpointRecord(this,this[+0x5a8],tmp_f8,tmp_160);` at
   line 54635, followed by `FormatPageHeader(...)` at line 54637 and
   `ComputeOrVerifySelfChecksumBlock(...)` at line 54647-54653.
 - 26100.9818: `CmsVolume::Checkpoint` (`win11_26100_9818_7113ffc2/refs.decomp.c:6012`),
-  `FormatCheckpointRecord(this,*(undefined8*)(this+0x6c8),&local_78);` at line 6473, followed by
-  `FormatSuperPageHeader(this,*(_SmsPageHeader**)(this+0x6c8),*p_Var33,0x504b4843);` at line 6474.
-- 29574: same shape, `FormatCheckpointRecord(this,*(undefined8*)pCVar20,&local_58);` at
+  `FormatCheckpointRecord(this,this[+0x6c8] (u64),&tmp_78);` at line 6473, followed by
+  `FormatSuperPageHeader(this,this[+0x6c8],*v33,0x504b4843);` at line 6474.
+- 29574: same shape, `FormatCheckpointRecord(this,[v20] (u64),&tmp_58);` at
   `insider_67a922ae/winsider-refs.decomp.c:138131` (caller function not separately re-derived in
   this reading beyond confirming the call site; the pattern matches the other two builds).
 
@@ -160,9 +160,9 @@ per checkpoint.
 **Allocation (17134, traced in full; this is the mount routine `CmsVolume::Start`,
 `win10_e38fe4ac/refs_win10.decomp.c:55044`):**
 ```
-*(uint *)(this + 0x5a0) = (*(uint*)(this+0xb3c) >> shift) << shift;   // cluster-rounded page size
-lVar6 = ExAllocatePoolWithTag(0x200);                                  // tag 'MSPi' elsewhere
-*(longlong *)(this + 0x5a8) = lVar6;                                   // the buffer pointer
+this[+0x5a0] (u32) = (this[+0xb3c] (u32) >> shift) << shift;   // cluster-rounded page size
+v6 = ExAllocatePoolWithTag(0x200);                                  // tag 'MSPi' elsewhere
+this[+0x5a8] (u64) = v6;                                   // the buffer pointer
 ```
 (`refs_win10.decomp.c:55135-55142`), i.e. one page-sized (`this+0x5a0` = a rounded multiple of the
 cluster size) pool allocation, kept at `this+0x5a8` for the volume's lifetime. It is then
@@ -175,17 +175,17 @@ checkpoint to disk; it exists only until `ReadLatestCheckpoint` overwrites it.
 `win10_e38fe4ac/refs_win10.decomp.c:45340-45573`):** after choosing the winning on-disk copy (see
 Q5), the **entire chosen copy is copied, whole, into the resident buffer**:
 ```
-memcpy(*(void **)(this + 0x5a8),(void *)local_80[uVar11],(ulonglong)*(uint *)(this + 0x5a0));
+memcpy(this[+0x5a8],tmp_80[v11],this[+0x5a0] (u32));
 ```
 (line 45464, and a byte-identical second `memcpy` at line 45472 after an intervening version-gate
 check — the duplication reads as the decompiler re-emitting the same store on two converging control
 paths, not two logically distinct copies; not settled further by this reading). Confirmed identically
 in 26100.9818 (`chkp/ReadLatestCheckpoint/26100.9818.c:149,164`,
-`memmove(*(void**)(this+0x6c8), ..., *(uint*)(this+0xcf4))`) and 29574
+`memmove(this[+0x6c8], ..., this[+0xcf4] (u32))`) and 29574
 (`chkp/ReadLatestCheckpoint/29574.c:166,185`, `this+0x6b0`). So: **yes — at mount, the chosen
 on-disk checkpoint is copied into the resident buffer in full**, not merged field-by-field.
 (`FormatCheckpointRecord`'s own `this+0x670/0x678/0x690`-style cached fields are then populated
-*from* that just-loaded buffer, e.g. `*(undefined8*)(this+0x670) = *(undefined8*)(lVar5+0x60);`,
+*from* that just-loaded buffer, e.g. `this[+0x670] (u64) = v5[+0x60] (u64);`,
 `17134.c:45475-45477`, mirrored at `26100.9818.c:168-170` and `29574.c:189-191` — i.e. the round
 trip is disk → resident buffer → cached scalar fields → next `FormatCheckpointRecord` call.)
 
@@ -215,7 +215,7 @@ buffer outside `FormatCheckpointRecord`.)
 Called (per Q5) as the `ReadAndRepairSelfChecksumBlock` validate-callback for *each* of the two
 on-disk copies, unconditionally (17134 has no separate "pass" flag threaded into this function).
 
-1. **Block-size check**: if the block length (`param_5`, shifted to bytes) is `0`, reject
+1. **Block-size check**: if the block length (`arg5`, shifted to bytes) is `0`, reject
    immediately (falls through to `return '\0'` at line 89 without further tests).
 2. **Self-checksum**: `ComputeOrVerifySelfChecksumBlock(... ,'\x01')` (verify mode) over the whole
    block; if it returns negative, `DbgPrintEx` a "failed checksum validation" message and return
@@ -247,20 +247,20 @@ reading (consistent with 17134 having no feature-flag / dynamic-table-layout mac
 `ValidateCheckpointRecordCallback` (`chkp/ValidateCheckpointRecordCallback/26100.9818.c`) is a
 thin forwarder: it packs its six parameters into an array of pointers and calls
 `` `CmsVolume::ValidateCheckpointRecord'::__l2::<lambda_1>::operator()`` (line 39), then returns
-`extraout_var >> 7 ^ 1`. **Not settled by the code read**: the exact bit-level meaning of this
+`reg_ret >> 7 ^ 1` (a register value after the call). **Not settled by the code read**: the exact bit-level meaning of this
 final conversion from the lambda's `long` (NTSTATUS-shaped) return value to the `uchar` the
 callback returns — the lambda returns `0` on success and specific negative STATUS codes (e.g.
-`-0x3ffffae8`) on failure, and Ghidra's `extraout_var` here stands for a register value whose
+`-0x3ffffae8`) on failure, and that register value's
 provenance is not reconstructable from this decompilation alone.
 
 Lambda body (`chkp/ValidateCheckpointRecord_lambda1/26100.9818.c`,
 `chkp/ValidateCheckpointRecord_lambda1/29574.c` — both read; differences noted inline):
 
-1. **Block-size check**: if the byte length is `0`, fail (`return -0x3ffffae8` at `LAB_140105156`
-   / `LAB_140128da5`).
-2. **Strict-pass flag capture**: `local_67[0]` (26100.9818) / `local_res8[0]` (29574) is set from
-   `**(uchar**)param_1[3]` — a **pointer, threaded in from `ReadLatestCheckpoint`'s own "strict
-   pass" flag** (`local_a8` there), captured by reference so the lambda sees the *current* value
+1. **Block-size check**: if the byte length is `0`, fail (`return -0x3ffffae8` at `label@140105156`
+   / `label@140128da5`).
+2. **Strict-pass flag capture**: `tmp_67[0]` (26100.9818) / `tmp_res8[0]` (29574) is set from
+   `*[arg1][3]` — a **pointer, threaded in from `ReadLatestCheckpoint`'s own "strict
+   pass" flag** (`tmp_a8` there), captured by reference so the lambda sees the *current* value
    of that flag at call time (`26100.9818.c:46`; `29574.c:46`). This flag gates step 6 below.
 3. **Self-checksum**: `ComputeOrVerifySelfChecksumBlock<SmsCheckpointRecord/SmsSuperBlock>`; if
    negative, `DbgPrintEx` and return that status immediately (`26100.9818.c:56-66`;
@@ -283,10 +283,10 @@ Lambda body (`chkp/ValidateCheckpointRecord_lambda1/26100.9818.c`,
    set (not observed in the 29574 body read); `offset+declared_size+0x28 <= blocksize`.
 6. **Optional-blob bounds**: same shape as 17134/step-5 above, using +0x88/+0x8C and the
    version-aware table-end bound.
-7. **Root 0xC / 7 / 8 verification — strict pass only.** `local_40`/`local_58` is literally
+7. **Root 0xC / 7 / 8 verification — strict pass only.** `tmp_40`/`tmp_58` is literally
    `{0xc, 7, 8}` (`26100.9818.c:44,48,49`; `29574.c:39-41`). This block runs **only if the captured
-   strict-pass flag (step 2) is nonzero** (`if (local_67[0] != '\0') { ... }`,
-   `26100.9818.c:110`; `if (local_res8[0] != '\0')`, `29574.c:105`). For each of the three indices,
+   strict-pass flag (step 2) is nonzero** (`if (tmp_67[0] != '\0') { ... }`,
+   `26100.9818.c:110`; `if (tmp_res8[0] != '\0')`, `29574.c:105`). For each of the three indices,
    in order: fetch the root's `LcnWithChecksum` via `GetGlobalTableRoot`, then issue a **full,
    separately self-checksum-verified read** of that root's own target page via a nested
    `ReadAndRepairSelfChecksumBlock` call (with its own validate/choose callbacks
@@ -295,7 +295,7 @@ Lambda body (`chkp/ValidateCheckpointRecord_lambda1/26100.9818.c`,
    (negative status, or the nested call's own valid-flag coming back false) marks this copy
    invalid and the function returns `-0x3ffffae8`. **29574 adds a refinement** not present in
    26100.9818: on a failed nested read it distinguishes a true device failure (returns that status
-   immediately) from a specific recoverable status (`lVar6 == -0x3ffffe58`), in which case it just
+   immediately) from a specific recoverable status (`v6 == -0x3ffffe58`), in which case it just
    marks the sticky failure flag and continues trying the remaining root indices rather than
    aborting at once (`29574.c:134-150`); 26100.9818's loop simply marks the sticky flag and lets
    the loop's own top-of-iteration check short-circuit the rest (`26100.9818.c:115,142-153`).
@@ -313,15 +313,15 @@ while still running every other test (1-6, 8).
 checkpoint record (it doubles as the per-entry *stride* when filling the root-offset table, see
 Q1). It is computed by `CmsVolume::GetCheckpointRecordLcnWithChecksumSize`:
 ```
-uVar1 = 0x68;                                   // 26100.9818: win11_26100_9818.../refs.decomp.c:155655-155666
-if (0x309 < CONCAT11(this[0x844],this[0x845]))  // format version > 0x309 (i.e. >= 3.10)
-   uVar1 = *(int*)(this + 0xe08) + 0x28;
-return uVar1;
+v1 = 0x68;                                   // 26100.9818: win11_26100_9818.../refs.decomp.c:155655-155666
+if (0x309 < (this[0x844]:this[0x845]))  // format version > 0x309 (i.e. >= 3.10)
+   v1 = this[+0xe08] (u32) + 0x28;
+return v1;
 ```
 and on 29574 (`insider_67a922ae/.../refs.decomp.c:205860-205869`):
 ```
-if (CONCAT11(this[0x894],this[0x895]) < 0x30a)  return 0x68;
-return *(int*)(this + 0xe58) + 0x28;
+if ((this[0x894]:this[0x895]) < 0x30a)  return 0x68;
+return this[+0xe58] (u32) + 0x28;
 ```
 i.e. **the decision is the volume's cached format version** (the same major/minor pair the
 checkpoint's own +0x54/+0x56 is sourced from on these builds — see Q1/Q6): formats up to and
@@ -337,9 +337,9 @@ cached fields, then writes it to +0x5c.
 
 **Readers found in this reading:**
 - `FormatCheckpointRecord` itself, immediately after writing +0x5c, re-reads it back as the stride
-  for the root-offset-table fill loop: `uVar7 = uVar7 + *(int*)(param_1+0x5c);` (17134,
-  `17134.c:62`); `uVar10 = *(int*)(param_1+0x5c) + uVar12;` (26100.9818, `26100.9818.c:64,72`);
-  the 29574 body computes the stride from the freshly-computed local `uVar6` rather than reading
+  for the root-offset-table fill loop: `v7 = v7 + arg1[+0x5c] (u32);` (17134,
+  `17134.c:62`); `v10 = arg1[+0x5c] (u32) + v12;` (26100.9818, `26100.9818.c:64,72`);
+  the 29574 body computes the stride from the freshly-computed local `v6` rather than reading
   it back from +0x5c a second time (`29574.c:62-73`) — so on 29574 the *persisted* field is
   written but **not** read back within the same function; it would need to be read by a later
   consumer (none identified in this reading) to matter.
@@ -367,8 +367,8 @@ the same shape; 29574 additionally threads a volume-attestation step.
 `chkp/ReadLatestCheckpoint/26100.9818.c:73-87`; 29574 `.../29574.c:72-85`.
 
 **Order read.** Copy 0 then copy 1, in a fixed loop over the superblock-declared copy
-descriptors (17134: `pCVar21 = this + 0x5c0`, stepping `+0x58` per copy,
-`17134.c:45408-45447`; 26100.9818: `pCVar25 = this + 0x6e0`, stepping `+0x68`,
+descriptors (17134: `v21 = this + 0x5c0`, stepping `+0x58` per copy,
+`17134.c:45408-45447`; 26100.9818: `v25 = this + 0x6e0`, stepping `+0x68`,
 `26100.9818.c:90-141`; 29574: indexes `this + idx*0x80 + 0x6c0`,
 `29574.c:88-126`) — **slot order is always 0 then 1**; no LCN comparison decides read order.
 
@@ -379,7 +379,7 @@ validate callback (17134: `ValidateCheckpointRecord`; 26100.9818/29574:
 (a) `ReadAndRepairSelfChecksumBlock` itself returns a negative status that is a total-device
 failure (`FsRtlIsTotalDeviceFailure`, which aborts the whole mount attempt, `goto` to the cleanup
 label — 17134 `45429-45432`; 26100.9818 `115-118`; 29574 `110-113`), or (b) the per-copy valid
-flag it writes out (`local_70`/`local_a4[i]`) comes back false — which, per Q3, happens when
+flag it writes out (`tmp_70`/`tmp_a4[i]`) comes back false — which, per Q3, happens when
 `ValidateCheckpointRecord`/the lambda rejects it (including, on the strict pass only, a root
 0xC/7/8 failure).
 
@@ -389,8 +389,8 @@ the candidate's `+0x60` against the current best's `+0x60`; **switch to the new 
 +0x60 is strictly greater**; a tie (or the new value being less) **keeps the existing/first-seen
 copy** (17134: implicit via `ChooseCheckpointRecord` called directly at line 45436 with the same
 `<=`/`==` logic as below; 26100.9818: inlined compare at `26100.9818.c:119-135`
-— `uVar1 < uVar15 → iVar6=1(keep existing)`, `uVar15==uVar1 → iVar6=2(keep existing)`, otherwise
-`iVar6=0 → uVar14=uVar23 (switch to new)`; 29574: inlined compare at `29574.c:114-123`, logically
+— `v1 < v15 → v6=1(keep existing)`, `v15==v1 → v6=2(keep existing)`, otherwise
+`v6=0 → v14=v23 (switch to new)`; 29574: inlined compare at `29574.c:114-123`, logically
 identical — switches only when `existing's +0x60 < new's +0x60` strictly). Since copy 0 is
 processed first and becomes the initial "best" whenever it is valid, **this reproduces "tie keeps
 slot 0"** exactly as the CLAUDE.md note states, confirmed independently for all three builds.
@@ -405,14 +405,14 @@ value-equivalent, but I cannot prove from the decompilation alone whether the in
 *is* a literal inlining of the standalone function or an independently-written duplicate.
 
 **Strict and lenient passes.** 26100.9818 and 29574 wrap the per-copy read+compare loop in an
-outer `while(true)`, gated by a flag (`local_a8[0]`) initialized to `1` (strict):
-- If no copy is chosen (`uVar16/uVar14 == 0xffffffff`) and the flag is still `1`, it is cleared
+outer `while(true)`, gated by a flag (`tmp_a8[0]`) initialized to `1` (strict):
+- If no copy is chosen (`v16/v14 == 0xffffffff`) and the flag is still `1`, it is cleared
   to `0` and the **whole two-copy loop runs again** (26100.9818 `26100.9818.c:220-222`;
   29574 `29574.c:127-140`). This flag is threaded, by reference, into the validate lambda as
-  `param_1[3]` (see Q3 step 2) — so the *only* thing the second pass changes is that the lambda
+  `arg1[3]` (see Q3 step 2) — so the *only* thing the second pass changes is that the lambda
   skips the root 0xC/7/8 verification block; every bound/alignment/self-checksum test still runs.
 - If no copy is chosen even on the lenient pass, the function returns `-0x3fffffce`
-  (26100.9818 `LAB_140105881`/`226`; 29574 `128-129`). 17134 has **no such second pass** —
+  (26100.9818 `label@140105881`/`226`; 29574 `128-129`). 17134 has **no such second pass** —
   `ValidateCheckpointRecord` on 17134 performs no root 0xC/7/8 check at all (confirmed by its full
   body read for Q3), consistent with that mechanism being absent on the v3.4 driver.
 - A **version-byte mismatch** (the +0x50/+0x52 check, see Q6) or a **rollback-protection /
@@ -429,7 +429,7 @@ runs (Q6); the optional user payload is read back via `GetUserPayload` and cache
 first); any extra (beyond the fixed 13) table roots are copied into a freshly-allocated cache
 array (`this+0x6b0`/`0x838`/`0x840` on 17134/26100.9818-ish — see Q1's citations); and finally
 `RewriteCheckpointRecord` is called **unconditionally on a successful mount** (17134
-`17134.c:45536`; 26100.9818 `26100.9818.c:271-272,LAB_140105bca`; 29574 `29574.c:257`) — i.e.
+`17134.c:45536`; 26100.9818 `26100.9818.c:271-272,label@140105bca`; 29574 `29574.c:257`) — i.e.
 every clean mount re-writes the checkpoint (to the alternate slot, per `RewriteCheckpointRecord`'s
 own body, Q2) rather than only writing on the next transactional checkpoint.
 
@@ -449,21 +449,21 @@ those exported) reads +0x54/+0x56 back from a loaded checkpoint.
 **+0x50 / +0x52.** These are a **different pair of fields**, and the evidence is one-sided:
 *only readers were found, no writer.*
 - Reader: `ReadLatestCheckpoint`, immediately after the chosen copy is loaded into the resident
-  buffer, reads `*(ushort*)(buffer+0x50)` into a volume-cached byte (truncating, and requiring the
-  top byte be zero or failing with `-0x3ffffeb1`), then `*(ushort*)(buffer+0x52)` the same way, and
+  buffer, reads `buffer[+0x50] (u16)` into a volume-cached byte (truncating, and requiring the
+  top byte be zero or failing with `-0x3ffffeb1`), then `buffer[+0x52] (u16)` the same way, and
   finally compares the **byte-swapped** 16-bit value built from those two cached bytes against the
   byte-swapped volume format-version field (`this+0x844/0x845` on 26100.9818,
   `this+0x894/0x895` on 29574): the mount is accepted only if the record's (+0x50,+0x52)-derived
   version is **less than or equal to** the volume's own cached format version
   (`chkp/ReadLatestCheckpoint/26100.9818.c:155-163`; `.../29574.c:176-184`); 17134 performs an
-  analogous but simpler single-field check, `*(ushort*)(this+0x6bc) < *(ushort*)(value+0x50)` →
+  analogous but simpler single-field check, `this[+0x6bc] (u16) < value[+0x50] (u16)` →
   reject with `-0x3ffffeb1` (`17134.c:45468-45470`) — i.e. on 17134 only **+0x50** is consulted,
   not +0x52.
 - Writer: **none found**. Neither `FormatCheckpointRecord` (any of the three builds, full bodies
   read), nor `FormatPageHeader` (17134, full body read, `page_header/FormatPageHeader/17134.c`),
   nor `FormatSuperPageHeader` (26100.9818, full body read,
   `page_header/FormatSuperPageHeader/26100.9818.c`) writes to offset +0x50 or +0x52 of the
-  checkpoint buffer. `FormatSuperPageHeader`/`FormatPageHeader` `memset(param_1,0,0x50)` the page
+  checkpoint buffer. `FormatSuperPageHeader`/`FormatPageHeader` `memset(arg1,0,0x50)` the page
   header region (bytes `0x00..0x4F`) and then write fields only up to `+0x40`/`+0x41`
   (`page_header/FormatSuperPageHeader/26100.9818.c:16-33`;
   `page_header/FormatPageHeader/17134.c:17-39`) — i.e. **the memset's own upper bound is exactly

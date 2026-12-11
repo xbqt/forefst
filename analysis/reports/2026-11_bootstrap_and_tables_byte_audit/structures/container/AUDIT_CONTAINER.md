@@ -64,7 +64,7 @@ Method `../BOOTSTRAP_AUDIT_METHOD.md`; the working file `WORKING.md`; the regist
      with the containers was not read).
    - **0x40 / 0x400**: `SetContainerReserved` (26100.9818 export :32-40, the lead; its callers `AddReservedContainer` /
      `RemoveReservedContainer`, the second reading). B.1a's INFERRED "Contains file data" (0x40) -> "set while the container is reserved
-     (`SetContainerReserved`, with 0x400 when its param_5 is set)"; status kept INFERRED for the meaning.
+     (`SetContainerReserved`, with 0x400 when its arg5 is set)"; status kept INFERRED for the meaning.
 6. **Counts** (status kept): flags 0x2000 (691,155), 0x0 (35,026), 0x4200, 0x4001, 0x4000, 0x1, 0x2440, 0x200, 0x2040, 0x40;
    +0x20 all-ones on 696,478; +0x2C 0xFFFFFFFF on the 63 rows of `win1121h2test` (the master's figure, found again).
 7. **+0x18's width on 17134** (from the blind reading, read again by the lead): master B.1 `0x18 | 4 | Clusters per

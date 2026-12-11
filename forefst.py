@@ -310,7 +310,7 @@ def validate_image(path, die_fn=None, partition_start=None):
 
 # ─── Constants ────────────────────────────────────────────────────────
 PROG = "forefst"
-VERSION = "1.14.2"
+VERSION = "1.14.3"
 # Phase 3 (4.D): directory walks default to FULL depth (no artificial cap); `--depth N` overrides. The real
 # recursion depth equals the actual directory nesting (ReFS trees are shallow — tens of levels), so this
 # constant is never the binding limit; it just means "don't truncate". main() also raises the interpreter
@@ -613,6 +613,13 @@ def timestomp_intrinsic_flags(create, modify, change, access,
 # produce -- plus the ReFS-specific per-name HARDLINK_MACB_MISMATCH and journal corroboration. (A 27-image
 # subset showed 0 of that residual and an earlier draft called the rule witness-less; the full corpus has
 # 384, so measure on everything before describing a cohort as empty.)
+#
+# Re-measured 1.14.3 (2026-12-07, 124 volumes / 850,100 files, analysis/reports/v1.14.3/phaseF/explain/): the residual
+# is still on one real Windows installation only, but on BOTH its captures -- 384 rows on the first (the journal names an
+# access-control change, a rename or a hard-link change at the change time of 338 of 339 files) and 112,086 on the
+# second, taken months later (one servicing operation over the component store within minutes; MEDIUM 111,729 rows).
+# So MEDIUM is small on a freshly installed system and can fill after servicing; reading a MEDIUM row with the files
+# changed in the same minutes is for the timestomp work of 1.15.
 TIMESTOMP_TIERS = ("HIGH", "MEDIUM", "LOW", "INFO", "NONE")
 _TS_COPY_SIGNATURE = {"PRE_FORMAT", "CHANGE_LATE", "CREATE_GT_MODIFY", "ROUND_TIMESTAMPS"}
 
@@ -1082,8 +1089,8 @@ def vbr_cluster_size(bs, offset):
         raise ValueError(
             f"implausible ReFS cluster size: {bps} B/sector x {count_noun(spc, 'sector')}/cluster = {cs} B "
             f"(expected a power of two such as 4096 or 65536). The VBR at offset 0x{offset:x} is damaged, or "
-            f"this is not the partition start — check --partition-start, or run "
-            f"`refsanalysis.py <image> bootedit repair --dry-run`.")
+            f"this is not the partition start — check --partition-start; `structure boot --verify` compares it "
+            f"with the backup boot sector (the volume's last sector).")
     return cs
 
 
@@ -1405,7 +1412,7 @@ def supb_validate(blk, cs, lcn=None, n=None):
       cnt74     u32 +0x74 (the checkpoint reference count) is 2
       off70     u32 +0x70 (the checkpoint reference offset) is at least 0xc0, and +0x70 + 0x10 is inside the cluster
       ckpt      both references at +0x70, read as SIGNED 64-bit LCNs, lie in [0x1f, N - 3], N = `n`, the volume's clusters
-                (26100.8115 :216530-216536: `lVar2 < 0x1f || N - 3 < lVar2` rejects); made only when off70 passes (the
+                (26100.8115 :216530-216536: `v2 < 0x1f || N - 3 < v2` rejects); made only when off70 passes (the
                 driver reads them there), both of them whatever +0x74 says (its loop runs twice); without `n` only the
                 lower bound is tested
     The tests are all made (the driver stops at the first failure), so a statement can name every one a copy fails.
@@ -1653,8 +1660,8 @@ def parse_supb(f, ps, cs, say=True):
                 raise ValueError(
                     f"superblock (SUPB) not found at LCN 0x{SUPB_LCN:x} (offset 0x{ps + SUPB_LCN * cs:x}): expected "
                     f"'SUPB', got {data[:4]!r}, and no usable backup superblock was found ({_detail}). "
-                    f"If this is a raw partition image, check --partition-start; to inspect the bootstrap chain "
-                    f"run `refsanalysis.py <image> supb -v`.")
+                    f"If this is a raw partition image, check --partition-start; `structure boot -v` shows the "
+                    f"boot sector these locations are computed from.")
             if _pv["sig_ok"]:
                 # Decision 26 (group 2 review F1): the primary carries its signature but is not valid, and no backup is.
                 # Its checkpoint list can still be read, so read it -- as decision 20.8 reads a checkpoint copy that
@@ -1731,8 +1738,8 @@ def parse_chkp(f, ps, cs, lcn):
                              f"{_chkp_unreadable_text(f, ps, cs, lcn, raw)}")
         raise ValueError(
             f"checkpoint (CHKP) not found at LCN 0x{lcn:x} (offset 0x{ps + lcn * cs:x}): expected 'CHKP', got "
-            f"{raw[:4]!r}. The superblock's checkpoint pointer may be corrupt — run "
-            f"`refsanalysis.py <image> chkp -v` to inspect.")
+            f"{raw[:4]!r}. The superblock's checkpoint pointer may be corrupt — `structure supb -v` shows "
+            f"it.")
     vclock = le64(raw, 0x10)
     flags = le32(raw, 0x78)
     desc_len = le32(raw, 0x5c)
@@ -3002,8 +3009,12 @@ _CT_ROOT_PAIR = (7, 8)
 
 def _root_flag_bit(page):
     """CB-3: the root descriptor's flags (+0x08, page +0x58) carry bit 0x8 (`_SYSTEM_TABLE_FLAG`), which refs.sys
-    tests when it opens a failover copy (read once, CL-1 row 3: a statement here, never a switch)."""
-    return bool(page[:4] == b"MSB+" and len(page) > 0x58 and page[0x58] & _SYSTEM_TABLE_FLAG)
+    tests when it opens a failover copy (read once, CL-1 row 3: a statement here, never a switch). Read only on a page
+    that carries a root descriptor (its size, the u16 at page +0x54, is 0x28): a page at a root's address without one
+    (an older non-root node: the four win11refs2tmillionsofactions captures' Container Table roots, E233) has its node
+    header at +0x58, whose first u32 is the node's data start (0x28), not flags (1.14.3: the statement fired only there)."""
+    return bool(page[:4] == b"MSB+" and len(page) > 0x58 and le16(page, 0x54) == 0x28
+                and page[0x58] & _SYSTEM_TABLE_FLAG)
 
 
 def container_table_copy(f, ps, cs, chkp_raw, roots):
@@ -3018,8 +3029,9 @@ def container_table_copy(f, ps, cs, chkp_raw, roots):
     1.13.1 took the root whose page carries table id 0x0b. Measured 2026-11-05 (`fixes/CB_evidence/ct_census.jsonl`,
     117 ReFS volumes): on 110 root 7 carries 0x0b and both pass; on the
     three step5/testchecksums `..._corrupted*` volumes root 7 (0x0b) fails its digest and root 8 passes (1.13.1 read
-    root 7, refs.sys reads root 8); on the four win11refs2tmillionsofactions volumes root 7 carries 0x0c, both fail
-    their digest and both carry bit 0x8 (1.13.1 read root 8). The two copies' rows (each walked whole,
+    root 7, refs.sys reads root 8); on the four win11refs2tmillionsofactions volumes root 7 carries 0x0c and both fail
+    their digest: both are older non-root inner nodes with no root descriptor (E233), so CB-3's page +0x58 is their node
+    header there, not descriptor flags (1.13.1 read root 8). The two copies' rows (each walked whole,
     `fixes/CB_evidence/ct_rows_census_v2.jsonl`): equal on 111 volumes; on 6 they differ in the u32 +0x14 only
     (bits 0x2000 / 0x4000, set in root 7 only): win10to11refs4g x2 55 of 63 rows (46 in 0x2000, 9 in 0x4000), the four
     millionsofactions 1 row (container 0xce3, 0x4000; `LD/evidence/ct_copy_flag_bits.txt`),
@@ -3554,6 +3566,14 @@ def _walk_damage_reset():
     _WALK_DAMAGE.total = 0
     if getattr(_WALK_DAMAGE, "pages", None) is not None:
         _WALK_DAMAGE.pages.clear()
+    _WALK_DAMAGE_COVERED.clear()
+
+
+# P5 (1.14.3, the auditor's pre-publication check of 1.14.2, section 5 question 1): the damaged pages (their
+# `_WALK_DAMAGE.pages` keys) that belong to the first copy of a failover pair whose second copy was then read in full
+# -- key -> that copy ("OID 0x541"). When every damaged page is so covered, the closing warning says the listing is
+# complete as that copy holds it (`_walk_damage_summary`); the exit code stays 2 (a page of the volume failed).
+_WALK_DAMAGE_COVERED = {}
 
 
 _WALK_DAMAGE_REPORTED = []
@@ -3573,9 +3593,16 @@ def _walk_damage_summary():
     _WALK_DAMAGE_REPORTED.append(True)
     # N336 widened: the number recorded, not the list's length (which stops at 500); the lines below are examples.
     # N368: the number of DISTINCT pages (a page met by two walks counts once)
-    print(f"[{PROG}] WARNING: {_walk_damage_pages()} metadata page(s) could not be read. Any count, "
-          f"listing or verdict above is INCOMPLETE — rows stored only on those pages are missing and "
-          f"their absence is NOT evidence they do not exist:", file=sys.stderr)
+    _pages = getattr(_WALK_DAMAGE, "pages", None) or {}
+    _by = sorted({_WALK_DAMAGE_COVERED[k] for k in _pages if k in _WALK_DAMAGE_COVERED})
+    if _pages and len(_by) == 1 and all(k in _WALK_DAMAGE_COVERED for k in _pages):
+        # P5 (1.14.3): every page not read is a failed copy's whose second copy was read in full
+        print(f"[{PROG}] WARNING: {_walk_damage_pages()} metadata page(s) could not be read; the listing above is "
+              f"complete as the second copy ({_by[0]}) holds it:", file=sys.stderr)
+    else:
+        print(f"[{PROG}] WARNING: {_walk_damage_pages()} metadata page(s) could not be read. Any count, "
+              f"listing or verdict above is INCOMPLETE — rows stored only on those pages are missing and "
+              f"their absence is NOT evidence they do not exist:", file=sys.stderr)
     for line in _walk_damage_lines():
         print(f"[{PROG}]          {line}", file=sys.stderr)
 
@@ -3853,10 +3880,10 @@ REQUIRED_STRUCTURES = {
     "security": ("the Security Descriptor Stream", (0x530,), ("security",)),
     "root_directory": ("the root directory", (0x600,),
                        ("reparse", "dataruns", "extract", "export resident-all (their default start)", "files", "search",
-                        "specials", "ads", "timestomp", "snapshots", "recyclebin", "refsanalysis files / attributes")),
-    "upcase": ("the Upcase Table", (0x8, 0x7), ("refsanalysis upcase",)),      # C1-14: the driver's order (N422)
-    "schema": ("the Schema Table", 3, ("refsanalysis schema",)),
-    "parent_child": ("the Parent-Child Table", 4, ("refsanalysis parentchild",)),
+                        "specials", "ads", "timestomp", "snapshots", "recyclebin")),
+    "upcase": ("the Upcase Table", (0x8, 0x7), ("structure upcase",)),      # C1-14: the driver's order (N422)
+    "schema": ("the Schema Table", 3, ("structure schema",)),
+    "parent_child": ("the Parent-Child Table", 4, ("structure parentchild",)),
 }
 
 
@@ -4332,7 +4359,7 @@ def get_object_si(f, ps, cs, tr, vlcns, status=None):
                 # CORRECTED 2026-06-17 (disk-proven, errata E30 retracted / E45): the file's
                 # USN-journal pointer is LastUsn at $SI+0x40 (value+0x68), NOT $SI+0x30 (value+0x58).
                 # value+0x58 ($SI+0x30) is 0 on 0/32,629 own-rows corpus-wide — never a populated USN.
-                # LastUsn = virtual byte offset of the file's most recent $UsnJrnl:$J record (OID 0x520).
+                # LastUsn = virtual byte offset of the file's last $UsnJrnl:$J record with CLOSE and not FILE_DELETE (E230).
                 result["usn"] = le64(vd, 0x68) if len(vd) >= 0x70 else 0
                 result["usn_journal_id"] = le64(vd, 0x70) if len(vd) >= 0x78 else 0
             return result
@@ -4890,6 +4917,8 @@ _MODULE_REGISTERS = {
     "_WALK_DAMAGE": ("run", "pages a walk could not read (N336: the count is never capped); rc_escalate, the at-exit "
                             "summary, _metadata_incomplete, counts taken before and after one walk; _walk_damage_reset "
                             "is called by no command"),
+    "_WALK_DAMAGE_COVERED": ("run", "the damaged pages of a failover pair's first copy whose second copy was read in "
+                                    "full (P5, 1.14.3); _walk_damage_summary's closing warning; reset with _WALK_DAMAGE"),
     "_WALK_DAMAGE_REPORTED": ("run", "set once _walk_damage_summary has printed"),
     "_REDUNDANCY_FINDING": ("run", "the redundancy findings summary listed; rc_escalate, _escalation_texts"),
     "_VERSION_CONTRADICTED": ("run", "the version contradictions the run's version tests found; rc_escalate, "
@@ -4898,7 +4927,6 @@ _MODULE_REGISTERS = {
     "_ALL_TRS": ("run", "the last four Translators the run built (bootstrap), for the at-exit container caveat"),
     "_DEFERRALS": ("run", "content paths that declined to answer; the at-exit summary, counts taken before and after "
                           "one file"),
-    "_MARKER_SCAN_WINS": ("run", "extent maps the heuristic marker scan produced; the at-exit note"),
     "_CONTENT_HOLES": ("run", "(what, bytes) of each output stream that drew from image holes; the at-exit summary, "
                               "marks taken around one stream (_hole_mark)"),
     "_CONTENT_UNDET": ("run", "streams whose hole coverage could not be determined; marks taken around one stream"),
@@ -4929,7 +4957,7 @@ def _run_state_mark(tr):
     """1.14.0: a mark of everything a decode can record -- every register of `_MODULE_REGISTERS` but
     `_OBJ_ROOT_VERIFIED`, and the translator's miss count and the containers it has spoken of -- taken before and after
     one decode. Equal marks: the decode recorded nothing (no note, skip, finding, damaged page, page-verification count,
-    translation miss, marker-scan map), so decoding the same bytes again records nothing either, and its result may be
+    translation miss), so decoding the same bytes again records nothing either, and its result may be
     reused (`_analyze_dir_extents`' `home_cache`) without changing a count the run prints. A list, set or dict is marked
     by its object and length; the count dicts by their counts too; a scalar by its value. `_OBJ_ROOT_VERIFIED` is left
     out: a root page is verified once per view, so a walk repeated after that finds it verified and records nothing; a
@@ -5377,7 +5405,7 @@ def parse_ea_chain(data):
         off += nxt
     return eas
 
-def fetch_t40_backing(f, ps, cs, tr, obj_map, dir_oid, file_id, file_size=None, status=None):
+def fetch_t40_backing(f, ps, cs, tr, obj_map, dir_oid, file_id, file_size=None, status=None, home=None):
     """Raw value bytes of the type-0x40 backing record for (dir_oid, file_id), or None. A non-resident
     file's EAs live in this backing. The per-dir file_id can COLLIDE (hard-link ordinal reuse); when
     several records share it, disambiguate by the file's size (val+0x58) — the same collision-safe rule
@@ -5388,6 +5416,10 @@ def fetch_t40_backing(f, ps, cs, tr, obj_map, dir_oid, file_id, file_size=None, 
     try:
         for kd, vd in walk_bplus(f, ps, cs, tr, obj_map[dir_oid], oid=dir_oid):
             if len(kd) >= 0x10 and le16(kd, 0) == 0x40 and le64(kd, 0x08) == file_id:
+                # identity audit W11 (1.14.3): with `home`, the key's +0x10 (the FileRef's home half) must match too,
+                # so a lookup outside the home directory cannot return another file's backing with the same ordinal
+                if home is not None and len(kd) >= 0x18 and le64(kd, 0x10) != home:
+                    continue
                 cands.append(bytes(vd))
     except Exception as _e:
         # `None` below also means "no such backing", a legitimate answer. A walk FAILURE returning the
@@ -5448,7 +5480,8 @@ def ea_record(f, ps, cs, tr, obj_map, r):
         return r.get("raw_value")
     _fsz = r.get("file_size")
     return (fetch_t40_backing(f, ps, cs, tr, obj_map, r.get("home_oid") or 0, r.get("file_id") or 0, _fsz)
-            or fetch_t40_backing(f, ps, cs, tr, obj_map, r.get("parent_oid") or 0, r.get("file_id") or 0, _fsz))
+            or fetch_t40_backing(f, ps, cs, tr, obj_map, r.get("parent_oid") or 0, r.get("file_id") or 0, _fsz,
+                                 home=r.get("home_oid") or None))
 
 
 # Linux S_IFMT file types (mode & 0o170000) — verified vs lab mknod/chmod ground truth.
@@ -5751,10 +5784,9 @@ EXT_FLAG_SPARSE_HOLE = 0x20
 #     0x10) and must therefore be READ from disk, not synthesised. A tool that simply emits zeros for
 #     zero-looking runs passes e1 and fails e5.
 #
-# `flags == 0` is NOT treated as unwritten. The heuristic marker-scan decoder does not recover flags and
-# returns 0 (with `vlcn` sometimes the $DATA descriptor constant 0x000E0080 read as an address), so
-# zeroing on "no flags" would destroy real data in exactly the files whose map is least trustworthy.
-# Only a POSITIVELY KNOWN flags word with 0x10 clear means unwritten.
+# `flags == 0` is NOT treated as unwritten: a map whose flags word was not recovered must not be zeroed (until 1.14.3
+# the heuristic marker-scan decoder returned flags 0, D1b removed it). Only a POSITIVELY KNOWN flags word with 0x10
+# clear means unwritten.
 EXT_FLAG_WRITTEN = 0x10
 
 
@@ -6480,7 +6512,7 @@ def recover_snapshot_streams(f, ps_off, cs, tr, vd):
 # refs_win11.decomp.c; per-function copy analysis/static/decompiled_functions/redo_dispatch/
 # PerformRedo_win11.c). N554 (1.14.0): ONE table for every 3.14 build read, the union of their dispatches (no value
 # has two meanings among them; REDO_DISPATCH_BUILDS below says which build dispatches what, and a gate test checks the
-# two agree): Windows 11 26100 dispatches 0x00–0x2B, Insider 29574 / 29659 0x00–0x2C, Insider 29683 0x00–0x2D. The
+# two agree): Windows 11 26100 dispatches 0x00–0x2B, Insider 29574 / 29659 0x00–0x2C, Insider 29683 / 29716 0x00–0x2D. The
 # in-range value that returns NTSTATUS 0xC0000427 (generic unhandled-opcode) on all of them is 0x17. 0x12 and 0x15 call NO handler: their branch
 # jumps to PerformRedo's common epilogue (E123, N461; read twice on 17134, 26100.8115 and Insider 29574), so they carry
 # a "NoHandler" name, never a handler's. The earlier table mislabelled six handled
@@ -6505,19 +6537,19 @@ REDO_OPS_V314 = {
     0x0F: "RedoDeleteTable",
     0x10: "CmsBPlusTable::SetObjectRecordPayload",   # :207 (was tagged gap)
     0x11: "RedoAddSchema",
-    0x12: "NoHandler:TreeUpdateRecord",              # :213 goto LAB_14012eebf = the epilogue, no handler (E123); the
+    0x12: "NoHandler:TreeUpdateRecord",              # :213 goto label@14012eebf = the epilogue, no handler (E123); the
                                                      # analysis pass (PreAnalyzeOneRecord) acts on 0x12 only: ETW event
                                                      # TreeUpdateRecordFound, StoreObjectTableLSN -- named from that event
     0x13: "RedoAddContainer",
     0x14: "RedoMoveContainer",                       # :224 (was gap:unknown_0x14); the only MoveContainer opcode
-    0x15: "NoHandler",                               # :222 goto LAB_14012eebf = the epilogue, no handler (E123)
+    0x15: "NoHandler",                               # :222 goto label@14012eebf = the epilogue, no handler (E123)
     0x16: "RedoSetRangeState (range variant)",       # :114 range-parse variant (E3, name unconfirmed); its own
                                                      # dispatch line, so its own name (LB15; 1.13.1 shared 0x08's)
     0x17: "ERROR:0xc0000427",             # :239 explicit error — the only in-range gap
     0x18: "RedoContainerCompaction",
     0x19: "RedoDeleteCompressionUnitOffsets",
     0x1A: "RedoAddCompressionUnitOffsets",           # :256 InsertRow(0x32) (was RedoGhostExtents). 26100 inlines the
-                                                     # row insert in PerformRedo (N182); Insider 29659 / 29683 call
+                                                     # row insert in PerformRedo (N182); Insider 29659 / 29683 / 29716 call
                                                      # a handler of this name, and the record's writer on 26100.9818
                                                      # and 29683 is InsertContainerCompressionHeaders (E160)
     0x1B: "RedoGhostExtents",                        # :266 (was gap:unknown_0x1b)
@@ -6531,7 +6563,7 @@ REDO_OPS_V314 = {
     0x23: "RedoTableSetShadowTreeUpdate",
     0x24: "RedoTableSetCommitMerge",
     0x25: "RedoTableSetWeakRefPurge",                # :340 a CmsTableSetBase v-table call (+0x08) on 26100; the
-                                                     # handler of this name on Insider 29659 / 29683; the writer
+                                                     # handler of this name on Insider 29659 / 29683 / 29716; the writer
                                                      # LogRedoForWeakRefPurge on .9818 and 29683 (E160)
     0x26: "RedoTableSetStrongRefMerge",              # :348 (was gap:unknown_0x26)
     0x27: "RedoSetDefaultCompressionParameters",
@@ -6539,12 +6571,13 @@ REDO_OPS_V314 = {
     0x29: "RedoDuplicateCluster",                    # :365
     0x2A: "RedoChangeRangeEncryptedState",
     0x2B: "RedoTableSetStrongRefMergeSingle",        # :381 a CmsTableSetBase v-table call (+0x18) on 26100; the
-                                                     # handler of this name on Insider 29659 / 29683; the writer
+                                                     # handler of this name on Insider 29659 / 29683 / 29716; the writer
                                                      # LogRedoForStrongRefMergeSingle on .9818 and 29683 (E160)
-    0x2D: "RedoDeleteTable",                         # Insider 29683 only: PerformRedo :317137-317341 calls what 0x0f
-                                                     # calls, and DeleteTable logs every table deletion as 0x2d
-                                                     # (:213182; no 0x0f writer left); every other build read refuses
-                                                     # it (E160, KNOWLEDGE_INTAKE A164)
+    0x2D: "RedoDeleteTable",                         # Insider 29683 / 29716: PerformRedo :317137-317341 (29683) calls
+                                                     # what 0x0f calls, and DeleteTable logs every table deletion as
+                                                     # 0x2d (:213182; no 0x0f writer left; 29716 the same in machine
+                                                     # code, DRIVERS_1210 section 2); every other build read refuses it
+                                                     # (E160, KNOWLEDGE_INTAKE A164, A298)
 }
 
 REDO_OPS_V34 = {
@@ -6557,7 +6590,7 @@ REDO_OPS_V34 = {
     0x06: "RedoAllocate",
     0x07: "RedoFree",
     0x08: "RedoSetRangeState",                       # PerformRedo_win10.c:114 (was tagged gap)
-    0x09: "RedoSetRangeState",                       # shared 0x08/0x09 (uVar2 < 10 branch)
+    0x09: "RedoSetRangeState",                       # shared 0x08/0x09 (v2 < 10 branch)
     0x0A: "RedoDuplicateExtents",
     0x0B: "RedoModifyStreamExtent",
     0x0C: "RedoStripMetadataStreamExtent",
@@ -6566,11 +6599,11 @@ REDO_OPS_V34 = {
     0x0F: "RedoDeleteTable",
     0x10: "CmsBPlusTable::SetObjectRecordPayload",
     0x11: "RedoAddSchema",
-    0x12: "NoHandler:TreeUpdateRecord",              # PerformRedo_win10.c:149 goto LAB_1c00e86c4 = the epilogue (E123);
+    0x12: "NoHandler:TreeUpdateRecord",              # PerformRedo_win10.c:149 goto label@1c00e86c4 = the epilogue (E123);
                                                      # PreAnalyzeOneRecord acts on it as on 26100 (TreeUpdateRecordFound)
     0x13: "RedoAddContainer",
     0x14: "RedoMoveContainer",
-    0x15: "NoHandler",                               # :156 goto LAB_1c00e86c4 = the epilogue, no handler (E123)
+    0x15: "NoHandler",                               # :156 goto label@1c00e86c4 = the epilogue, no handler (E123)
     0x16: "RedoReadCacheInvalidation",
     0x17: "RedoGenerateChecksum",
     0x18: "RedoContainerCompression",
@@ -6592,13 +6625,19 @@ REDO_OPS_V34 = {
 # driver_register.md's "Redo dispatch" row, redo_opcode_complete.md.
 REDO_DISPATCH_BUILDS = (
     {"build": "Windows 10 17134", "table": "3.4", "highest": 0x1C, "differs": {}, "delete_table": 0x0F},
-    # .8115, .8521, .8972, .9444, .9549, .9711, .9818 (one PerformRedo body) and .9974 (its machine code = .9818's)
-    {"build": "Windows 11 26100", "builds_read": 8, "table": "3.14", "highest": 0x2B, "differs": {},
+    # .8115, .8521, .8972, .9444, .9549, .9711, .9818 (one PerformRedo body), .9974 (its machine code = .9818's), .10068
+    # and .10248 (their machine code = .9818's but for the address of one zero-initialised global; 1.14.3,
+    # analysis/reports/v1.14.3/phaseF/drivers1210/DRIVERS_1210.md section 3)
+    {"build": "Windows 11 26100", "builds_read": 10, "table": "3.14", "highest": 0x2B, "differs": {},
      "delete_table": 0x0F},
     {"build": "Insider 29574", "table": "3.14", "highest": 0x2C, "differs": {0x2C: "no handler"}, "delete_table": 0x0F},
     {"build": "Insider 29659", "table": "3.14", "highest": 0x2C, "differs": {0x16: "no handler", 0x2C: "no handler"},
      "delete_table": 0x0F},
     {"build": "Insider 29683", "table": "3.14", "highest": 0x2D, "differs": {0x16: "no handler", 0x2C: "no handler"},
+     "delete_table": 0x2D},
+    # 1.14.3: PerformRedo = 29683's instruction for instruction but 24 added lfence; DeleteTable logs 0x2D (machine
+    # code, two independent readings: phaseF/drivers1210/DRIVERS_1210.md section 2, phaseF/blind1210/BLIND_1210.md)
+    {"build": "Insider 29716", "table": "3.14", "highest": 0x2D, "differs": {0x16: "no handler", 0x2C: "no handler"},
      "delete_table": 0x2D},
 )
 
@@ -7013,11 +7052,10 @@ def _recompute_self_checksum(blk, cluster_size, recipe):
 MLOG_BLOCK = 0x1000
 
 _FT_EPOCH = datetime.datetime(1601, 1, 1)
-# Plausible-FILETIME band, used to (a) render a timestamp only if it is a real date and (b) discriminate a
-# paired $SI-update block from redo/random bytes in _mlog_pair_si_timestamp. Widened (audit 3.1) from the old
-# 2013–2044 band to ~1968–2108: a real or timestomped/backdated date outside 2013–2044 (e.g. a 1970 Unix-epoch
-# or year-2000 timestomp) must be shown as it is on disk, not suppressed. Still a tight ~0.2%-of-u64 band, so
-# requiring all three $SI stamps in-band keeps the pairing discriminator effectively false-positive-free.
+# Plausible-FILETIME band, used to render a timestamp only if it is a real date (and, through the record parser, to
+# date a 0x04 row: `_mlog_next_si_time` takes that date; T1, 1.14.3). Widened (audit 3.1) from the old 2013–2044 band
+# to ~1968–2108: a real or timestomped/backdated date outside 2013–2044 (e.g. a 1970 Unix-epoch or year-2000
+# timestomp) must be shown as it is on disk, not suppressed.
 _FT_MIN = 116000000000000000   # ~1968
 _FT_MAX = 160000000000000000   # ~2108
 
@@ -7132,7 +7170,7 @@ def _system_table_copy(f, ps_off, cs, tr, obj_map, oid):
         c["why"] = "was read in part: " + c["cause"]
     else:
         c["state"] = "ok"
-    c["flag"] = bool(page[:4] == b"MSB+" and len(page) > 0x58 and page[0x58] & _SYSTEM_TABLE_FLAG)
+    c["flag"] = _root_flag_bit(page)                       # CB-3: one test (E233)
     return c
 
 
@@ -7716,7 +7754,7 @@ def volume_signature(guid):
     the superblock's volume GUID (+0x50) -- the XOR of their four u32, or 1 when that XOR is 0 (identical on 17134,
     26100.8115, 26100.9444 and Insider 29574). ReadSuperBlock stores it at CmsVolume+0xcf0 (CmsVolume::
     SetupVolumeSignature, 8115 :213140), and it is what the driver writes as the MLog format magic (MlLogOpenLog's
-    param_11 -> handle+0x2fe8 -> every record header +0x04) and checks every MLog record against
+    arg11 -> handle+0x2fe8 -> every record header +0x04) and checks every MLog record against
     (LogValidateEntryHeader); metadata page headers carry it at +0x0c. Measured: over the superblock copy the tool reads,
     it equals both MLog control copies' +0x04 (240 of 240), the checkpoint copies' +0x0c (240 of 240) and the magic of
     every record of the volume's own log, on 120 of 120 corpus volumes (fixes/waveB_fix_evidence/part3/n414_summary.txt).
@@ -8196,16 +8234,6 @@ def _mlog_decode_utf16(raw):
     return ""
 
 
-def _mlog_scan_utf16(vdata, start_off):
-    for s in range(start_off, min(len(vdata) - 3, 200), 2):
-        b0, b1 = vdata[s], vdata[s + 1]
-        if 0x20 <= b0 < 0x7F and b1 == 0:
-            txt = _mlog_decode_utf16(vdata[s:s + 520])
-            if len(txt) >= 2 and txt != "$I30":
-                return txt
-    return ""
-
-
 def _mlog_latest_time(rec, v_off, offsets):
     """The latest plausible FILETIME at `offsets` of the value at `v_off`, 0 when none is plausible."""
     best = 0
@@ -8226,7 +8254,8 @@ def _mlog_extract_timestamp(rec, rs, opcode, tpl, vc, vbase):
     """A redo record's time, 0 when it carries none.
 
     N646 (1.14.0): the LATEST plausible FILETIME of the times its value holds, at the offsets the value's form puts
-    them: a `$SI` update (0x04) its four times (+0x00..+0x18); an inserted row (0x01) or a whole-row update (0x03, two
+    them: a `$SI` update (0x04) its four times (+0x00..+0x18), those its value covers at its offset (D3_SIFRAG); an
+    inserted row (0x01) or a whole-row update (0x03, two
     values) of a directory index entry (72 / 84 bytes) +0x10..+0x28, an inserted embedded record +0x28..+0x40. So the
     record of a call that set times back is dated by the change time it wrote (E171), not by the forged time. Until RC3
     the FIRST plausible time in a fixed order was taken: a `$SI` update gave its Created, and an index entry its
@@ -8257,11 +8286,24 @@ def _mlog_extract_timestamp(rec, rs, opcode, tpl, vc, vbase):
                 if best:
                     return best
     if opcode == 0x04 and vc >= 1:
-        if vbase + 8 <= rs:
+        # D3_SIFRAG (1.14.3): value 0 lies at the $SI offset value 1 gives -- a u32, read only when the record has
+        # two values, else 0 (RedoUpdateDataWithRoot, 26100.10068 0x1401320c6 / 0x1401320de;
+        # CmsBPlusTable::UpdateDataWithRoot logs the offset only when it is not 0) -- so only the time fields
+        # (+0x00..+0x18) value 0 covers whole are read. A 16-byte write at +0x40 (LastUsn, UsnJournalId) dated its
+        # row by the journal id, a FILETIME that is not the change's time (labW_A3 row 160, labs1208/W1.md)
+        si_off = 0
+        if vc >= 2:
+            si_off = None
+            if vbase + 16 <= rs:
+                v1_off, v1_len = le32(rec, vbase + 8), le32(rec, vbase + 12)
+                if v1_len >= 4 and v1_off + v1_len <= rs:
+                    si_off = le32(rec, v1_off)
+        if vbase + 8 <= rs and si_off is not None:
             v0_off = le32(rec, vbase)
             v0_len = le32(rec, vbase + 4)
-            if v0_off + v0_len <= rs and v0_len >= 8:
-                best = _mlog_latest_time(rec, v0_off, range(0, min(v0_len - 7, 0x20), 8))
+            if v0_off + v0_len <= rs:
+                best = _mlog_latest_time(rec, v0_off - si_off,
+                                         [t for t in range(0, 0x20, 8) if si_off <= t and t + 8 <= si_off + v0_len])
                 if best:
                     return best
     if opcode == 0x03 and vc == 2:
@@ -8427,8 +8469,18 @@ def parse_mlog_deep_record(rec_bytes, redo_ops):
                     # u16 key flags 1/2, the name at +4); the scan below assumes the embedded-table form (the name at
                     # +32) and dropped its first 6 characters ("System Volume Information" -> " Volume Information")
                     r["filename"] = _mlog_decode_utf16(vdata[4:])
-                elif tpl == 0 and v0_len > 34:
-                    r["filename"] = _mlog_scan_utf16(vdata, 16)
+                elif tpl == 0 and v0_len > 34 and le32(vdata, 8) == 0x80000002:
+                    # F1210B NAME (1.14.3): another path-less row's value 0 holds a name in two key forms, read at their
+                    # own offsets: a `$OBJ_LINK` row's (above; the object's own name at +0x20) and a named stream's
+                    # attribute key (marker 0x80000002, type 0xB0, the stream's name at +0x10), marked as a stream's:
+                    # it is not a directory entry (`_mlog_resolve_txn`). Until 1.14.3 a scan took the first two
+                    # printable UTF-16 units from +0x10 of any value: on labW_A3 a named stream's row (value 0 with
+                    # marker 3) printed "0Ȁ" as a name, joined to the directory as a path (755 records, 19 volumes)
+                    if le16(vdata, 12) == 0x39 and le64(vdata, 0) == v0_len - 8:
+                        r["filename"] = _mlog_decode_utf16(vdata[32:])
+                    elif le16(vdata, 12) == 0xB0:
+                        r["filename"] = _mlog_decode_utf16(vdata[16:])
+                        r["name_kind"] = "stream"
         # A name in a LATER value (an embedded type-0x30 row: type16=0x30, key_flags@2 in {1,2}, name UTF-16 @+4): the
         # `filename` -v and the name lines show. Group 1b: no depth-1 row record of the 124 corpus volumes carries its
         # entry key only in a later value (g1b_v1form); the class reads value 0's key (`entry`), not this.
@@ -8675,7 +8727,7 @@ def extract_mlog_transactions(pages, redo_ops, state=None):
 _REDO_NO_TABLE_V314 = frozenset((0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x18, 0x19, 0x1A, 0x1C, 0x27))
 _REDO_NO_TABLE_V34 = frozenset((0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x18, 0x19, 0x1A, 0x1C))
 # ...and after these handlers, which release it: RedoDeleteTable sets its out-table to null (0x0f; 0x2d on Insider
-# 29683), and RedoTableSetCommitMerge's RemoveOpenTableFromMap does (0x24) -- 26100.8115 / .9818, Insider 29574 / 29683
+# 29683 / 29716), and RedoTableSetCommitMerge's RemoveOpenTableFromMap does (0x24) -- 26100.8115 / .9818, Insider 29574 / 29683
 # read (KNOWLEDGE_INTAKE A165; the two the first N533 rule missed)
 _REDO_RELEASES_TABLE = frozenset(("RedoDeleteTable", "RedoTableSetCommitMerge"))
 
@@ -8746,10 +8798,52 @@ def _redo_current_tables(recs, redo_ops, carry=None, raws=None, paths_out=None):
 # marked-file creation)
 MLOG_FILE_OPS = ("CREATE", "DATA_OR_REPARSE_WRITE", "RENAME", "MOVE", "MOVE_AND_RENAME", "MOVE_OR_RENAME",
                  "DELETE")                                # decisions 53 and 55
-MLOG_LOW_LEVEL = ("MODIFY", "STREAM_UPD", "TABLE_REPARENTED", "ENTRY_REMOVE", "ALLOCATE", "CONTAINER",
+MLOG_LOW_LEVEL = ("MODIFY", "STREAM_UPD", "TABLE_REPARENTED", "TABLE_REKEYED", "ENTRY_REMOVE", "ALLOCATE", "CONTAINER",
                   "DEDUP", "EXTENT_MOD", "UPDATE", "INSERT", "TREE_UPDATE", "OP")
 # E123 / N461: the opcodes whose PerformRedo branch calls no handler, on 17134 and 26100.x alike
 _REDO_NO_HANDLER = frozenset((0x12, 0x15))
+
+
+def _redo_place(p):
+    """D2_REKEY (1.14.3): a table path's PLACE -- the table it sits in (component 0's OID, +20) and the rows (each later
+    component's key, from +12; the schema words before it not compared); None when the path names no table."""
+    return (le64(p[0], 20),) + tuple(c[12:] for c in p[1:]) if p and len(p[0]) >= 28 else None
+
+
+def _redo_rebuilt_tables(recs, paths, tx):
+    """D2_REKEY (1.14.3; LAB-V part 1, analysis/reports/v1.14.3/phaseF/labs1208/V1.md open point 1): the tables a
+    payload destroys and rebuilds at the same place -- {index of the RedoDeleteTable: (index of the record that opens
+    the table again, the old schema, the new schema, the table it sits in (component 0's OID), the name of the row
+    it sits in when that row is a directory entry (a file's name row; a path of two components), else None)}.
+
+    A RedoDeleteTable whose path has two or more components (an embedded table) is rebuilt when, later in its
+    transaction and with no RedoReparentTable (0x05) between (that moves another table to the place), a 0x00 record
+    (the table opened) names the same place in its own path -- the same table (component 0's OID, +20) and the same
+    rows (each later component's key, from +12; the schema words before it are not compared) -- and a row (0x01) is
+    inserted into the table that record names, in that transaction. That is `CmsBPlusTable::RekeyEmbeddedTable`'s
+    sequence (26100.9818 decompilation :223056-:223063: DeleteTable, DeleteRow, MsCreateDurableChildTable,
+    UpdateDataWithRoot, RekeyAllRowsToTable), which converts an upgraded volume's old object (E218). The schemas are
+    the words at +4 of the two paths' last components (READ: 0x190 -> 0x1f0 for a directory's own row, 0x180 -> 0x1e0
+    for a file's name row, on the lab's and the corpus's upgraded volumes). `paths`: each record's table path
+    (`_redo_current_tables`); `tx`: each record's transaction index."""
+    place = _redo_place
+    out = {}
+    for i, r in enumerate(recs):
+        p = paths[i]
+        if r.get("op_name") != "RedoDeleteTable" or len(p) < 2 or place(p) is None:
+            continue
+        for j in range(i + 1, len(recs)):
+            if tx[j] != tx[i] or recs[j]["opcode"] == 0x05:
+                break
+            if recs[j]["opcode"] == 0x00 and recs[j]["tpl"] == len(p) and place(paths[j]) == place(p):
+                if any(recs[k]["opcode"] == 0x01 and paths[k] == paths[j] and tx[k] == tx[i]
+                       for k in range(j + 1, len(recs))):
+                    rk = _mlog_row_key(paths[j][1][12:]) if len(p) == 2 else ("other",)
+                    out[i] = (j, le32(p[-1], 4) if len(p[-1]) >= 8 else None,
+                              le32(paths[j][-1], 4) if len(paths[j][-1]) >= 8 else None,
+                              place(p)[0], rk[1] if rk[0] == "name" else None)
+                break
+    return out
 
 def _mlog_entry_changes(recs, paths=None):
     """N556 / decision 55 (1.14.0): what a payload does to directory entries, and which of those changes the files' own
@@ -8775,15 +8869,38 @@ def _mlog_entry_changes(recs, paths=None):
     on 124 volumes and against the two volumes' operation logs before it was coded (RC1D/D53_PRECISION.md: 0 wrong of
     697 + 242 pairs; per transaction 698 + 242, 0 wrong).
 
+    D2_REKEY (1.14.3): a table rebuilt at the same place (`_redo_rebuilt_tables`) re-creates the row it sits in when it
+    is reopened, so a rebuilt name row (a file's) is written back there: no entry change.
+
+    D2b (1.14.3): `written_back` -- the records that write earlier data back, whose times are the object's earlier ones,
+    not the moment of the write: (a) those that rebuild a table (after its RedoDeleteTable, in its transaction and before
+    a RedoReparentTable, at the same place, `_redo_place`: the reopened table's open, its `$SI` root data written back
+    unchanged (E218), the rows re-keyed into it); (b) the record that inserts again a directory entry its transaction
+    deleted (an entry written back; on labM_after_rebuilt the entry `ciao` of `coucou`, dated with the time `coucou/ciao`'s
+    rebuild writes back, to the 100 ns). A TABLE_REKEYED row is not dated by them (`_mlog_resolve_txn`).
+
     Returns {"pairs": [{"kind", "old": (P, x), "new": (Q, y), "via": "OBJ_LINK" | "REPARENT"}], "removed": [(P, x)]
-    and "added": [(Q, y)] -- the entries no pair takes, in record order -- "evidenced": {(P, x)}}. Without `paths`
-    the `$OBJ_LINK` rows are not paired (a reparent still is)."""
+    and "added": [(Q, y)] -- the entries no pair takes, in record order -- "evidenced": {(P, x)}, "rebuilt":
+    `_redo_rebuilt_tables`' map, "written_back": {record index}}. Without `paths` the `$OBJ_LINK` rows are not paired
+    (a reparent still is), no table is found rebuilt and nothing is written back."""
     tx, ti = [], 0
     for i, r in enumerate(recs):
         if r["txn_start"] and i:
             ti += 1
         tx.append(ti)
     events = []                                  # (record index, transaction, op, (directory, name))
+    rebuilt = _redo_rebuilt_tables(recs, paths, tx) if paths is not None else {}
+    # D2_REKEY: the reopening record -> the name row it writes back
+    reopened = {v[0]: (v[3], v[4]) for v in rebuilt.values() if v[4] is not None}
+    # D2b: (a) the records that rebuild each table -- the same place, after its RedoDeleteTable, in its transaction
+    written_back = set()
+    for _di in rebuilt:
+        _pl = _redo_place(paths[_di])
+        for _k in range(_di + 1, len(recs)):
+            if tx[_k] != tx[_di] or recs[_k]["opcode"] == 0x05:
+                break
+            if _redo_place(paths[_k]) == _pl:
+                written_back.add(_k)
 
     def _ev(i, op, k):
         if k[0] and k[1] and k[1] != "$I30":
@@ -8792,12 +8909,22 @@ def _mlog_entry_changes(recs, paths=None):
     for i, r in enumerate(recs):
         if r["opcode"] in (0x01, 0x02) and r.get("entry") is not None and r.get("table_depth") == 1:
             _ev(i, "del" if r["opcode"] == 0x02 else "ins", (r.get("table_oid", 0), r["entry"]))
+        if i in reopened:
+            _ev(i, "ins", reopened[i])
         rp = r.get("reparent")
         if rp is not None:
             if rp[0][0] == "name":
                 _ev(i, "del", (r["target_oid"], rp[0][1]))
             if rp[3][0] == "name" and rp[1] == 1:
                 _ev(i, "ins", (rp[2], rp[3][1]))
+
+    # D2b: (b) a directory entry deleted and inserted again in one transaction: the inserting record writes it back
+    _deleted = set()
+    for _i, _t, _op, _k in events:
+        if _op == "del":
+            _deleted.add((_t, _k))
+        elif (_t, _k) in _deleted:
+            written_back.add(_i)
 
     def _net(evs):
         first, last, order = {}, {}, []
@@ -8867,7 +8994,8 @@ def _mlog_entry_changes(recs, paths=None):
         out.append({"kind": kind, "old": o, "new": n, "via": via})
     return {"pairs": out, "removed": [k for k in removed if k not in used_r],
             "added": [k for k in added if k not in used_a],
-            "evidenced": {k for k in evidenced if k in rem_set and k not in used_r}}
+            "evidenced": {k for k in evidenced if k in rem_set and k not in used_r}, "rebuilt": rebuilt,
+            "written_back": written_back}
 
 
 def _mlog_pair_text(p, also=False):
@@ -8894,7 +9022,7 @@ def classify_mlog_transaction(recs, entries=None):
     The name classes come from the payload's directory entries (`_mlog_entry_changes`), not from opcode presence;
     the other classes from the redo opcode SET. Rules that matter forensically:
       * DELETE is returned ONLY when the object's own table is destroyed (RedoDeleteTable: 0x0f; 0x2d on Insider
-        29683). A bare
+        29683 / 29716) and not rebuilt at its place in its transaction (that is TABLE_REKEYED, D2_REKEY). A bare
         DeleteRow (0x02) is the OLD-name removal of a rename/move, or a hard-link unlink — labelled
         ENTRY_REMOVE, never DELETE.
       * CREATE = a new directory entry no removal pairs with (a new file, directory, copy or hard link), or the
@@ -8913,7 +9041,7 @@ def classify_mlog_transaction(recs, entries=None):
     has_delete = 0x02 in op_set
     has_set_parent = 0x0E in op_set
     # N554 (1.14.0): a table deletion is a record whose handler is RedoDeleteTable in the table the volume reads -- 0x0f,
-    # and 0x2d on Insider 29683 (E160); a value the table does not name classes nothing
+    # and 0x2d on Insider 29683 / 29716 (E160); a value the table does not name classes nothing
     has_del_table = any(r.get("op_name") == "RedoDeleteTable" for r in recs)
     has_reparent = 0x05 in op_set
     has_alloc = 0x06 in op_set
@@ -8923,6 +9051,11 @@ def classify_mlog_transaction(recs, entries=None):
 
     # Real deletion: the object's own B+-tree table is destroyed.
     if has_del_table:
+        # D2_REKEY (1.14.3): ...unless every table destroyed is rebuilt at its place in its transaction
+        # (`_redo_rebuilt_tables`): the object is converted, not deleted (labV1: 6 + 7 such rows were DELETE)
+        _rb = ent.get("rebuilt") or {}
+        if all(i in _rb for i, r in enumerate(recs) if r.get("op_name") == "RedoDeleteTable"):
+            return "TABLE_REKEYED"
         return "DELETE"
     # N556: a change one file's records pair (the first in record order; `op_detail` names every other)
     if ent["pairs"]:
@@ -9619,7 +9752,8 @@ def _usn_file_pointers(f, ps, cs, tr, obj_map):
     """[(LastUsn, UsnJournalId)] of every FILE the directory walk reaches -- the INDEPENDENT witness to how far each
     journal got (B3/K069), with the id of the journal that wrote each pointer (group 3: N196, decision 31).
 
-    Every file records the virtual `$UsnJrnl:$J` byte offset of its OWN most recent record at `$SI+0x40` (value+0x68;
+    Every file records the virtual `$UsnJrnl:$J` byte offset of its OWN last close record that is not a deletion at
+    `$SI+0x40` (E230; for a file closed when the volume was captured, E235; value+0x68;
     disk-proven 480/480) and the id of the journal that wrote it at `$SI+0x48` (value+0x70). Both live in the FILES'
     records, not in `$J`, so they survive a loss of the journal's records. Directories are not counted: the walk is
     enrich-free and reads no directory's own `$SI` (as B3/K069's witness never did). None when the walk fails (the
@@ -9895,9 +10029,11 @@ def _usn_coverage_lines(st):
 
 
 def _usn_instance_lines(st):
-    """Decisions 30 and 31 (N196, S2): the statement of a journal re-creation evident from the bytes -- the boundary
-    between the current numbering and an earlier sequence or instance, and every earlier journal id the files carry,
-    named as an earlier instance. Plain sentences, the first one carrying the restart; [] when none is evident."""
+    """Decisions 30 and 31 (N196, S2): the statement of a numbering restart or a new journal id evident from the bytes
+    -- the boundary between the current numbering and an earlier sequence or instance, and every earlier journal id
+    the files carry, named as an earlier instance. Plain sentences, the first one carrying the restart; [] when none
+    is evident. Worded by what the bytes show, never by a cause (J.2, 1.14.3: `createjournal` over the journal, a
+    `deletejournal` + `createjournal` and a restamp at a mount leave the same kinds of bytes)."""
     if not st["recreated"]:
         return []
     seqs, cur, out = st["seqs"], st["cur"], []
@@ -9919,14 +10055,14 @@ def _usn_instance_lines(st):
             out.append("%sUSN %s to %s %s: from USN %s up every record is older than every record below it."
                        % (lead, _n(s["lo"]), _n(s["hi"]), what, _n(s["lo"])))
     elif s0 is not None and s0["lo"] == 0:
-        out.append("the journal was re-created: its numbering restarted at USN 0 at %s, its first record, with a new id,"
-                   " 0x%016x." % (t0, cur))
+        out.append("the journal's numbering starts at USN 0 at %s, its first record, with a new id, 0x%016x."
+                   % (t0, cur))
     elif s0 is not None:
-        out.append("the journal was re-created, with a new id, 0x%016x; its records from USN 0 do not survive: the "
+        out.append("the journal has a new id, 0x%016x; its records from USN 0 do not survive: the "
                    "lowest surviving record is USN %s, dated %s." % (cur, _n(s0["lo"]),
                                                                     _usn_filetime_short(s0["first_ts"])))
     else:
-        out.append("the journal was re-created, with a new id, 0x%016x; no record of it survives in $J." % cur)
+        out.append("the journal has a new id, 0x%016x; no record of it survives in $J." % cur)
     for j in st["earlier"]:
         word = "an earlier journal instance" if (cur is None or j < cur) else \
             "another journal instance, whose id is later than the current journal's"
@@ -10126,7 +10262,7 @@ def _usn_instance_report(st, out, prefix, indent):
     """Decisions 30 and 31: the 'Journal instances:' statement (`_usn_instance_lines`) and its finding, once."""
     inst = _usn_instance_lines(st)
     if inst:
-        _finding("journal re-created", inst[0])
+        _finding("journal numbering restarted or id changed", inst[0])
         for i, ln in enumerate(inst):
             _wprint("%s%s%s%s" % (prefix, indent, "Journal instances: " if i == 0 else " " * 19, ln), file=out)
 
@@ -10247,17 +10383,9 @@ def read_usn_j_stream(f_handle, ps, cs, extents, stream_size=0, _content_what=No
 def parse_usn_journal_metadata(streams, f_handle, ps, cs):
     """Parse $Max stream and single-instance metadata."""
     meta = {}
-    if streams["metadata_raw"] and len(streams["metadata_raw"]) >= 16:
-        raw = streams["metadata_raw"]
-        if len(raw) >= 8:
-            meta["meta_field_0x00"] = le64(raw, 0)
-        if len(raw) >= 16:
-            meta["meta_field_0x08"] = le64(raw, 8)
-        if len(raw) >= 24:
-            meta["meta_field_0x10"] = le64(raw, 16)
-        if len(raw) >= 32:
-            meta["meta_field_0x18"] = le64(raw, 24)
-        meta["metadata_size"] = len(raw)
+    # J.4 (1.14.3): the four u64 read at +0x00..+0x18 of the single-instance value straddled the $Max fields (the
+    # 12-byte header, then the parameters at +0x0C), and its "size" was the tool's slice, not the 44-byte row: they
+    # meant nothing and are no longer reported. The parameters are read below, from the offset at +0x08.
     if streams["max_extents"]:
         max_data = read_usn_j_stream(f_handle, ps, cs, streams["max_extents"],
                                       streams["max_stream_size"])
@@ -10554,7 +10682,7 @@ def walk_directory_tree(f, ps, cs, tr, obj_map, start_oid, max_depth, enrich):
                     entry["home_oid"] = 0
                 else:
                     entry["oid"] = 0                 # files have no own OID (matches resident files)
-                    entry["home_oid"] = backref      # home-dir backref, used only for hard-link grouping
+                    entry["home_oid"] = backref      # home-dir backref: the FileRef's high half (HomeOID, ObjectRef, CreationDir, hard links)
 
                 # Hard-link detection (finding #340): a file's multiple names all resolve to the SAME backing
                 # type-0x40 record. Collect the non-resident file entries now; the actual grouping (which uses
@@ -10600,7 +10728,7 @@ def walk_directory_tree(f, ps, cs, tr, obj_map, start_oid, max_depth, enrich):
                     # even on USN-inactive images), and value+0x60 = AllocatedSize. There is NO embedded
                     # $SI sub-record (a prior comment claimed so -- wrong). The file's USN-journal pointer
                     # is LastUsn at value+0x68 ($SI+0x40) and UsnJournalId at value+0x70 ($SI+0x48):
-                    # LastUsn = virtual byte offset of the file's most recent $UsnJrnl:$J record (OID 0x520),
+                    # LastUsn = virtual byte offset of the file's last $UsnJrnl:$J record with CLOSE and not FILE_DELETE (E230),
                     # disk-proven (14/14 then 480/480 LastUsn->$J-record name matches). 0 if journal inactive.
                     entry["usn"] = le64(vd, 0x68) if len(vd) >= 0x70 else 0
                     entry["usn_journal_id"] = le64(vd, 0x70) if len(vd) >= 0x78 else 0
@@ -11210,7 +11338,7 @@ class _held_reading:
         return False
 
 
-def _journal_moves(f, ps, cs, tr, obj_map, rows, all_rows=True):
+def _journal_moves(f, ps, cs, tr, obj_map, rows, all_rows=True, usn_rows=None):
     """D3b (PLAN decision 51; N468): IsMoved read from the change journal where it holds the record. Sets
     r["moved_journal"] on the rows it decides ("moved" / "linked"; a directory "moved" / "created") and returns
     (the sentence that says how IsMoved was read, "read" / "none" (no change journal found) / "unusable"). A held
@@ -11232,8 +11360,9 @@ def _journal_moves(f, ps, cs, tr, obj_map, rows, all_rows=True):
                                                   cannot be the name a row shows unless a later record put it back
     The ring loses its OLDEST records, so the most recent record naming where a name is now is the one that put it
     there, or there is none -- which holds only when no record is missing in between. The journal is therefore used
-    only when its written span is whole (`parse_usn_records`' `span_gaps` empty), it was not re-created (one numbering
-    sequence, no file carrying an earlier journal's id: `_usn_journal_state`'s `recreated`) and no file points past its
+    only when its written span is whole (`parse_usn_records`' `span_gaps` empty), its numbering did not restart and its
+    id did not change (one numbering sequence, no file carrying an earlier journal's id: `_usn_journal_state`'s
+    `recreated`) and no file points past its
     last record (`missing`); otherwise every row keeps the metadata's value and the sentence says why.
     A FILE row is decided where its name sits outside its creation directory (HomeOID != ParentOID) and the journal
     says how that name came there: moved, or a hard link made there. A DIRECTORY row (the metadata records no creation
@@ -11242,7 +11371,11 @@ def _journal_moves(f, ps, cs, tr, obj_map, rows, all_rows=True):
     win11refs8gtestmove_aftermove's transcript (moves.txt).
     `all_rows`: `rows` is the whole tree's walk, so the files' journal pointers (`_usn_journal_state`'s witness of a
     lost tail) are read from them; a walk bounded by --depth is not, and they are read by a walk of their own.
-    Any failure of this optional reading is said, never raised: IsMoved then keeps the metadata's values."""
+    Any failure of this optional reading is said, never raised: IsMoved then keeps the metadata's values.
+    `usn_rows` (J.5 (A), 1.14.3; `details`): for each of these rows with a USN, the journal's record at that USN is
+    looked up in the records already read and set as r["usn_record"] = ("own" | "other" | "none", the record): after
+    a numbering restart a file's USN can name another file's record, or none. Set whatever the journal's state, since
+    a restart is where it matters; not set when the journal was not read."""
     try:
         with _held_reading() as held:
             vd, _meta = locate_change_journal(f, ps, cs, tr, obj_map)
@@ -11254,6 +11387,20 @@ def _journal_moves(f, ps, cs, tr, obj_map, rows, all_rows=True):
                     _jh, _jw = _usn_j_holes(f, ps, cs, streams["j_extents"])
                     recs = parse_usn_records(j, alloc=len(j), holes=_jh, holes_where=_jw, report=False)
                     recs.sort(key=lambda u: u.usn)
+                    if usn_rows:
+                        _at = {}
+                        for u in recs:
+                            _at.setdefault(u.usn, u)
+                        _low = recs[0].usn if recs else None     # T4 (1.14.3): the lowest record held in $J
+                        for r in usn_rows:
+                            _u0 = r.get("usn") if isinstance(r.get("usn"), int) else 0
+                            if _u0:
+                                u = _at.get(_u0)
+                                r["usn_record"] = (("none", _low if _low is not None and _u0 < _low else None)
+                                                   if u is None else
+                                                   ("own" if (u.file_oid, u.file_idx) == (r.get("home_oid") or 0,
+                                                                                         r.get("file_id") or 0)
+                                                    else "other", u))
                     _jid = parse_usn_journal_metadata(streams, f, ps, cs).get("journal_id")
                     ptrs = [(r.get("usn") or 0 if isinstance(r.get("usn"), int) else 0,
                              r.get("usn_journal_id") or 0 if isinstance(r.get("usn_journal_id"), int) else 0)
@@ -11277,9 +11424,10 @@ def _journal_moves(f, ps, cs, tr, obj_map, rows, all_rows=True):
         return ("IsMoved: the metadata's values; the change journal's records are not whole inside its written span "
                 "(%s), so the most recent record of a name may be missing" % "; ".join(recs.span_gaps)), "unusable"
     if st["recreated"]:
-        return ("IsMoved: the metadata's values; the change journal was re-created (%s), so the changes made between "
-                "its instances are not recorded" % ("its numbering restarted" if st["restart"] else
-                                                    "files carry an earlier journal's id")), "unusable"
+        return (("IsMoved: the metadata's values; the change journal's numbering restarted, so the history of a name "
+                 "before the restart may be incomplete") if st["restart"] else
+                ("IsMoved: the metadata's values; files carry an earlier change journal's id, so the history of a name "
+                 "before the current journal may be incomplete")), "unusable"
     if st["missing"]:
         return ("IsMoved: the metadata's values; files point past the change journal's last record, so its most "
                 "recent records are missing"), "unusable"
@@ -11318,16 +11466,50 @@ def _journal_moves(f, ps, cs, tr, obj_map, rows, all_rows=True):
             "the metadata's values elsewhere" % (count_noun(len(recs), "record"), _n)), "read"
 
 
-def _journal_moves_said(f, ps, cs, tr, obj_map, rows, log, all_rows=True):
+def _journal_moves_said(f, ps, cs, tr, obj_map, rows, log, all_rows=True, usn_rows=None):
     """D3b: `_journal_moves` for a command's rows, its sentence said -- through `log` (silenced by -q) when the journal
     was read or there is none, on stderr always when a journal is there but could not be used (a statement about the
     evidence, as N358's)."""
-    said, state = _journal_moves(f, ps, cs, tr, obj_map, rows, all_rows)
+    said, state = _journal_moves(f, ps, cs, tr, obj_map, rows, all_rows, usn_rows)
     if state == "unusable":
         print(f"[{PROG}] {said}", file=sys.stderr)
     else:
         log(f"[{PROG}] {said}")
     return state
+
+
+def _usn_record_text(ur):
+    """J.5 (A), 1.14.3: what `details` says beside a file's USN about the change journal's record at that USN
+    (`_journal_moves`' r["usn_record"]): nothing when it is the file's own or the journal was not read; a fact only,
+    never a cause (J.2's principle). T4 (1.14.3): for "none", when the USN lies below the lowest record the journal
+    holds, that record's USN is said too (on a wrapped journal the ring has overwritten what lay there; the text gives
+    the number, not a cause)."""
+    if not ur:
+        return ""
+    what, u = ur
+    if what == "none":
+        if u is not None:
+            return "   (no record at this USN in the change journal; below the journal's lowest surviving record, USN %d)" % u
+        return "   (no record at this USN in the change journal)"
+    if what == "other":
+        return "   (the change journal's record at this USN is another file's: %s, %s, %s)" % (
+            _object_ref(u.file_oid, u.file_idx) or "0x%x:0x%x" % (u.file_oid, u.file_idx), u.filename,
+            _usn_filetime_short(u.timestamp))
+    return ""
+
+
+def _usn_record_doc(ur):
+    """The JSON form of `_usn_record_text`: {"AtThisUSN": "this file's" | "another file's" | "none", for another
+    file's its ObjectRef, FileName and Timestamp, and for none below the lowest record held `BelowLowestSurviving`
+    (that record's USN; T4, 1.14.3)}."""
+    what, u = ur
+    doc = {"AtThisUSN": {"own": "this file's", "other": "another file's", "none": "none"}[what]}
+    if what == "none" and u is not None:
+        doc["BelowLowestSurviving"] = u                  # T4 (1.14.3): the lowest record's USN, when the USN is below it
+    if what == "other":
+        doc.update({"ObjectRef": _object_ref(u.file_oid, u.file_idx) or "0x%x:0x%x" % (u.file_oid, u.file_idx),
+                    "FileName": u.filename, "Timestamp": ft_iso(u.timestamp)})
+    return doc
 
 
 def _is_moved(r):
@@ -11739,6 +11921,9 @@ def fs_metadata_read(f, ps, cs, tr, obj_map, stage, detail=False):
                     fs_meta["usn_journal"] = True
                 if detail:
                     child = {"name": name, "file_id": le64(vd, 0x80) if len(vd) >= 0x88 else None}
+                    if len(vd) >= 0x88:                          # identity audit W09 (1.14.3): the child's FileRef
+                        _h, _o, _mv = embedded_record_ref(0x520, vd)
+                        child["file_ref"] = "0x%x:0x%x" % (_h, _o)
                     if name == "Change Journal" and len(vd) >= 0x28:
                         child["stream_count"] = le64(vd, 0x20)
                     fs_meta["children"].append(child)
@@ -12358,7 +12543,7 @@ def summary_document(f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns, image
         walk_summary["snapshot_files"] = counts["snapshot_files"]
         walk_summary["ads_entries"] = counts["ads_entries"]
     # UsnJournalId: the id of the journal that wrote each file's last record ($SI val+0x70). N195: a volume whose
-    # files carry more than one id -- the journal was re-created -- lists every id with its file count
+    # files carry more than one id -- the journal's id changed -- lists every id with its file count
     # (`UsnJournalIds`), the current journal's ($Max) marked, so a minority id (the only trace of an earlier
     # instance on labJjournal) is never outvoted.
     _jids = {}
@@ -12762,6 +12947,17 @@ _ATTR_NAMES = {
     0x100: "$LOGGED_UTILITY_STREAM ($EFS)",  # ("$CBW4" in prior work is a fabrication — CBW4.md/E35)
 }
 
+def _embedded_schema_id(vd):
+    """D5 (1.14.3; E167, E168; lab V1, `labs1208/V1.md` open point 2): the schema id of the table embedded in a row's value,
+    READ at +0x0C of the `_SmsIndexRoot` descriptor that heads it -- +0x04 the descriptor's size 0x28, +0x00 the node
+    offset, 0xA8 for a record (a directory's own row, a file's record, a backing) and 0x88 for an extent-form data
+    stream, within the value (the V1 census's test). None for a value with no descriptor: a split file's or a
+    subdirectory's name row, a reverse-index row, a system table's row."""
+    if len(vd) >= 0x28 and le16(vd, 4) == 0x28 and le32(vd, 0) in (0x88, 0xA8) and len(vd) >= le32(vd, 0):
+        return le32(vd, 0x0C)
+    return None
+
+
 def _parse_si_full(vd, vmaj, vmin):
     """Parse full $SI from a type 0x10 attribute value. vd starts at the SI base. (Only type 0x10 is $SI —
     type 0x90 is $I30_INDEX / a table payload, never a $SI; see #426.)"""
@@ -12839,15 +13035,18 @@ def cmd_oid_detail(f, ps, cs, tr, obj_map, vmaj, vmin, target_oid, json_mode=Fal
 
     for at in sorted(attrs.keys()):
         type_name = _ATTR_NAMES.get(at, f"Unknown(0x{at:x})")
-        # C7: schema = definition code + 0x100 for EVERY type EXCEPT $SI (def 0x10 / embedded 0x90 ->
-        # schema 0x190 — the one def!=embedded case). The old (at<<4)+0x100 was wrong for all types incl $DATA.
-        schema_id = f"0x{(0x190 if at == 0x10 else at + 0x100):x}" if at <= 0x100 else f"0x{at:x}"
+        # D5 (1.14.3): the schema ids the group's rows carry (`_embedded_schema_id`, per entry below), [] when none
+        # does -- not a label made from the key type (E167: a schema names a table, by format era; an upgraded volume's
+        # object keeps its old id until a writable mount opens it, E218)
         entries = attrs[at]
-        attr_info = {"type": f"0x{at:02x}", "name": type_name, "schema": schema_id, "count": len(entries), "entries": []}
+        attr_info = {"type": f"0x{at:02x}", "name": type_name, "schema": [], "count": len(entries), "entries": []}
 
         for ent in entries:
             kd, vd = ent["key"], ent["value"]
             entry_data = {"key_len": len(kd), "value_len": len(vd)}
+            _sid = _embedded_schema_id(vd)
+            if _sid is not None:
+                entry_data["schema"] = f"0x{_sid:x}"
 
             if at == 0x10 and len(vd) >= 0x80:   # $SI is type 0x10 only — type 0x90 is $I30_INDEX / a table payload (Upcase on OID 0x7), NOT $SI (#426; 0/215 type-0x90 rows parse as a valid $SI corpus-wide)
                 entry_data["si"] = _parse_si_full(vd, vmaj, vmin)
@@ -12940,6 +13139,7 @@ def cmd_oid_detail(f, ps, cs, tr, obj_map, vmaj, vmin, target_oid, json_mode=Fal
                 entry_data["raw_hex"] = vd[:64].hex() + ("..." if len(vd) > 64 else "")
 
             attr_info["entries"].append(entry_data)
+        attr_info["schema"] = sorted({e["schema"] for e in attr_info["entries"] if "schema" in e}, key=lambda x: int(x, 16))
         result["attributes"][f"0x{at:02x}"] = attr_info
 
     return result
@@ -13020,7 +13220,9 @@ def _print_oid_detail(detail, path=None, sd_map=None):
     for at_key, attr_info in detail["attributes"].items():
         print()
         print("-" * w)
-        print(f"  Type {attr_info['type']} ({attr_info['name']}) — Schema {attr_info['schema']} — {count_noun(attr_info['count'], 'entry', 'entries')}")
+        # D5 (1.14.3): the ids the rows carry, no label when none does; with two or more, each entry names its own
+        _sch = (" — Schema %s" % ", ".join(attr_info["schema"])) if attr_info["schema"] else ""
+        print(f"  Type {attr_info['type']} ({attr_info['name']}){_sch} — {count_noun(attr_info['count'], 'entry', 'entries')}")
         print("-" * w)
         for ent in attr_info["entries"]:
             if "si" in ent:
@@ -13074,6 +13276,8 @@ def _print_oid_detail(detail, path=None, sd_map=None):
                 print(f"    Key: {ent['key_len']}B  Value: {ent['value_len']}B")
                 if ent.get("raw_hex"):
                     print(f"    Hex:              {ent['raw_hex']}")
+            if len(attr_info["schema"]) > 1 and ent.get("schema"):
+                print(f"    Schema:           {ent['schema']}")
 
 
 def _print_file_detail(r, sd_map, version_str, raw_value=None, oid2path=None):
@@ -13103,7 +13307,7 @@ def _print_file_detail(r, sd_map, version_str, raw_value=None, oid2path=None):
     if oid:
         print(f"  ObjectRef:          0x{oid:x}:0x0   (a directory is its own home, ordinal 0)")
     elif _fref:
-        print(f"  ObjectRef:          {_fref}   (FileRef = HomeOID:FileID, the directory the file was CREATED in)")
+        print(f"  ObjectRef:          {_fref}   (FileRef = HomeOID:FileID; HomeOID is the directory the file was CREATED in)")
     else:
         print("  ObjectRef:          (none resolved)")
     # Relocation signal (F-1): a file whose HOME (creation dir, value+0x08) differs from its current parent. HomeOid is
@@ -13156,10 +13360,10 @@ def _print_file_detail(r, sd_map, version_str, raw_value=None, oid2path=None):
     print(f"  Group SID:          {_sid_display(group)}")
     if _sd[2]:
         print(f"  DACL:               {_sd[2]}")
-    print(f"  USN:                {r.get('usn', 0) or '(none)'}")
+    print(f"  USN:                {r.get('usn', 0) or '(none)'}{_usn_record_text(r.get('usn_record'))}")
     if r.get("usn_journal_id"):
-        # N195: the id of the journal that wrote this file's last record ($SI+0x48) -- on a volume whose journal was
-        # re-created, an id other than the current journal's names an earlier instance (summary lists every id)
+        # N195: the id of the journal that wrote this file's last record ($SI+0x48) -- on a volume whose journal's id
+        # changed, an id other than the current journal's names an earlier instance (summary lists every id)
         print(f"  USN journal ID:     0x{r['usn_journal_id']:016x}")                 # K21 (1.14.0): one label
     if r.get("has_ads"):
         _adsn = list(r.get("ads_list") or [])          # N293: not the ';'-joined string split again
@@ -13358,8 +13562,8 @@ def bootstrap(image_path, partition_start=None):
         if not best_roots:
             raise ValueError(
                 "no valid checkpoint could be parsed from the superblock's checkpoint list — the bootstrap "
-                "chain (VBR -> SUPB -> CHKP) is damaged. Inspect it with `refsanalysis.py <image> supb -v` "
-                "and `chkp -v`.")
+                "chain (VBR -> SUPB -> CHKP) is damaged. `structure supb -v` shows the superblock and the "
+                "state of each checkpoint copy.")
 
         # CB-11 (1.14.0): the Container Table copy refs.sys reads -- root 7, root 8 when root 7 fails
         # (`container_table_copy`); a change of copy or both failing is a finding of the view (exit 2 in every command),
@@ -14140,8 +14344,19 @@ ACTIONS (derived from the records: opcodes, keys, values)
               parent set (OpenTable + SetParentId).
   DELETE      File or directory deleted — the object's own table is
               destroyed (RedoDeleteTable: opcode 0xf; 0x2d on Insider
-              29683). A bare DeleteRow with no DeleteTable is NOT a
-              deletion (see ENTRY_REMOVE).
+              29683 / 29716) and not rebuilt (see TABLE_REKEYED). A bare
+              DeleteRow with no DeleteTable is NOT a deletion (see
+              ENTRY_REMOVE).
+  TABLE_REKEYED  An object's table destroyed and rebuilt at the same
+              place in the same transaction: RedoDeleteTable, then the
+              table at that row opened again and rows inserted into it.
+              The object is not deleted: refs.sys rebuilds an upgraded
+              volume's old object this way (new keys, new schema) when
+              a mount that is not write-protected opens it. The detail
+              gives the schema ids the two paths name ("schema 0x190 →
+              0x1f0"). The row's time is the latest of its other
+              records, or none: the data the rebuild writes back keeps
+              the object's earlier times, which do not date it.
   RENAME      Renamed in the same directory ("same parent 0x..: old → new").
   MOVE        Moved to another directory, name kept ("parent 0x.. → 0x..").
   MOVE_AND_RENAME  Moved under a new name (a Recycle Bin deletion is one).
@@ -14203,8 +14418,8 @@ SCHEMA NAMES
 """
 
 # N260 / LB4a / LB15: the v3.14 handler names the canonical table (redo_opcode_complete.md) does not confirm -- 0x16
-# (its branch parses its value as a range and uses it no further on 26100 and Insider 29574; Insider 29659 / 29683
-# call no handler). `mlog --info` says so. N554 (1.14.0): 0x1A, 0x25 and 0x2B are named by their handlers on Insider
+# (its branch parses its value as a range and uses it no further on 26100 and Insider 29574; Insider 29659 / 29683 /
+# 29716 call no handler). `mlog --info` says so. N554 (1.14.0): 0x1A, 0x25 and 0x2B are named by their handlers on Insider
 # 29659 / 29683 and their writers on 26100.9818 and 29683 (E160), so no longer listed.
 _REDO_V314_UNCONFIRMED = frozenset((0x16,))
 
@@ -14243,7 +14458,7 @@ def redo_table_span(table):
     it names, the run from 0x0, each value above that run with the builds read that dispatch it, and, when the table
     serves several builds, where they are listed per build (from REDO_DISPATCH_BUILDS, as the 0x2d note and
     `mlog --info`). The table's set is no build's: Windows 11 26100 dispatches 0x0-0x2b, Insider 29574 / 29659 0x0-0x2c,
-    Insider 29683 0x0-0x2d, and 0x2c (no handler on any build read) is not named."""
+    Insider 29683 / 29716 0x0-0x2d, and 0x2c (no handler on any build read) is not named."""
     builds = [b for b in REDO_DISPATCH_BUILDS if b["table"] == ("3.4" if table is REDO_OPS_V34 else "3.14")]
     run = 0
     while run in table:
@@ -14355,33 +14570,57 @@ def _redo_ops_for_version(vmin):
     shows v3.7/v3.9/v3.10 all use the v3.14 opcode SUBSET — including the 0x1d–0x1f stream ops that
     are absent from v3.4 — and never emit the version-ambiguous 0x16/0x17, so V314 names them
     correctly. The previous `vmin >= 9` boundary mis-routed v3.7 to V34 and left its 0x1f records
-    unresolved (78 on win1121h2test). No v3.7–v3.10 driver exists to decompile; this routing is
-    RD-validated to 0 unknown opcodes across the whole corpus. (finding #330)"""
+    unresolved (78 on win1121h2test). The 3.7-3.10 drivers (22000.282, 22621.378, 22621.7714) were read in
+    1.14.3 (decision SL2, read twice): their dispatch is this table's up to 0x23 (22000.282) or 0x29 (22621.378 /
+    .7714), the values above refused with 0xC0000427, but for names and 0x17 (RedoGenerateChecksum there, an error on
+    26100); RD-validated to 0 unknown opcodes across the whole corpus. (finding #330)"""
     return REDO_OPS_V314 if vmin >= 7 else REDO_OPS_V34
 
-def _mlog_pair_si_timestamp(f, ps_off, cs, plcn, block):
-    """A rename / permanent-delete redo transaction carries NO inline FILETIME — the event time is written to
-    the paired $SI-update in the NEXT 4 KiB LogCore block, whose $SI MACB quartet sits at +0x140. Return that
-    FILETIME (the create/modify/change stamp), or 0 if the next block is not a $SI-update.
+def _mlog_next_si_time(f, ps_off, cs, plcn, block, oid, inst, redo_ops):
+    """T1 (1.14.3, E231): the time of a rename or a deletion, which carries none of its own -- the time of the NEXT log
+    record's $SI update (redo 0x04) of the same object, dated as any 0x04 row (`parse_mlog_deep_record`'s time: the
+    latest plausible of the $SI's times). The next record is the next 4 KiB log block, of the same log instance `inst`
+    (`mlog_instance`); in it the first 0x04 record whose table is `oid` and whose value 0 holds at least 0x10 bytes.
+    0 when there is none.
 
-    Discriminator (RD, bi0sCTF v3.4): a $SI-update block has >=3 valid FILETIMEs at +0x140/+0x148/+0x150; a redo
-    block has 0 there — so this can never borrow a redo block's bytes. Used ONLY for a transaction that has no
-    inline timestamp, so it can only ADD an event time, never change one. 6/6 CTF rename/delete events exact
-    (structure_reference §MLog; redo_opcode_complete.md 'Transaction & timestamp model')."""
+    The record is read by its own value offsets. 1.14.2 took the 8 bytes at +0x140 of the next block: on logs written by
+    17134-26100 (entry header payload offset 0x38) that is this 0x04's Modified time, on Insider-written logs (0x40) its
+    Created time -- the file's creation date printed as the delete time (354 of 387 matched deletes more than an hour
+    off) -- and when the next block held another object's update, that object's time (on Insider 0 of 30 matched rows
+    right). Measured against the change journal (`analysis/reports/v1.14.3/phaseD/wave2/T1_MEASURE.md`): on 17134-26100
+    logs 62 of 62 matched deletes and 12 of 12 renames within 1 s; on Insider-written logs 466 of 576 deletes within 1 s,
+    64 more than a minute off (46 more than an hour). Used ONLY for a row whose records carry no time, so it can only
+    add a time, never change one."""
+    if not oid:
+        return 0
     per = max(1, cs // MLOG_BLOCK)
     nb_plcn, nb_block = (plcn, block + 1) if block + 1 < per else (plcn + 1, 0)
     try:
         blk = _seek_read(f, ps_off + nb_plcn * cs + nb_block * MLOG_BLOCK, MLOG_BLOCK)   # N371
     except (OSError, ValueError):
         return 0
-    if len(blk) < 0x158:
+    if len(blk) < 0xB0 or classify_mlog_page(blk) != PAGE_TYPE_MLOG or (inst is not None and mlog_instance(blk) != inst):
         return 0
-    q = [le64(blk, 0x140 + 8 * i) for i in range(3)]     # $SI create / modify / change
-    return q[0] if all(_FT_MIN < t < _FT_MAX for t in q) else 0
+    for tx in extract_mlog_transactions([{"plcn": nb_plcn, "block": nb_block, "type": PAGE_TYPE_MLOG, "page": blk}],
+                                        redo_ops or REDO_OPS_V314):
+        for r in tx["records"]:
+            if r["opcode"] != 0x04 or r.get("target_oid") != oid:
+                continue
+            rec = blk[r["rec_off"]:r["rec_off"] + r["size"]]
+            vb = 0x38 + r["tpl"] * 8
+            if vb + 8 > len(rec):
+                continue
+            v0o, v0l = le32(rec, vb), le32(rec, vb + 4)
+            if v0l < 0x10 or v0o + 0x10 > len(rec):
+                continue
+            return r["timestamp"]
+    return 0
 
 
-# Actions whose event FILETIME is not inline but in the paired next-block $SI-update (name change / deletion).
-_MLOG_PAIRED_TS_ACTIONS = ("RENAME", "MOVE", "MOVE_AND_RENAME", "MOVE_OR_RENAME", "UPDATE", "DELETE", "ENTRY_REMOVE",
+# Actions whose time is not in their own records but in the next log record's $SI update (a name change, a deletion).
+# T1 (1.14.3, option b): UPDATE is not one -- no journal reason matches such a row, so a borrowed time could not be
+# checked (1.14.2 paired it: 4 rows on 17134-26100 logs, 6 on Insider-written ones).
+_MLOG_PAIRED_TS_ACTIONS = ("RENAME", "MOVE", "MOVE_AND_RENAME", "MOVE_OR_RENAME", "DELETE", "ENTRY_REMOVE",
                            "TABLE_REPARENTED")
 
 def _mlog_k22_path(p):
@@ -14399,7 +14638,27 @@ def _mlog_parent_path(p):
     return p.rsplit("/", 1)[0] if "/" in p else "."
 
 
-def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None):
+def _mlog_path_today(oid, oid_paths, obj_map=None, earlier_volume=False):
+    """A directory's path today in the `files` FullPath form, or the label saying why there is none
+    (`_usn_resolve_path`).
+
+    F1210B EARLIER (1.14.3): for a record of an earlier volume's log (`earlier_volume`: `mlog --earlier-logs`, the case
+    'earlier volume') a user directory (OID 0x700 and up) is `<earlier volume 0x..>`: today's directory with that OID
+    is another object (user OIDs are issued again from 0x701 on a new volume), so neither its path nor a label read from
+    today's Object Table is the earlier volume's. The root (0x600) is labelled the same way: its OID is fixed by the
+    format, but the earlier volume's root is not today's, and a name in it is not in today's root (the auditor's check
+    of 2026-12-10: 12 of win11refs2gtargeted_reformated's 119 earlier rows kept a path in today's root, `hello.txt`,
+    `wsltests`, ...). The system objects (below 0x600) keep their labels, which name no path. Until 1.14.3 the
+    reformatted win11refs2gtargeted_reformated printed the earlier volume's `link1_to_file1.txt` in today's `test`
+    (0x705)."""
+    if earlier_volume and (oid == 0x600 or oid >= 0x700):
+        return "<earlier volume 0x%x>" % oid
+    p = oid_paths.get(oid, "")
+    return _mlog_k22_path(p) if p else _usn_resolve_path(oid, oid_paths, obj_map)
+
+
+def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None, redo_ops=None,
+                      earlier_volume=False):
     """One log payload's records as one row: its action, its object and paths, its time, its mnemonics.
 
     LB16 / K22 (1.14.0): the paths take the `files` FullPath form (no leading '/', the root '.'), and a directory
@@ -14409,9 +14668,13 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
     path of the table the records change); LB27 adds `full_path` (the object's own path) and `parent_path` (its
     directory): on a row that names an entry, the entry in that directory; on a row without a name, the object itself
     and its own parent (LB37).
+    F1210B EARLIER (1.14.3): `earlier_volume` -- the payload is a record of an earlier volume's log: its
+    directories, its root included, are not looked up in today's tree (`_mlog_path_today`).
+    F1210B PATHTODAY (1.14.3): a rename-class row that shows a name its payload removed has no `full_path` /
+    `parent_path` (that name names nothing today).
     N189: `timestamp` is the LATEST of the payload's records' times (`_mlog_extract_timestamp`, N646) -- a payload can
-    merge up to 15 redo blocks, whose own times can differ -- or, when none carries one, the paired $SI-update's
-    (ts_paired)."""
+    merge up to 15 redo blocks, whose own times can differ -- or, when none carries one, the next log record's $SI
+    update's (`_mlog_next_si_time`, T1; ts_paired)."""
     recs = txn["records"]
     ent = txn.get("entries") or _mlog_entry_changes(recs)
     action = classify_mlog_transaction(recs, ent)
@@ -14464,6 +14727,17 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
                              "new parents %s" % ";".join("0x%x" % o for o in _new))
     elif action == "DELETE" and any(r.get("op_name") == "RedoDeleteTable" for r in recs):
         op_detail = "object table destroyed"
+    elif action == "TABLE_REKEYED":
+        # D2_REKEY (1.14.3): the schema words of the destroyed and the reopened paths, READ (`_redo_rebuilt_tables`)
+        _sch = []
+        for _j, _o, _n, _t, _x in sorted(ent["rebuilt"].values(), key=lambda v: v[0]):
+            _s = (("schema 0x%x → 0x%x" % (_o, _n) if _o != _n else "schema 0x%x" % _o)
+                  if _o is not None and _n is not None else "")
+            if _s and _s not in _sch:
+                _sch.append(_s)
+        op_detail = "object table rebuilt in place" + (", %s" % ", ".join(_sch) if _sch else "")
+        # D2b (1.14.3): its time is not taken from the data it writes back (`written_back`)
+        op_detail += "; the data it writes back keeps the object's earlier times, which do not date the row"
     elif action == "ENTRY_REMOVE":
         op_detail = "no entry added for it" if ent["removed"] else "a row removed, not a directory entry"
     unev = [k for k in ent["removed"] if k not in ent["evidenced"]]
@@ -14476,6 +14750,12 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
     shown = (pair["old"] if pair is not None else ent["removed"][0] if action == "ENTRY_REMOVE" and ent["removed"]
              else ent["added"][0] if action == "CREATE" and ent["added"]
              else unev[0] if action in ("MOVE", "RENAME", "MOVE_OR_RENAME") and unev else None)
+    # D2_REKEY (1.14.3): a TABLE_REKEYED row shows the first table it rebuilds -- its name row (a file's), or the
+    # directory itself (its own row) -- not the payload's first entry record (labM_after_rebuilt printed "coucou → ciao"
+    # for the re-key of coucou/fsutil.txt, its payload first rewriting the name row ciao)
+    _rk = ent["rebuilt"][min(ent["rebuilt"])] if action == "TABLE_REKEYED" else None
+    if _rk is not None and _rk[4] is not None:
+        shown = (_rk[3], _rk[4])
     # ...and every other change of the payload, so none is hidden behind the row's one class (decision 55)
     _also = [_mlog_pair_text(p, also=True) for p in ent["pairs"] if p is not pair]
     # (the entry a list gave the row is not listed again; a pair's old entry can also be created in another of the
@@ -14493,6 +14773,8 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
         oid = r.get("table_oid", r["target_oid"])
         if oid >= 0x600 and primary_oid == 0:
             primary_oid = oid
+    if _rk is not None and _rk[4] is None and _rk[3] >= 0x600:
+        primary_oid = _rk[3]                      # D2_REKEY: a directory's own row rebuilt: the row is the directory
     # review F4 (1.14.0): a row that shows a name shows it in that name row's own directory -- a merged payload's first
     # user table can be another directory's (the label read "dirC → old.txt (same parent 0x700)")
     # -- unless that first table IS the named directory (a directory's creation opens its own table first: the row's
@@ -14500,28 +14782,26 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
     # N557 (1.14.0): the entry is the one the class names (N556), else the first DEPTH-1 directory-entry record, as the
     # review asked; F4's code took the first record with a name of any depth and kept the first user table when that
     # record was a file's $OBJ_LINK row (lab314_main t10_b: LAB_0906 for a file in LAB_0906/d1)
-    if shown is None:
+    if shown is None and _rk is None:
         _nr = next((r for r in recs if r["opcode"] in (0x01, 0x02) and r.get("entry") is not None
                     and r.get("table_depth") == 1 and r["entry"] != "$I30" and r.get("table_oid")), None)
         shown = (_nr["table_oid"], _nr["entry"]) if _nr is not None else None
     kept_itself = False
     if shown is not None and shown[0] >= 0x600 and shown[0] != primary_oid:
-        _pf = oid_paths.get(primary_oid, "") if primary_oid else ""
+        # (F1210B EARLIER: an earlier volume's directory, its root included, has no path today to compare)
+        _pf = (oid_paths.get(primary_oid, "") if primary_oid and not (earlier_volume and (primary_oid == 0x600 or primary_oid >= 0x700))
+               else "")
         if not (_pf and _mlog_k22_path(_pf).rsplit("/", 1)[-1] == shown[1]):
             primary_oid = shown[0]
         else:
             kept_itself = True                    # independent review 4: the row is the directory itself, by its name
-    _p = oid_paths.get(primary_oid, "") if primary_oid else ""
-    if _p:
-        path = _mlog_k22_path(_p)
-    elif primary_oid:
-        # K22 A: the label, holding the row's own OID; N540: the map itself, for its walk's state (`_p` is empty:
-        # the map does not name this OID)
-        path = _usn_resolve_path(primary_oid, oid_paths, obj_map)
-    else:
-        path = ""
+    # K22 A: the path, or the label holding the row's own OID; N540: the map itself, for its walk's state; F1210B
+    # EARLIER: an earlier volume's user directory is labelled as one
+    path = _mlog_path_today(primary_oid, oid_paths, obj_map, earlier_volume) if primary_oid else ""
+    # F1210B NAME (1.14.3): a named stream's key is not a directory entry: it does not name the row (it was joined to
+    # the directory as a path: win11refs2g `test/hidden_1514`, a stream of test/xbpt_tango_archive_828215.dat)
     fnames = [r["filename"] for r in recs if r["filename"]
-              and r["filename"] != "$I30"]
+              and r["filename"] != "$I30" and r.get("name_kind") != "stream"]
     fname = (_mlog_name_show(shown[1]) if shown is not None and (shown[0] == primary_oid or kept_itself)
              else (fnames[0] if fnames else ""))
     oid_str = "0x%x" % primary_oid if primary_oid else "system"
@@ -14535,21 +14815,51 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
         label = "%s → %s" % (path, fname) if path else fname
     else:
         full_path, parent_path, label = path, _mlog_parent_path(path), path or oid_str
+    # F1210B PATHTODAY (1.14.3): a rename-class row shows the name its own payload REMOVED (`shown`: the pair's old
+    # name, or a removed name no pair takes); joined to its directory's path today it named nothing (labW_A3 B06:
+    # `labW/d3/b/p1`, the directory renamed q1), so the row has no path today. Name, OID, class, label and detail
+    # (old -> new) are unchanged: the row stays the old entry's (N557, review F4), and LB27 (PathToday =
+    # ParentPathToday / Name) and K22 A (a label holds the row's own OID) leave no other path for it. `--json`
+    # `Entries.Pairs` gives the new name and directory.
+    if (action in ("MOVE", "RENAME", "MOVE_AND_RENAME", "MOVE_OR_RENAME") and shown is not None and _rk is None
+            and fname and shown[0] == primary_oid and not kept_itself
+            and (pair is not None or shown in ent["removed"])):
+        # (review of 2026-12-10, R05: a row that is the renamed directory itself keeps its own path today, which
+        # exists; only a removed name joined to its old directory named nothing)
+        full_path = parent_path = ""
+    # 1.14.3 (after the gate): a row whose records change no user table (no OID 0x600 or above: an entry of a system
+    # table, the change journal "Change Journal" in the metadata directory 0x520, or "File System Metadata" itself)
+    # took its bare name as its path today, which reads as an entry of the root. A system table's entry is not in the
+    # live tree (`files` does not list it), so the row has no path today, as such a row without a name already had; its
+    # Name and label stay; the table it is in is in the `--parse` name line and in `--json` `Records` (TargetOID), and
+    # for the change journal's creation `Entries.Added` also gives its directory (0x520).
+    if primary_oid == 0 and fname:
+        full_path = parent_path = ""
+    # D2b (1.14.3): a TABLE_REKEYED row is not dated by the records that write earlier data back (`written_back`: the
+    # rebuild's `$SI` root data written back unchanged, an entry written back) -- they carry the object's earlier times:
+    # on labV1_after_step1b 5 of its 6 rows were dated 2026-05-14 for conversions made on 2026-12-08. Measured against
+    # the labs' step logs (F1210_D2B.md): 27 keyed rows, 23 outside the conversion window before, 0 now (4 keep their
+    # time, 23 have none). No borrowed time: the key did not support one.
+    _wb = ent.get("written_back", ()) if action == "TABLE_REKEYED" else ()
     ts = 0
-    for r in recs:
-        if r["timestamp"] > ts:
+    for _ri, r in enumerate(recs):
+        if r["timestamp"] > ts and _ri not in _wb:
             ts = r["timestamp"]
-    # A rename/delete has no inline FILETIME; recover its event time from the paired next-block $SI-update
-    # (+0x140). Only when the transaction is otherwise untimestamped, so an inline stamp always wins.
+    # the row's records carry times, but only written-back ones: the statements that count undated rows say so
+    ts_written_back = not ts and any(recs[_ri]["timestamp"] for _ri in _wb)
+    # A rename/delete has no time of its own: the next log record's $SI update of the same object gives it (T1, E231).
+    # Only when the payload carries no time, so an inline stamp always wins.
     ts_paired = False
     if ts == 0 and f is not None and action in _MLOG_PAIRED_TS_ACTIONS:
-        _pt = _mlog_pair_si_timestamp(f, ps_off, cs, txn["plcn"], txn.get("block", 0))
+        _pt = _mlog_next_si_time(f, ps_off, cs, txn["plcn"], txn.get("block", 0), primary_oid, txn.get("instance"),
+                                 redo_ops)
         if _pt:
             ts, ts_paired = _pt, True
     return {
         "action": action, "op_detail": op_detail, "label": label, "path": path, "name": fname,
         "full_path": full_path, "parent_path": parent_path, "move_undetermined": move_undetermined,
         "oid": primary_oid, "timestamp": ts, "ts_str": _filetime_str(ts), "ts_paired": ts_paired,
+        "ts_written_back": ts_written_back,
         "plcn": txn["plcn"], "block": txn.get("block", 0), "recs": recs, "entries": ent,
         "ops": [r["op_short"] for r in recs],
         "opcodes": ["0x%x" % r["opcode"] for r in recs],
@@ -14731,8 +15041,101 @@ def mlog_interior_check(f, ps, cs, mlog_info, ctrl, split):
         why = "Their log blocks are in the image and hold no record of this log; the log does not say why."
     else:
         why = _mlog_missing_why(states)
-    _finding("mlog interior", head + " " + why)
-    return [head, why], count
+    # P6 (1.14.3, the auditor's pre-publication check of 1.14.2, section 4): the record after a run names its previous
+    # record (+0x30); when that block lies inside the run, a record of this log was written there -- evidence from the
+    # volume, not an inference. A previous LSN of 0 opens a mount session and names nothing.
+    shown, unread = [], 0
+    for a, b in runs:
+        q = (b + 1) % nblocks
+        if q not in covered:
+            continue
+        try:
+            blk = _seek_read(f, ps + ds * cs + q * MLOG_BLOCK, 0x38)
+        except (OSError, ValueError):
+            unread += 1                  # stated below: an unread block is not "no evidence"
+            continue
+        if len(blk) < 0x38:
+            unread += 1                  # a short read (the image ends there) is not "no evidence" either
+            continue
+        if blk[:4] != b"MLog":
+            continue
+        prev = le64(blk, 0x30)
+        po = prev & 0xFFFFFFFF
+        if prev and (po - a) % nblocks <= (b - a) % nblocks:
+            shown.append((q, po))
+    lines = [head, why]
+    if shown:
+        ev = ("The record after the run, at block 0x%x, names block 0x%x inside it as its previous record: a record "
+              "of this log was written there." % shown[0] if len(runs) == 1 else
+              "The record after %d of the %d runs names a block inside its run as its previous record (the first: "
+              "block 0x%x names 0x%x): records of this log were written there." % ((len(shown), len(runs)) + shown[0]))
+        lines.append(ev)
+    if unread:
+        lines.append(("The block after the run could not be read" if len(runs) == 1 else
+                      "The block after 1 of the %d runs could not be read" % len(runs) if unread == 1 else
+                      "The blocks after %d of the %d runs could not be read" % (unread, len(runs)))
+                     + "; whether a record there names a block inside its run is not known.")
+    _finding("mlog interior", " ".join(lines))
+    return lines, count
+
+
+# D4 (1.14.3): the label of a payload row `mlog_past_end` marks (the --parse text, the CSV / JSON `PastLogEnd`)
+MLOG_PAST_END_LABEL = "past the log end: left by an older log generation, out of log order"
+
+
+def mlog_past_end(mlog_info, ctrl, cs, split):
+    """D4 (1.14.3, lab O section 9.2 / O_VERIFY step 16): the records of this log an older generation left past the log
+    end. Every writable mount begins the next generation (the LSN's high half; previous LSN 0; a read-only mount leaves
+    the log unchanged, E117 as amended 2026-12-09); on the power-off lab images the
+    new one began below the old one's last record (labWto20_poweroff_afterrebootreadonly: generation 15 at block 0x13e,
+    log end 15:0x144, generation 14's records still at 0x144-0x146; labFafterreboot: generation 9 at 0x89c, generation 8
+    up to 0x4dc2). Listed in block order, they followed the current generation's rows as ordinary rows.
+
+    From the log end's block (past any record of its own generation, written after the last control-area write), the
+    run of blocks holding this log's records (`split.own`) of an older generation; a record of the run is left behind
+    when it is newer (higher LSN) than a record of the log lying after it -- later in the run, or anywhere else in the
+    area, which all lies after the run before the log end. A wrapped log's previous lap is past the log end too, but in
+    order (each record older than all after it) and is not marked (the three wrapped corpus logs). A record's LSN offset
+    is its 4 KiB block (F5). READ: the LSNs and the log end; DERIVED: the order. Not a finding: nothing is missing.
+    Returns ({(PLCN, block)} of the records left behind, the statement lines)."""
+    own = getattr(split, "own", None)
+    if not ctrl or "log_end" not in ctrl or not own:
+        return set(), []
+    ds, de = mlog_data_range(mlog_info, ctrl, cs)
+    bpc = max(1, cs // MLOG_BLOCK)
+    nblocks = max(0, (de - ds) * bpc)
+    end = ctrl["log_end"]
+    ge, oe = end >> 32, end & 0xFFFFFFFF
+    if not nblocks or oe > nblocks:
+        return set(), []                    # N424: a log end past the data area names no block (the tail check's)
+    at = {lsn & 0xFFFFFFFF: (lsn, n) for lsn, n in own if (lsn & 0xFFFFFFFF) < nblocks}
+    p, steps = oe % nblocks, 0
+    while p in at and at[p][0] >> 32 >= ge and steps < nblocks:          # the log end's generation
+        steps += at[p][1]
+        p = (p + at[p][1]) % nblocks
+    run = []
+    while p in at and at[p][0] >> 32 < ge and steps < nblocks:           # an older generation's, from there on
+        run.append(p)
+        steps += at[p][1]
+        p = (p + at[p][1]) % nblocks
+    if not run:
+        return set(), []
+    inrun = set(run)
+    low = min((v[0] for o, v in at.items() if o not in inrun), default=None)
+    left = []
+    for o in reversed(run):
+        if low is not None and at[o][0] > low:
+            left.append(o)
+        low = at[o][0] if low is None else min(low, at[o][0])
+    if not left:
+        return set(), []
+    lsns = sorted(at[o][0] for o in left)
+    line = ("MLog: %d log block(s) past the log end %s hold this log's records of an older generation, %s to %s "
+            "(READ). Each is newer than a record lying after it before the log end, so a later generation began below "
+            "them and the current log ends before them (DERIVED). Their rows, which follow the current generation's in "
+            "block order, are kept and marked '%s'."
+            % (len(left), mlog_lsn_text(end), mlog_lsn_text(lsns[0]), mlog_lsn_text(lsns[-1]), MLOG_PAST_END_LABEL))
+    return {(ds + o // bpc, o % bpc) for o in left}, [line]
 
 
 def _mlog_missing_why(states):
@@ -15069,10 +15472,10 @@ def mlog_open_statements(in_use, view="mlog", geom=None):
     start test):
       * +0x08 / +0x10 equal to the handle's data range (`mlog_open_geometry`: OID 0x9's start and start + size, in
         4 KiB blocks) -- finding `mlog log range`;
-      * flags (+0x3c) bit 0 set when the handle's is: CmsDurableLog::Start always asks for it (param_9 bit 0, 8115
+      * flags (+0x3c) bit 0 set when the handle's is: CmsDurableLog::Start always asks for it (arg9 bit 0, 8115
         0x140133403..0x14013340d; 17134, Insider the same) -- finding `mlog log flags`;
       * +0x18 at or before the LSN Start passes, CHKP+0x70 of the checkpoint the volume is read from -- 26100.x and
-        Insider (param_15 there); 17134 passes none and does not test it, which the statement says -- finding `mlog log
+        Insider (arg15 there); 17134 passes none and does not test it, which the statement says -- finding `mlog log
         start`.
     Not checked, because the image does not hold what they need (the docs say so): Insider 29574's HMAC test (payload
     bit 0x20 required when the mounting system asks for HMAC-protected records, a setting of that system), and the
@@ -15238,10 +15641,12 @@ def _mlog_entries_json(ent):
             "Added": [{"ParentOID": "0x%x" % k[0], "Name": sh(k[1])} for k in ent["added"]]}
 
 
-def _mlog_row(i, t, earlier=None, case=None):
+def _mlog_row(i, t, earlier=None, case=None, past_end=None):
     """One log payload as one row of `mlog --csv` (and of `--json` Transactions, decision 24: the same fields and
     values). N259/N311/LB3/LB26/LB27/N260. In `--earlier-logs`' view (`earlier`: the payload's (format magic, UUID))
-    the row also carries them and, LB53, its case: EarlierLogOf 'earlier volume' or 'this volume'."""
+    the row also carries them and, LB53, its case: EarlierLogOf 'earlier volume' or 'this volume'. D4 (1.14.3): when
+    the log holds records an older generation left past the log end (`past_end`, `mlog_past_end`'s blocks), every row
+    carries PastLogEnd: the label on theirs, empty on the others."""
     # P8-P10 (decision 49 point 6, 1.14.0): the class is DERIVED (DerivedAction), the time says where it came from
     # (TimeSource), and the paths are the live tree's TODAY, not the path at the event (PathToday, ParentPathToday)
     row = {"Seq": i, "Timestamp": t["ts_str"], "TimeSource": mlog_time_source(t), "DerivedAction": t["action"],
@@ -15252,6 +15657,8 @@ def _mlog_row(i, t, earlier=None, case=None):
     if earlier is not None:
         row["FormatMagic"], row["UUID"] = "0x%08x" % earlier[0], format_uuid(earlier[1])
         row["EarlierLogOf"] = case
+    if past_end:
+        row["PastLogEnd"] = MLOG_PAST_END_LABEL if (t["plcn"], t.get("block", 0)) in past_end else ""
     return row
 
 
@@ -15265,10 +15672,11 @@ MLOG_CSV_COLUMNS = ["Seq", "Timestamp", "TimeSource", "DerivedAction", "PathToda
 
 def mlog_time_source(t):
     """P9 (1.14.0): where an MLog row's time comes from -- the latest time its payload's records carry (N646), or
-    the paired $SI update's (a rename or a delete embeds none); '' when it has no time."""
+    the next log record's $SI update's (a rename or a delete embeds none; T1, 1.14.3: the label names that record);
+    '' when it has no time."""
     if not t.get("ts_str"):
         return ""
-    return "paired $SI update" if t.get("ts_paired") else "latest FILETIME of the log payload"   # N189
+    return "next log record's $SI update" if t.get("ts_paired") else "latest FILETIME of the log payload"   # N189
 
 
 def cmd_mlog(image, remaining, partition_start):
@@ -15350,13 +15758,17 @@ def cmd_mlog(image, remaining, partition_start):
 
     try:
         redo_ops = _redo_ops_for_version(vmin)
-        # C4/C5: redo-opcode NAMES are decompiler-verified only for v3.4 and v3.14. v3.7-v3.13 have no
-        # decompiled driver and reuse the v3.14 mapping (RD-validated to 0 unknown opcodes corpus-wide,
-        # finding #330 — the opcodes match, but the semantic names are inferred). Surface that (stderr,
-        # so --csv/--json output is untouched).
-        if 4 < vmin < 14:
-            print(f"  NOTE: ReFS {vmaj}.{vmin} redo-opcode names are inferred from the 3.14 driver "
-                  f"(no decompiled driver for this build; opcodes RD-validated, names best-effort).",
+        # C4/C5, T2 (1.14.3): a 3.7-3.13 log is read with the 3.14 table (`_redo_ops_for_version`). The 3.7-3.10
+        # drivers' dispatch was read (decision SL2): the 3.14 table's values up to 0x23 (22000.282) / 0x29 (22621.378,
+        # .7714), those above refused (0xC0000427), a few under other names, and 0x17 replayed where 3.14 refuses it;
+        # no 3.11-3.13 driver is held. Said on stderr, so --csv/--json output is untouched.
+        if 7 <= vmin <= 10:
+            print(f"  NOTE: ReFS {vmaj}.{vmin}: opcodes named by the 3.14 table. The Windows 11 21H2-23H2 drivers "
+                  f"dispatch the 3.14 table's operations up to 0x23 (21H2) or 0x29 (22H2, 23H2), a few under other "
+                  f"names, and replay 0x17, which 3.14 refuses.",
+                  file=sys.stderr)
+        elif 4 < vmin < 14:
+            print(f"  NOTE: ReFS {vmaj}.{vmin}: no driver of this format was read; opcodes named by the 3.14 table.",
                   file=sys.stderr)
         W = 78
         bpc = max(1, cs // MLOG_BLOCK)
@@ -15411,7 +15823,9 @@ def cmd_mlog(image, remaining, partition_start):
             records = extract_redo_records(pages, redo_ops)
         tail_lines = mlog_tail_check(f, ps, cs, mlog_info, ctrl, split)
         _int_lines, interior_missing = mlog_interior_check(f, ps, cs, mlog_info, ctrl, split)     # 1.14.2 (F7)
-        tail_lines = tail_lines + _int_lines
+        # D4 (1.14.3): the records an older generation left past the log end -- marked, kept; none in the earlier view
+        past_end, _past_lines = (set(), []) if earlier_view else mlog_past_end(mlog_info, ctrl, cs, split)
+        tail_lines = tail_lines + _int_lines + _past_lines
         # N554 (j) (1.14.0): the 0x2d statement, once, on stderr, in every mode that lists the records (`--json` makes
         # it after its document: its records are read while it is written)
         if mode in ("csv", "parse"):
@@ -15451,7 +15865,7 @@ def cmd_mlog(image, remaining, partition_start):
                 say(lines)
                 ts_written, rows_written, starts_written = [0], [0], [0]      # the rows written (--id keeps some)
                 cols = (MLOG_CSV_COLUMNS + (["FormatMagic", "UUID", "EarlierLogOf"] if earlier_view else [])
-                        + (["MatchedBy"] if id_match else []))
+                        + (["PastLogEnd"] if past_end else []) + (["MatchedBy"] if id_match else []))
 
                 def _write_csv(out):
                     w = _csv.writer(out)
@@ -15463,13 +15877,15 @@ def cmd_mlog(image, remaining, partition_start):
                             if not _by:
                                 continue
                             id_counts[_by] = id_counts.get(_by, 0) + 1
-                        t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map)
+                        t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map, redo_ops,      # F1210B EARLIER
+                                              earlier_volume=(earlier_view and split.case(txn["instance"])
+                                                                             == "earlier volume"))
                         if t["ts_str"]:
                             ts_written[0] += 1
                         rows_written[0] += 1
                         starts_written[0] += sum(1 for r in txn["records"] if r["txn_start"])
                         row = (_mlog_row(i, t, txn["instance"], split.case(txn["instance"])) if earlier_view
-                               else _mlog_row(i, t))
+                               else _mlog_row(i, t, past_end=past_end))
                         if id_match:
                             row["MatchedBy"] = _MLOG_MATCH_WORDS[_by]
                         w.writerow(_csv_row([";".join(row[c]) if isinstance(row[c], list) else row[c]
@@ -15508,7 +15924,8 @@ def cmd_mlog(image, remaining, partition_start):
                     # N189: what a row's time is
                     print("  A row's time is the latest time its log payload's records carry (a volume-information")
                     print("  update gives its write time); a payload can merge up to 15 redo blocks, whose own times")
-                    print("  can differ. A rename or delete that embeds none takes the paired $SI-update's time.")
+                    print("  can differ. A rename or delete that embeds none takes the time of the next log record's")
+                    print("  $SI update of the same object.")
                     # P8 / P10 (decision 49 point 6, 1.14.0): what the class and the path are
                     print("  [CLASS] is DERIVED from the records (`mlog --info`), not read; a path is")
                     print("  where the object is TODAY (the live tree), not necessarily where it was at the event.\n")
@@ -15523,6 +15940,7 @@ def cmd_mlog(image, remaining, partition_start):
                         print("   current, the previous record's; '(none)': not determined.)\n")
                     action_counts = {}
                     ts_count = 0
+                    wb_count = 0                 # D2b: rows whose records carry only written-back times
                     undetermined = {}            # N431: per action (MOVE, RENAME), the rows printed with both sets
                     for _seq, txn in enumerate(txns, 1):
                         _by = id_match[0](txn) if id_match else None
@@ -15531,16 +15949,23 @@ def cmd_mlog(image, remaining, partition_start):
                             if not _by:
                                 continue
                             id_counts[_by] = id_counts.get(_by, 0) + 1
-                        t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map)
+                        t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map, redo_ops,      # F1210B EARLIER
+                                              earlier_volume=(earlier_view and split.case(txn["instance"])
+                                                                             == "earlier volume"))
                         action = t["action"]
                         action_counts[action] = action_counts.get(action, 0) + 1
                         if t["move_undetermined"]:
                             undetermined[action] = undetermined.get(action, 0) + 1
                         if t["ts_str"]:
                             ts_count += 1
+                        elif t.get("ts_written_back"):
+                            wb_count += 1
                         ts_part = "  %s" % t["ts_str"] if t["ts_str"] else ""
                         detail_part = "  (%s)" % t["op_detail"] if t["op_detail"] else ""
                         case_part = "  [%s]" % case_text(txn["instance"]) if earlier_view else ""     # LB53
+                        # D4 (1.14.3): a record an older generation left past the log end (`mlog_past_end`)
+                        if (txn["plcn"], txn.get("block", 0)) in past_end:
+                            case_part += "  [%s]" % MLOG_PAST_END_LABEL
                         by_part = "  {by %s; Seq %d}" % (_MLOG_MATCH_WORDS[_by], _seq) if id_match else ""   # U12
                         print("  [%-12s] %s%s%s%s%s" % (action, t["label"], detail_part, ts_part, case_part, by_part))
                         if verbose:
@@ -15574,10 +15999,15 @@ def cmd_mlog(image, remaining, partition_start):
                             for r in t["recs"]:
                                 if r["filename"] and r["filename"] != "$I30":
                                     oid = r.get("table_oid", r["target_oid"])
-                                    _op = oid_paths.get(oid, "")
+                                    # F1210B EARLIER (1.14.3): no path today for an earlier volume's directory, its
+                                    # root included (the review of 2026-12-11: the root's entries kept "in .")
+                                    _op = ("" if earlier_view and (oid == 0x600 or oid >= 0x700)
+                                           and split.case(txn["instance"]) == "earlier volume"
+                                           else oid_paths.get(oid, ""))
                                     oid_path = _mlog_k22_path(_op) if _op else ""
                                     schema_name = MLOG_SCHEMA_NAMES.get(r["attr_schema"], "")
-                                    detail_parts = []
+                                    # F1210B NAME (1.14.3): a stream's name says so
+                                    detail_parts = ["a named stream"] if r.get("name_kind") == "stream" else []
                                     if oid_path:
                                         # N533: a deeper path names a table embedded in one of the directory's rows
                                         detail_parts.append(("in %s" if r.get("table_depth", 1) <= 1 else
@@ -15618,6 +16048,12 @@ def cmd_mlog(image, remaining, partition_start):
                     print("  %d of %s %s an embedded timestamp; only those appear in"
                           % (ts_count, count_noun(len(txns), "log payload"), "carries" if ts_count == 1 else "carry"))
                     print("  `timeline --source MLOG` (an untimestamped payload cannot be placed on a timeline).")
+                    if wb_count:
+                        # D2b (1.14.3)
+                        print("  %d more %s only the times a table rebuild writes back (TABLE_REKEYED: the object's "
+                              "earlier times)," % (wb_count, "carries" if wb_count == 1 else "carry"))
+                        print("  which do not date %s: %s not on the timeline either."
+                              % (("it", "it is") if wb_count == 1 else ("them", "they are")))
             return 0
 
         if mode == "json":
@@ -15687,12 +16123,15 @@ def cmd_mlog(image, remaining, partition_start):
                         _by = id_match[0](txn) if id_match else None
                         if id_match and not _by:
                             continue
-                        t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map)
+                        t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map, redo_ops,      # F1210B EARLIER
+                                              earlier_volume=(earlier_view and split.case(txn["instance"])
+                                                                             == "earlier volume"))
                         row = (_mlog_row(seq, t, txn["instance"], split.case(txn["instance"])) if earlier_view
-                               else _mlog_row(seq, t))
+                               else _mlog_row(seq, t, past_end=past_end))
                         if id_match:
                             row["MatchedBy"] = _MLOG_MATCH_WORDS[_by]
-                        for k in ("Timestamp", "TimeSource", "PathToday", "ParentPathToday", "Name", "OID"):
+                        for k in ("Timestamp", "TimeSource", "PathToday", "ParentPathToday", "Name", "OID") + (
+                                ("PastLogEnd",) if past_end else ()):
                             row[k] = row[k] or None                     # K20 A: absent is null in JSON, '' in CSV
                         row.update(mlog_record_refs(at[r["rec_off"]] for r in txn["records"]))
                         row["Entries"] = _mlog_entries_json(t["entries"])          # N556 (1.14.0)
@@ -15984,6 +16423,9 @@ def cmd_mlog(image, remaining, partition_start):
                 # 1.14.2 (F7): stated on every volume, 0 included, so a reader sees that the check ran
                 print("  Blocks without a record inside this log (between its oldest and newest record): %d"
                       % interior_missing)
+            if past_end:
+                # D4 (1.14.3): only when there are any (`mlog_past_end`), so a volume without them reads as before
+                print("  Log blocks past the log end left by an older generation: %d" % len(past_end))
             for c in copies:
                 v = c.get("verify")
                 if v is None:
@@ -16104,6 +16546,28 @@ def _usn_checkpoint_cursor(f, ps, cs, chkp_lcns, records, st=None):
               % (first, wbase, size_text(wsize)))
     else:
         print("    First USN:      0  (0 with the wrap base and size: the journal has not wrapped)")
+
+
+def _usn_top_row_lines(ref, cnt, names):
+    """One row of `usn`'s top-objects list (FileRef, record count, up to three names, `(+N more)`), as the lines it
+    prints: one line when it fits 110 columns; else (1.14.3, after the gate) the names continue under the first one,
+    broken only between two names (a name is never cut), so the continuation lines joined back give the one-line row."""
+    nm = " / ".join(names[:3]) + (" (+%d more)" % (len(names) - 3) if len(names) > 3 else "")
+    row = "    %-24s %5d  %s" % ("0x%x:0x%x" % ref, cnt, nm)
+    if len(row) <= _WRAP_TOLERANCE:
+        return [row]
+    lead = row[:len(row) - len(nm)]
+    shown = names[:3]
+    tok = [n + " /" for n in shown[:-1]] + shown[-1:] + (["(+%d more)" % (len(names) - 3)] if len(names) > 3 else [])
+    out, cur = [], ""
+    for t in tok:
+        if cur and len(lead) + len(cur) + 1 + len(t) > _WRAP_TOLERANCE:
+            out.append(cur)
+            cur = t
+        else:
+            cur = (cur + " " + t) if cur else t
+    out.append(cur)
+    return [lead + out[0]] + [" " * len(lead) + c for c in out[1:]]
 
 
 def cmd_usn(image, remaining, partition_start):
@@ -16243,11 +16707,19 @@ def cmd_usn(image, remaining, partition_start):
             if not records:
                 print("  (no records)"); return
             reason_counts = {}; file_counts = {}; dir_set = set(); ts_min = ts_max = None
+            # identity audit W04 (1.14.3): the top list counts OBJECTS by their FileRef (HomeOID:FileID), with the names
+            # their records carry; keyed by name it merged files that shared a name and split a renamed file
+            ref_counts = {}; ref_names = {}
             for r in records:
                 for bit, name in sorted(USN_REASON_FLAGS.items()):
                     if r.reason & bit:
                         reason_counts[name] = reason_counts.get(name, 0) + 1
                 file_counts[r.filename] = file_counts.get(r.filename, 0) + 1
+                _ref = (r.file_oid, r.file_idx)
+                ref_counts[_ref] = ref_counts.get(_ref, 0) + 1
+                _nl = ref_names.setdefault(_ref, [])
+                if r.filename and r.filename not in _nl:     # a record that carries no name adds none
+                    _nl.append(r.filename)
                 dir_set.add(r.parent_oid)
                 if r.timestamp > 0:
                     ts_min = r.timestamp if ts_min is None else min(ts_min, r.timestamp)
@@ -16256,10 +16728,12 @@ def cmd_usn(image, remaining, partition_start):
             for name, cnt in sorted(reason_counts.items(), key=lambda x: -x[1]):
                 print("    %-30s %5d" % (name, cnt))
             print()
-            print("  Top files by record count:")
-            for name, cnt in sorted(file_counts.items(), key=lambda x: -x[1])[:15]:
-                print("    %-40s %5d" % (name, cnt))
+            print("  Top objects by record count (FileRef, records, the names its records carry):")
+            for ref, cnt in sorted(ref_counts.items(), key=lambda x: (-x[1], x[0]))[:15]:
+                for _ln in _usn_top_row_lines(ref, cnt, ref_names[ref]):
+                    print(_ln)
             print()
+            print("  Unique objects:      %d (by FileRef)" % len(ref_counts))
             print("  Unique filenames:    %d" % len(file_counts))
             print("  Unique parent dirs:  %d" % len(dir_set))
             print("  USN range:           %d — %d" % (min(r.usn for r in records), max(r.usn for r in records)))
@@ -16367,8 +16841,9 @@ def cmd_usn(image, remaining, partition_start):
             # MARK_HANDLE_INFO.UsnSourceInfo into CCB+0x54, RefsCommonWrite copies it, RefsWriteUsnJournalChanges
             # stores it at record +0x3C: 26100.9444, .8115, Insider 29574); 1.13.1 said it is never populated. The
             # Security ID is 0 by the driver's own builder (RefsPostUsnChange writes 0 at +0x40).
-            print("  Note: Source info (0x3c) holds the USN source flags (USN_SOURCE_*) the writing process set on")
-            print("        its handle with FSCTL_MARK_HANDLE; it is 0 where none was set. Security ID (0x40) is 0")
+            print("  Note: Source info (0x3c) holds the USN source flags (USN_SOURCE_*) a process set on its handle")
+            print("        with FSCTL_MARK_HANDLE, as the driver's code reads; in tests, writes through marked handles")
+            print("        left it 0, so a 0 does not show that no handle was marked. Security ID (0x40) is 0")
             print("        in every ReFS USN record (refs.sys writes 0 there), and the parent file-ID ordinal is 0")
             print("        by construction (a parent is a directory, addressed as OID:0). In the --csv/--json")
             print("        output these three fields follow RecordLength (SourceInfo with SourceInfoHex beside it).")
@@ -16572,8 +17047,8 @@ def cmd_timeline(image, remaining, partition_start):
         # (3) MLog — one event per log payload that carries an embedded timestamp
         redo_ops = _redo_ops_for_version(vmin)
         # MLog events have NO true wall-clock time — a row's time is the latest time its log payload's records carry
-        # (N189 / N646: a payload merges up to 15 redo blocks, whose own times can differ), or the paired
-        # $SI-update's for a rename or delete that embeds none; for a RENAME/MOVE it need not be the operation's time
+        # (N189 / N646: a payload merges up to 15 redo blocks, whose own times can differ), or the next log record's
+        # $SI update's for a rename or delete that embeds none (T1, 1.14.3); for a RENAME/MOVE it need not be the operation's time
         # and can be old/stomped. A time that PREDATES the volume's own creation is therefore a provably-wrong
         # mis-extraction (an operation cannot occur before the volume existed): we UNDATE it (so it no longer
         # mis-sorts before real events, e.g. a rename appearing before its create) and mark it. (Fixes the
@@ -16622,6 +17097,7 @@ def cmd_timeline(image, remaining, partition_start):
             # full 1 GiB log is never materialized — fixes timeline OOM on very large logs.
             mlog_undated = 0
             _n2d = 0                                     # N554 (j): the 0x2d records read (the note, below)
+            _mlog_pos = {}                               # D4b: each MLog event's (PLCN, block), for `mlog_past_end`
             for txn in extract_mlog_transactions(
                     _split.pages(scan_mlog_data_area(f, ps, cs, tr, mlog_info, ctrl)), redo_ops):
                 _n2d += sum(1 for r in txn["records"] if r["opcode"] == 0x2D)
@@ -16631,7 +17107,7 @@ def cmd_timeline(image, remaining, partition_start):
                     if not _by:
                         continue
                     tl_id_counts[_by] = tl_id_counts.get(_by, 0) + 1
-                t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map)
+                t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map, redo_ops)
                 _by_txt = " [by %s]" % _MLOG_MATCH_WORDS[_by] if _by else ""                   # U12 (1.14.1)
                 if t["timestamp"]:
                     mts = t["timestamp"]; action = t["action"] + " (derived)" + _by_txt     # P8
@@ -16641,10 +17117,12 @@ def cmd_timeline(image, remaining, partition_start):
                     _ev = (mts, "MLog", t["oid"], t["full_path"] or t["name"], action, t["name"], t["full_path"])
                     events.append(_ev)
                     _mlog_tsrc[id(_ev)] = mlog_time_source(t) if mts else ""        # P9 (no time: no source)
+                    _mlog_pos[id(_ev)] = (txn["plcn"], txn.get("block", 0))
                     counts["MLog"] += 1
                 else:
                     # I1 / LB28: a payload with no time is not a row; the rows it would have been are counted
-                    undated_events.append((0, "MLog", t["oid"], t["full_path"] or t["name"], t["action"]))
+                    undated_events.append((0, "MLog", t["oid"], t["full_path"] or t["name"], t["action"],
+                                           t.get("ts_written_back")))
             if tl_id_match:
                 print("[%s] timeline %s" % (PROG, mlog_id_statement(
                     "%s" % ("0x%x:0x%x" % fileref_filter), fileref_filter,
@@ -16655,6 +17133,17 @@ def cmd_timeline(image, remaining, partition_start):
             _redo_print_0x2d_note([{"opcode": 0x2D}] * _n2d, redo_ops)     # N554 (j): as `mlog` states it
             mlog_lines += mlog_tail_check(f, ps, cs, mlog_info, ctrl, _split)
             mlog_lines += mlog_interior_check(f, ps, cs, mlog_info, ctrl, _split)[0]         # 1.14.2 (F7)
+            # D4b (1.14.3): the rows `mlog` marks as left past the log end by an older generation (`mlog_past_end`, read
+            # once `_split.own` is filled by the pass above) carry the same label in their Event, and its statement is
+            # the source's (one form: `mlog`'s --parse label / PastLogEnd column)
+            _past_end, _past_lines = mlog_past_end(mlog_info, ctrl, cs, _split)
+            mlog_lines += _past_lines
+            if _past_end:
+                for _ei, _ev in enumerate(events):
+                    if _ev[1] == "MLog" and _mlog_pos.get(id(_ev)) in _past_end:
+                        _nev = _ev[:4] + (_ev[4] + " [%s]" % MLOG_PAST_END_LABEL,) + _ev[5:]
+                        _mlog_tsrc[id(_nev)] = _mlog_tsrc.pop(id(_ev), "")
+                        events[_ei] = _nev
             if _split.earlier_records:
                 # the earlier logs' records, resolved as this view would have shown them, to count its ROWS per case
                 _old = MLogSplit(ctrl, earlier=True, magic=_vmagic)
@@ -16662,7 +17151,8 @@ def cmd_timeline(image, remaining, partition_start):
                         _old.pages(scan_mlog_data_area(f, ps, cs, tr, mlog_info, ctrl)), redo_ops):
                     if tl_id_match and not tl_id_match[0](txn):
                         continue                                                       # U12 (1.14.1)
-                    t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map)
+                    t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map, redo_ops,      # F1210B EARLIER
+                                          earlier_volume=_split.case(txn["instance"]) == "earlier volume")
                     if t["timestamp"]:
                         old_events.append(((t["timestamp"], "MLog", t["oid"], t["full_path"] or t["name"], t["action"]),
                                            _split.case(txn["instance"])))
@@ -16689,9 +17179,16 @@ def cmd_timeline(image, remaining, partition_start):
             n_old = {case: len(_keep_ev([ev for ev, c in old_events if c == case])) for case, _w in MLOG_EARLIER_CASES}
             if any(n_old.values()):
                 mlog_lines += mlog_earlier_statement(_split, unit="MLog row(s)", counts=n_old)
-            if n_undated:
+            # D2b (1.14.3): a table rebuild whose records carry only the times it writes back is undated too, and said so
+            n_wb = sum(1 for ev in _keep_ev(undated_events) if ev[5])
+            if n_undated and not n_wb:
                 mlog_lines.append("%d MLog row(s) are left out: their log payloads carry no embedded time (an undated "
                                   "payload cannot be placed on a timeline; `mlog --parse` lists it)." % n_undated)
+            elif n_undated:
+                mlog_lines.append("%d MLog row(s) are left out: %d log payload(s) carry no embedded time, and %d table "
+                                  "rebuild(s) (TABLE_REKEYED) carry only the object's earlier times, which the rebuild "
+                                  "writes back (an undated payload cannot be placed on a timeline; `mlog --parse` lists "
+                                  "it)." % (n_undated, n_undated - n_wb, n_wb))
             # WE-6 (1.14.0): the rows KEPT without a time -- their derived time is earlier than the volume's creation
             # (`[MLog time unreliable]`): Timestamp and TimeSource are empty, which the statements did not say
             _n_pre = sum(1 for ev in events if ev[1] == "MLog" and not ev[0])
@@ -16715,7 +17212,7 @@ def cmd_timeline(image, remaining, partition_start):
             cols = ["timestamp_utc", "time_source", "source", "oid", "name", "path_today", "event"]
             _tsrc = {"USN": "USN record", "$SI": "$SI field"}
             recs = [{"timestamp_utc": filetime_to_iso(ts), "source": src,                   # K5; K20: no '(none)'
-                     # P9 (1.14.0): where the time comes from (an MLog row's: its records, or the paired $SI update)
+                     # P9 (1.14.0): where the time comes from (an MLog row's: its records, or the next log record's $SI update)
                      "time_source": _tsrc[src] if src in _tsrc else _mlog_tsrc.get(id(ev), ""),
                      "oid": "0x%x" % oid if oid else "", "name": nmv, "path_today": ptoday, "event": det}
                     for ev in events for (ts, src, oid, _disp, det, nmv, ptoday) in (ev,)]
@@ -16747,7 +17244,8 @@ def cmd_timeline(image, remaining, partition_start):
         print("  Sources merged: USN=%d  MLog=%d  $SI-MACB=%d  (sorted by time; rows are not joined across sources:" % (
             counts["USN"], counts["MLog"], counts["$SI"]))
         print("                  a file is listed under its HOME directory's OID in $SI and USN -- the")
-        print("                  FileRef high half, kept after a move or hard link -- and MLog the target OID)")
+        print("                  FileRef high half, kept after a move or hard link -- and an MLog row under")
+        print("                  the first user table its records change; the OID column never names the file)")
         if skip_si:
             print("  MODE: --fast — $SI MACB walk skipped; change-journals only (USN + MLog).")
         elif len(obj_map) > 8000:
@@ -16784,19 +17282,21 @@ def cmd_timeline(image, remaining, partition_start):
         # N189 / I1: what an MLog row's time is, as the extractor takes it (`_mlog_resolve_txn`)
         print("  Caveat: USN and $SI carry exact FILETIMEs. MLog has NO wall-clock time — an MLog row's time is")
         print("          the latest time its log payload's records carry (a payload can merge up to 15 redo")
-        print("          blocks, whose own times can differ), or the paired $SI-update's time for a rename or")
-        print("          delete that embeds none. MLog times that predate the volume are undated + marked.")
+        print("          blocks, whose own times can differ), or, for a rename or delete that embeds none, the")
+        print("          time of the next log record's $SI update of the same object. MLog times that predate the")
+        print("          volume are undated + marked.")
         print("          An $SI Accessed event exists only while last-access updating was on.")      # PLAN 10.2 G2
         # P8 / P10 (decision 49 point 6, 1.14.0)
         print("          An MLog row's event is DERIVED from its records (`mlog --info`). A $SI or")
-        print("          MLog row shows the live tree's path TODAY (PathToday), not the path at the event; a USN row")
-        print("          the name its record carries (its path at the event is not read).")
+        print("          MLog row shows the live tree's path TODAY (PathToday), not the path at the event; a USN row,")
+        print("          and an MLog row with no path today (a rename or move, or a row that changes only system")
+        print("          tables), the name its record carries (its path at the event is not read).")
         if counts.get("mlog_undated"):
             print(f"          ({counts['mlog_undated']} MLog rows had an impossible pre-volume time → undated.)")
         for ln in mlog_lines:
             _wprint("  " + ln)
         print("-" * W)
-        print("  %-28s  %-5s  %-10s  %-26s  %s" % ("Timestamp (UTC)", "Src", "OID", "Path today / USN name", "Event"))
+        print("  %-28s  %-5s  %-10s  %-26s  %s" % ("Timestamp (UTC)", "Src", "OID", "Path today / name", "Event"))
         print("  %s" % ("-" * (W - 2)))
         for ts, src, oid, nm, det, *_np in events:
             tn = (nm or "") if verbose else ((nm[:24] + "…") if nm and len(nm) > 25 else (nm or ""))
@@ -16831,8 +17331,6 @@ _ACE_TYPES = {
     }
 
 _ADS_DESCRIPTOR = 0x000500B0
-
-_DATA_ATTR_MARKER = 0x80000002
 
 _FILE_RIGHTS = {
     0x00000001: "READ_DATA", 0x00000002: "WRITE_DATA",
@@ -17259,15 +17757,17 @@ def _parse_ads_from_value(vd, ctx=None):
         ads.append(entry)
     return ads
 
-def _find_extents_in_subrecord(vd, rec_off, rec_size, needed, tr, cs, result, allow_marker_scan=True):
-    """Search a sub-record for extent table entries.
+def _find_extents_in_subrecord(vd, rec_off, rec_size, needed, tr, cs, result):
+    """Search a sub-record for extent table entries: every 4-byte offset is tried as an extent table's header, whose
+    start / end / capacity / count must agree before a row is read, and a candidate is accepted only when its rows add
+    up to `needed` clusters.
 
-    `allow_marker_scan=False` withholds the trailing heuristic (the 4-byte `_DATA_ATTR_MARKER` match).
-    That reading is the only one of the three a COINCIDENCE can satisfy, and it answers with a single
-    whole-file run at file_vcn 0 -- a shape that contradicts sparseness by construction. A1's sparse
-    fallback therefore declines it: letting it answer there produced 6 maps on win11refs8gtestmove all
-    pointing at VLCN 0xe0080, which is the $DATA descriptor constant 0x000e0080 read as an address --
-    one of the exact wrong decodes M2.2 lists in _decode_holder_extents."""
+    D1b (1.14.3): the trailing heuristic is gone -- a 0x80000002 marker followed by a u32 read as a VLCN and a u64 read
+    as a cluster count. That marker opens a multi-instance attribute's KEY (marker, type, sub-stream id;
+    docs/structures/extent_descriptors.md: the sub-record header, never an extent), so the reading took a key for a
+    run: the `$DATA` key gave VLCN 0xe0080 x 0x1000 / x 8 (labW_O1's three 16 MiB carves of zeros; win11refs8gtestmove's
+    6 sparse maps), and another type's key (0x000E00C0) gave VLCN 0xe00c0. After D1_CARVE refused the `$DATA` form it
+    answered 0 times on the corpus, on the deleted and the live paths (D1_CARVE.md section 5; F1210_D1B.md)."""
     rec_end = rec_off + rec_size
     for scan_off in range(rec_off + 4, rec_end - 24, 4):
         start = le32(vd, scan_off)
@@ -17332,34 +17832,9 @@ def _find_extents_in_subrecord(vd, rec_off, rec_size, needed, tr, cs, result, al
             result["extents"] = candidate_extents
             return
 
-    # Fallback: single-extent pattern (0x80000002 marker)
-    if not allow_marker_scan:
-        return
-    for scan_off in range(rec_off + 4, rec_end - 16, 4):
-        if le32(vd, scan_off) == _DATA_ATTR_MARKER:
-            vlcn = le32(vd, scan_off + 4)
-            cluster_count = le64(vd, scan_off + 8) if scan_off + 16 <= len(vd) else 0
-            if cluster_count == needed and vlcn > 0 and _vlcn_mappable(tr, vlcn):
-                # The mappability test (not tr.tr()) matters twice here: this is a heuristic marker scan, so a
-                # coincidental match on an UNMAPPABLE vlcn would otherwise be accepted and read identity-mapped
-                # — the wrong clusters — and would also count a container-table miss the analyst sees as
-                # evidence the volume is damaged.
-                # v7.4 M2.2: the marker scan is the ONE heuristic of the three readings, and it is now a
-                # LOGGED fallback. It only runs after both structural readings declined, and when it wins
-                # it says so -- an examiner reading a map that came from a 4-byte constant match should be
-                # told, because that is the reading a coincidence can satisfy. Measured share: 1,771 of
-                # 133,145 accepted sub-record decodes (1.3%).
-                _MARKER_SCAN_WINS.append(rec_off)
-                result["extents"] = [{
-                    "vlcn": vlcn, "plcn": tr.tr(vlcn), "file_vcn": 0,
-                    "clusters": cluster_count, "flags": 0, "disk_offset": 0,
-                }]
-                result["decoder"] = "marker-scan"
-                return
 
-def _parse_extents_from_type40(vd, cs, tr, allow_marker_scan=True):
-    """Parse data extent information from a type 0x40 value. See `_find_extents_in_subrecord` for what
-    `allow_marker_scan=False` withholds and why the sparse path withholds it."""
+def _parse_extents_from_type40(vd, cs, tr):
+    """Parse data extent information from a type 0x40 value (`_find_extents_in_subrecord` on each sub-record)."""
     result = {
         "file_size": 0, "alloc_size": 0, "file_attrs": 0,
         "timestamps": [], "extents": [], "val_len": len(vd),
@@ -17377,7 +17852,7 @@ def _parse_extents_from_type40(vd, cs, tr, allow_marker_scan=True):
     while off < len(vd) - 4:
         rec_size = le32(vd, off)
         if rec_size == 0 or rec_size > len(vd) - off or rec_size > 4096: break
-        _find_extents_in_subrecord(vd, off, rec_size, needed, tr, cs, result, allow_marker_scan)
+        _find_extents_in_subrecord(vd, off, rec_size, needed, tr, cs, result)
         off += rec_size
     return result
 
@@ -17568,7 +18043,7 @@ def _parse_inline_holder_extents(vd, cs, tr, why=None, distances=False):
     exts = sorted(uniq.values(), key=lambda e: e["file_vcn"])
     if not _contiguous_cover(exts, need):
         return []
-    # Translate ONLY the accepted set. The marker scan above is a heuristic: it treats any 0xffff-tagged
+    # Translate ONLY the accepted set. The 0xffff-tag scan above is a heuristic: it treats any 0xffff-tagged
     # word as a row pointer, so most candidates it enumerates are row-header or text bytes that happen to
     # match. Translating them was harmless for the RESULT (the cover guard rejects them) but not for the
     # SIDE EFFECT: each one counted as a container-map miss, and a healthy volume ended an `extract` with
@@ -17581,22 +18056,19 @@ def _parse_inline_holder_extents(vd, cs, tr, why=None, distances=False):
     return exts
 
 
-def _decode_holder_extents(vb, cs, tr, ctx=None, allow_marker_scan=True, why=None):
+def _decode_holder_extents(vb, cs, tr, ctx=None, why=None, reading_out=None):
     """Hybrid, cover-guarded extent decode for a non-resident file's stored extents — used for BOTH the
     inline-holder value (long key_flags=0x01, §C.3b) AND the type-0x40 backing record (key_flags=0x02, §C.3a),
-    which share the same $DATA-holder layout. Tries the embedded B+-tree index array first (decodes fragmented /
-    multi-node files, common on v3.4–v3.10), falls back to the contiguous-array 0xa8 scan (the simple layout
-    native v3.14 uses), and accepts the result only if it forms an EXACT contiguous file_vcn cover of the
-    allocation (value+0x60). A parse that fails the cover check returns [] so callers fail cleanly rather than
-    emit wrong bytes. On native v3.14 the index array does not match (returns []), so this reduces to the
-    existing heuristic + cover check and is byte-identical to prior behavior (verified across the v3.14 corpus,
-    incl. integrity and snapshot volumes; RD 2026-08-20)."""
+    which share the same $DATA-holder layout. Tries the readings in the order the ORDER comment below gives, and
+    accepts the result only if it forms an EXACT contiguous file_vcn cover of the allocation (value+0x60), or the
+    sparse form of one (A1). A parse that fails the cover check returns [] so callers fail cleanly rather than
+    emit wrong bytes."""
     if len(vb) < 0x68 or cs <= 0:
         return []
     alloc = le64(vb, 0x60)
     need = alloc // cs if alloc > 0 and alloc % cs == 0 else -1
-    # ORDER (1.12.0). There are two HOLDER FORMS and therefore two STRUCTURAL readings, plus one
-    # heuristic. They are tried in that order:
+    # ORDER (1.12.0). There are two HOLDER FORMS and therefore two STRUCTURAL readings, then the scan of a type-0x40
+    # value's sub-records for extent-table headers. They are tried in that order:
     #
     #   1. the NESTED NODE (E86) -- `_embedded_data_extents`: parses the $DATA record's B+-tree node and
     #      returns only rows the node's INDEX ARRAY references, selecting the live stream by sub-stream
@@ -17604,21 +18076,23 @@ def _decode_holder_extents(vb, cs, tr, ctx=None, allow_marker_scan=True, why=Non
     #   2. the PLAIN HOLDER -- the embedded index array, then the descriptor-located fixed-stride array.
     #      Also structural: entries are read at a fixed 24-byte stride from a descriptor whose
     #      start/end/count/capacity must agree with each other before a single entry is read.
-    #   3. the MARKER SCAN, inside `_find_extents_in_subrecord` -- the ONLY heuristic of the three. It
-    #      matches a 4-byte constant and a cluster count, so a coincidence can satisfy it.
+    #   3. the type-0x40 reading -- each sub-record scanned for an extent-table header whose words agree. Until
+    #      1.14.3 it ended with a MARKER SCAN (a 4-byte constant and a cluster count), the one heuristic: it read a
+    #      multi-instance attribute's key as a run and was removed (D1b, F1210_D1B.md).
     #
-    # Through 1.11.3 the order was inverted and the scan could answer first. The cover guard cannot catch
+    # Through 1.11.3 the order was inverted and the marker scan could answer first. The cover guard cannot catch
     # that: a wrong single run of the right length covers the allocation exactly as well as the right one.
     # Measured over the corpus that was 23 streams -- 11 distinct files -- mapped to the wrong clusters:
     # nine returned the VOLUME BOOT RECORD as file content (VLCN 0), one was built on the $DATA descriptor
-    # constant 0x000E0080, one read a row the index array does not reference. Every reading stays; the
-    # index array is still the only one that answers on v3.4.
+    # constant 0x000E0080, one read a row the index array does not reference. Every reading stays. Since 1.14.0 the
+    # nested-node reading reads the v3.4 key form too (RC-6) and fills a sparse map itself (N472): on the test volumes
+    # it gives every map (analysis/reports/v1.14.3/phaseF/explain/EXPLAIN_REPORT.md).
     # See analysis/reports/M2_2_decoder_order.md.
     exts = _embedded_data_extents(vb, cs, ctx) if ctx else []
     if not exts:
         exts = _parse_inline_holder_extents(vb, cs, tr, why)
     if not exts:
-        exts = _parse_extents_from_type40(vb, cs, tr, allow_marker_scan)["extents"]
+        exts = _parse_extents_from_type40(vb, cs, tr)["extents"]
     if not _contiguous_cover(exts, need):
         # A1/K002: a sparse file's rows tile only the allocated clusters (see _sparse_rows_ok). Gated on
         # FILE_ATTRIBUTE_SPARSE_FILE so the gapless guard is unchanged for every other file. N472: a map the nested
@@ -17632,6 +18106,8 @@ def _decode_holder_extents(vb, cs, tr, ctx=None, allow_marker_scan=True, why=Non
             exts = _parse_inline_holder_extents(vb, cs, tr, why, distances=True)
             if not exts:
                 return []
+            if reading_out is not None:
+                reading_out.append("key distances")    # P4 (1.14.3): the carve names this reading
         else:
             exts = _fill_sparse_holes(_own, _size_cl)
     # Report any address in an ACCEPTED cover that the container table cannot map. The cover is
@@ -17685,7 +18161,7 @@ def _vlcn_mappable(tr, vlcn):
         return low is not None and key < low
     except Exception as _e:
         # NOT pinned any more. `False` is the safe direction -- it withholds a map rather than inventing
-        # one -- but this sits on a path that PRODUCES BYTES: at the marker-scan site a False rejects the
+        # one -- but this sits on a path that PRODUCES BYTES: where an extent decoder asks, a False rejects the
         # candidate, so a recoverable map is silently not recovered. The v7.4 condition for pinning a
         # silent skip is that it must not decide bytes, a size or a verdict; this decides all three, so it
         # records instead. The answer is unchanged; only the silence is.
@@ -18130,8 +18606,7 @@ def _analyze_dir_extents(f, ps, cs, tr, obj_map, dir_oid, home_cache=None):
                 # dropped from `dataruns` in silence -- on lab314_main that is the volume's ONE sparse file,
                 # 1 of the 2 names behind the tool's own unexplained `619 extent-backed / 617 decoded`.
                 # Gated on FILE_ATTRIBUTE_SPARSE_FILE: no other record reaches this line.
-                _nested = _decode_holder_extents(bytes(vd), cs, tr, (f, ps, cs, tr),
-                                                 allow_marker_scan=False)
+                _nested = _decode_holder_extents(bytes(vd), cs, tr, (f, ps, cs, tr))
             if _nested:
                 for ext in _nested:
                     ext["disk_offset"] = 0 if ext.get("is_hole") else ps + ext["plcn"] * cs   # A1
@@ -18581,7 +19056,7 @@ def cmd_timestomp(image, remaining, partition_start):
                 _k = (r.get("home_oid", 0), r.get("file_id", 0))
                 _sib = next((m.get("path") for m in hl_groups.get(_k, [])
                              if m is not r and m.get("path")), None)
-                ev_ref.append("hardlink:%s" % _sib if _sib else "hardlink:%s" % _hx(_k[0]))
+                ev_ref.append("hardlink:%s" % _sib if _sib else "hardlink:%s:%s" % (_hx(_k[0]), _hx(_k[1])))   # W10: the FileRef
             # USN cross-checks (only when the filename is unambiguous among live files)
             usn_conf = False
             if journal:
@@ -19696,23 +20171,6 @@ def _holes_phrase():
     return "the image stores them as holes: " + HOLE_CAUSE_TEXT
 
 
-_MARKER_SCAN_WINS = []     # sub-record offsets whose extent map came from the heuristic marker scan
-
-
-def _marker_scan_summary():
-    """Say, once per run, how many maps came from the heuristic rather than a structural reading.
-
-    The marker scan matches a 4-byte constant and a cluster count; a coincidence can satisfy it, and the
-    contiguous-cover guard cannot tell a coincidence from a correct single run. It answers for 1.3 % of
-    decodes and it is the reading that produced the wrong maps corrected in 1.12.0, so when it is what
-    produced an answer the operator is told."""
-    if _MARKER_SCAN_WINS:
-        print(f"[{PROG}] NOTE: {len(_MARKER_SCAN_WINS)} extent map(s) came from the heuristic marker scan "
-              f"rather than a structural reading of the record. Those maps are accepted only when they "
-              f"exactly cover the file's allocation, but a coincidental match can satisfy that too -- "
-              f"corroborate before relying on their content.", file=sys.stderr)
-
-
 _CONTENT_HOLES = []
 
 
@@ -19933,7 +20391,6 @@ def _bulk_hole_finish(out_dir):
 
 
 atexit.register(lambda: _content_hole_summary())
-atexit.register(lambda: _marker_scan_summary())
 
 
 def _extent_hole_ranges(f, ps, cs, exts, file_size):
@@ -21343,19 +21800,25 @@ def reparse_index_walk(f, ps, cs, tr, obj_map, stage):
     changes there."""
     def _one(oid):
         before = _walk_damage_count()
+        keys = set(getattr(_WALK_DAMAGE, "pages", None) or ())
         try:
             rows = list(walk_bplus(f, ps, cs, tr, obj_map[oid], oid=oid))
         except Exception as _e:
             _skip_note(stage, "table 0x%x" % oid, _e)
-            return None, True
-        return rows, _walk_damage_count() > before
-    first = None
+            return None, True, None
+        return rows, _walk_damage_count() > before, set(getattr(_WALK_DAMAGE, "pages", None) or ()) - keys
+    first, first_keys = None, None
     for oid in (0x540, 0x541):
         if oid in obj_map:
-            rows, bad = _one(oid)
+            rows, bad, new_keys = _one(oid)
             if not bad:
+                if first_keys:
+                    # P5 (1.14.3): the pages the first copy's walk could not read are held, in full, by this copy
+                    for k in first_keys:
+                        _WALK_DAMAGE_COVERED[k] = "OID 0x%x" % oid
                 return rows, oid, False
-            first = first or (rows, oid, True)
+            if first is None:
+                first, first_keys = (rows, oid, True), new_keys
     return first or ([], None, False)
 
 
@@ -24456,6 +24919,7 @@ def _carve_plan(vd, cs, tr, t40_backing=None, ncl=None, ctx=None, attrs=0):
         return None
     src, size, rows, stopped, forced = None, 0, [], None, None
     holder = None
+    reading = None          # P4 (1.14.3): "key distances" when only 4.8 (a)'s reading gave the map
     if len(vd) > NON_RESIDENT_MAX_VALUE:
         for k, v in parse_resident_btree_rows(vd, ctx, salvage=True):     # K005: a remnant's header count is stale
             if (len(k) >= 0x18 and k[12] == 0x80 and k[13] == 0x00 and le64(k, 0x10) == 0x1000
@@ -24478,8 +24942,8 @@ def _carve_plan(vd, cs, tr, t40_backing=None, ncl=None, ctx=None, attrs=0):
                 rows.append({"file_vcn": x["file_vcn"], "clusters": x["clusters"], "vlcn": x.get("vlcn", 0),
                              "flags": x.get("flags", 0), "crcs": x.get("crcs"), "hole": bool(x.get("is_hole"))})
     if src is None and (holder is None or le64(holder, 0x48) == 0) and len(vd) >= 0x68:
-        _why = []
-        exts = _decode_holder_extents(vd, cs, tr, why=_why)
+        _why, _rd = [], []
+        exts = _decode_holder_extents(vd, cs, tr, why=_why, reading_out=_rd)
         if exts and le64(vd, 0x58) > 0:
             src, size = "holder index", le64(vd, 0x58)     # the row's FileSize (its allocation @0x60 cover-checked)
         elif exts and le64(vd, 0x60):
@@ -24492,6 +24956,8 @@ def _carve_plan(vd, cs, tr, t40_backing=None, ncl=None, ctx=None, attrs=0):
             for x in exts:
                 rows.append({"file_vcn": x["file_vcn"], "clusters": x["clusters"], "vlcn": x.get("vlcn", 0),
                              "flags": x.get("flags", 0), "crcs": x.get("crcs"), "hole": bool(x.get("is_hole"))})
+            if _rd:
+                reading = "key distances"
     if src is None and holder is not None:
         # N487 (1.14.0): the current stream's holder holds rows that the rules above do not take, because the row or the
         # holder declares a size of 0, or the holder no allocation. The map survives: the plan says so and refuses with
@@ -24516,7 +24982,7 @@ def _carve_plan(vd, cs, tr, t40_backing=None, ncl=None, ctx=None, attrs=0):
         runs.append({"file_vcn": r["file_vcn"], "clusters": r["clusters"], "vlcn": r["vlcn"], "kind": kind,
                      "crcs": r["crcs"] if kind == "data" else None, "flags": r["flags"]})
     plan = {"source": src, "stream_size": size, "declared": declared, "runs": runs, "gaps": [], "beyond": 0,
-            "stopped": stopped, "refuse": None, "refused_all_unwritten": False}
+            "stopped": stopped, "refuse": None, "refused_all_unwritten": False, "map_reading": reading}
     pos, overlap = 0, False
     for r in runs:
         if r["file_vcn"] < pos:
@@ -24709,7 +25175,7 @@ class _LiveClusterIndex(object):
         self.holders = []         # [ObjectRef or (ObjectRef, stream), [paths]]
         self._by_key, self._seen = {}, set()
         self._starts, self._longest = None, 0
-        self.unread = self.undecoded = 0
+        self.unread = self.undecoded = self.unread_pages = 0       # unread_pages: P3 (1.14.3), a held build
 
     def add(self, plcn, clusters, ref, path, file_vcn):
         if clusters <= 0:
@@ -24846,7 +25312,8 @@ def _live_map_check(e, index, cs, tr):
                 ix.place(p, k, r["file_vcn"] + off, live, acc)
     holders = sorted(((ix.name(h), n) for h, n in acc["holders"].items()), key=lambda x: (-x[1], x[0]))
     return {"refuse": None, "clusters": m, "same": acc["same"], "live_other": acc["live_other"], "other": acc["other"],
-            "none": acc["none"], "unmapped": unm, "holders": holders, "unread": ix.unread, "undecoded": ix.undecoded}
+            "none": acc["none"], "unmapped": unm, "holders": holders, "unread": ix.unread, "undecoded": ix.undecoded,
+            "unread_pages": getattr(ix, "unread_pages", 0)}
 
 
 def _holders_text(holders):
@@ -24867,7 +25334,9 @@ def _live_map_where(chk):
     # where a cluster is in no live file's extents: what the index could not hold (a file there would not be seen)
     _gaps = (["the files of %d object%s could not be read" % (chk["unread"], "" if chk["unread"] == 1 else "s")]
              if chk.get("unread") else []) + (["the extents of %d live stream%s were not decoded" % (
-                 chk["undecoded"], "" if chk["undecoded"] == 1 else "s")] if chk.get("undecoded") else [])
+                 chk["undecoded"], "" if chk["undecoded"] == 1 else "s")] if chk.get("undecoded") else []) + (
+             ["%d page%s of the live files could not be read" % (chk["unread_pages"], "" if chk["unread_pages"] == 1
+                                                                   else "s")] if chk.get("unread_pages") else [])
     unchecked = "; ".join([_LIVE_MAP_UNCHECKED] + _gaps)
     if not m:
         return "this map holds no data cluster inside the file's size"
@@ -25203,7 +25672,12 @@ def _carve_extent_backed(f, ps_off, cs, tr, plan, _carve_what=None, _unwritten=N
     zf = {"sparse_hole": 0, "never_written": 0, "map_gap": sum(n for _v, n in plan["gaps"]), "past_image_end": 0,
           "read_error": 0, "unmapped_address": 0, "outside_volume": 0}
     acct = {"source": plan["source"], "declared_clusters": declared, "read_clusters": 0, "zero_filled_clusters": zf,
-            "beyond_map_clusters": plan["beyond"], "map_gaps": [list(g) for g in plan["gaps"]], "crc": None}
+            "beyond_map_clusters": plan["beyond"], "map_gaps": [list(g) for g in plan["gaps"]], "crc": None,
+            # P4 (1.14.3): the reading that gave the map, when it is 4.8 (a)'s last resort (else null)
+            "map_reading": plan.get("map_reading"),
+            # P3 (1.14.3, the auditor): the runs the carve read, [PLCN, clusters, file VCN], so an examiner can check
+            # the carve against `dataruns` from the export alone
+            "runs_read": []}
     uw["carve"] = None if plan["refuse"] else acct      # a refused plan is not a carve: its reason says why
 
     def _inside(r):
@@ -25282,6 +25756,12 @@ def _carve_extent_backed(f, ps_off, cs, tr, plan, _carve_what=None, _unwritten=N
                             crc["mismatch_vcns"].append(r["file_vcn"] + j)
     if crc["clusters_with_crc"]:
         acct["crc"] = crc
+    for _p, _n, _o in _cruns:                       # P3: the clusters read, as runs (consecutive on disk and in file)
+        _rr = acct["runs_read"]
+        if _rr and _rr[-1][0] + _rr[-1][1] == _p and (_rr[-1][2] + _rr[-1][1]) * cs == _o:
+            _rr[-1][1] += _n
+        else:
+            _rr.append([_p, _n, _o // cs])
     if not acct["read_clusters"]:
         uw["no_carve_reason"] = "no cluster of the map could be read (%s)" % ", ".join(
             "%d %s" % (v, k.replace("_", " ")) for k, v in zf.items() if v) if any(zf.values()) else \
@@ -25585,7 +26065,13 @@ def _carve_log_lines(e):
             t += ", %d differ (file VCN %s)" % (c["mismatch"], ", ".join(str(v) for v in c["mismatch_vcns"][:8]))
     if e.get("_content_file"):
         t += " -> " + e["_content_file"]
-    return [t]
+    out = [t]
+    if a.get("map_reading") == "key distances":
+        # P4 (1.14.3): the map came only from the last-resort reading (1.14.2 item 4.8 (a))
+        out.append("        map read from a node whose header does not validate: its index words read as key distances")
+    if e.get("_carve_where"):
+        out.append("        clusters now: " + _live_map_where(e["_carve_where"]))      # P3 (1.14.3)
+    return out
 
 
 def _write_recovery_log(path, image, vmaj, vmin, mode, methods, max_scan, deleted, present, extract_dir,
@@ -25781,7 +26267,7 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
 
     # B5 / B6 (1.14.0): what the carves said, for the examples on stderr and the export's summary (keyed by entry, as
     # the unwritten-run figures: RW-2)
-    _carve_seen = {"carved": set(), "short": set(), "crc_checked": set(), "crc_bad": set()}
+    _carve_seen = {"carved": set(), "short": set(), "crc_checked": set(), "crc_bad": set(), "live": set()}
 
     def _carve_said(ek, name, uw, cres):
         """Say what a carve did not read as the file held it (B6, K023, N113) and its CRC-32C result (B5, Q5 A: a
@@ -25889,6 +26375,26 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                                         _unwritten=_uw, ncl=_ncl)
             e["_unwritten"] = _uw
             _carve_said(id(e), name, _uw, cres)                               # RW-2: keyed by the entry
+            if cres and _uw.get("carve"):
+                # P3 (1.14.3, the auditor's pre-publication check of 1.14.2, section 6): where the carve's clusters are
+                # now -- every live file's extents, read once per run (`_live_index`, Q-B's index): a carve whose
+                # clusters a live file holds is that file's bytes, or this version's only if they were never rewritten
+                try:
+                    _ixf = _live_index
+                except NameError:                       # an entry emitted before the index's builder exists
+                    _ixf = None
+                _chk = _live_map_check(e, lambda: _ixf(held=True), cs, tr) if _ixf is not None else None
+                if _chk and not _chk.get("refuse"):
+                    e["_carve_where"] = _chk
+                    _uw["carve"]["where_now"] = {
+                        "clusters": _chk["clusters"], "in_no_live_file": _chk["none"],
+                        "in_other_live_files": _chk["other"], "in_this_live_file": _chk["same"] + _chk["live_other"],
+                        "unmapped": _chk["unmapped"],
+                        "holders": [{"full_path": n, "clusters": nc} for n, nc in _chk["holders"]],   # K21: a path's key
+                        "not_checked": _LIVE_MAP_UNCHECKED, "objects_unread": _chk["unread"],
+                        "pages_unread": _chk.get("unread_pages", 0), "streams_undecoded": _chk["undecoded"]}
+                    if _chk["other"] or _chk["same"] or _chk["live_other"]:
+                        _carve_seen["live"].add(id(e))
             if args.get("later_data") and _uw.get("later"):
                 # 1.13.1 --later-data: the bytes the zero-filled runs' clusters hold NOW, at their own offsets
                 # and nowhere else, in a SEPARATE file. They may be this file's later data or another file's;
@@ -26116,6 +26622,10 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                 _cb.append(f"{len(_carve_seen['crc_checked'])} checked against the CRC-32C their extent maps store")
             if _carve_seen["crc_bad"]:
                 _cb.append(f"{len(_carve_seen['crc_bad'])} with clusters that differ from it")
+            if _carve_seen["live"]:
+                # P3 (1.14.3)
+                _cb.append(f"{len(_carve_seen['live'])} with clusters that live files' extents hold now (Carve.WhereNow "
+                           f"and the recovery log name them)")
             _wprint(f"    Carves read from extent maps: {len(_carve_seen['carved'])} file(s)"
                   + ("; " + "; ".join(_cb) if _cb else "") + " (per file: the `Carve` field of recovery_manifest.json)")
         if _uw_seen["zero_filled"] or _uw_seen["refused"]:     # whichever branch ran above
@@ -26325,13 +26835,25 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                 _paths_memo["p"] = scan_stats.get("oid_paths") or build_oid_path_map(f, ps, cs, tr, obj_map)
             return _paths_memo["p"]
 
-        def _live_index():
+        def _live_index(held=False):
             """Q-B (1.14.0): the live files' clusters (`_LiveClusterIndex`), built once per run, on the first entry that
-            needs it; a file's path as `_classify_remnants` gives the live paths."""
+            needs it; a file's path as `_classify_remnants` gives the live paths. P3 (1.14.3): built for a carve's
+            statement (`held`), it is a HELD reading: what it cannot read is said in that statement (the pages and
+            objects of live files not read), not as the run's damage or exit code."""
             if "ix" not in _paths_memo:
-                _p = oid_paths_all()
-                _paths_memo["ix"] = _build_live_cluster_index(
-                    f, ps, cs, tr, obj_map, lambda d, n: _join_path(_usn_resolve_path(d, _p, obj_map) or ("0x%x" % d), n))
+                if held:
+                    # the OID -> path map too, inside the held reading: when only this statement needs it, what it cannot
+                    # read is the statement's; it is not kept, so a later reader that needs the map builds it unheld
+                    with _held_reading() as _h:
+                        _p = _paths_memo.get("p") or scan_stats.get("oid_paths") or build_oid_path_map(f, ps, cs, tr, obj_map)
+                        _pof = lambda d, n: _join_path(_usn_resolve_path(d, _p, obj_map) or ("0x%x" % d), n)   # noqa: E731
+                        _ix = _build_live_cluster_index(f, ps, cs, tr, obj_map, _pof)
+                    _ix.unread_pages = len(getattr(_h._cap, "pages", None) or ())
+                    _paths_memo["ix"] = _ix
+                else:
+                    _p = oid_paths_all()
+                    _pof = lambda d, n: _join_path(_usn_resolve_path(d, _p, obj_map) or ("0x%x" % d), n)   # noqa: E731
+                    _paths_memo["ix"] = _build_live_cluster_index(f, ps, cs, tr, obj_map, _pof)
             return _paths_memo["ix"]
 
         def _attach_live_maps(ents):
@@ -28255,7 +28777,7 @@ def cmd_dataruns(image, remaining, partition_start):
                                   f"disk={_hx(ext['disk_offset'])}")
                         src = info.get("extent_source", "?")
                         if src == "remote":
-                            print(f"            (extents in remote OID {_hx(info.get('target_oid', 0))})")
+                            print(f"            (extents in its home directory's table, HomeOID {_hx(info.get('target_oid', 0))})")
                 elif _empty_extent_stream(info):
                     print(f"  EXTENT    {info['path']}")
                     print(f"            record={_place}, size=0, attrs={flag_text(info['file_attrs'], FILE_ATTR_FLAGS)}, "
@@ -28263,7 +28785,7 @@ def cmd_dataruns(image, remaining, partition_start):
                 elif verbose:
                     print(f"  NOEXTENT  {info['path']}")
                     print(f"            record={_place}, size={info.get('file_size',0)} "
-                          f"(extents not decoded — may be in remote OID {_hx(info.get('target_oid', 0))})")
+                          f"(extents not decoded — may be in its home directory's table, HomeOID {_hx(info.get('target_oid', 0))})")
 
         return 0
 
@@ -28827,7 +29349,7 @@ _st_CONTAINER_ZERO_TEXT = "0x0 (refs.sys uses 64 MiB, and a writable mount write
 
 def _st_checksum_selector_text(algo, flags):
     """N493 / N154 (b): +0x2a as refs.sys reads it -- only when the flags carry 0x40 (InitializeVcbFromBootSector,
-    26100.8115 / .9444, Insider 29574; 17134 does not read +0x2a; no 3.7-3.10 driver was read); otherwise those drivers'
+    26100.8115 / .9444, Insider 29574; 17134 does not read +0x2a; the 3.7-3.10 drivers were not read for it); otherwise those drivers'
     selector is 2 (CRC64) whatever the field holds."""
     name = _st_CHECKSUM_ALGO_MAP.get(algo, "unknown")
     if flags & 0x40:
@@ -28901,8 +29423,11 @@ def _st_ct_policy(page, root=None, lcn=None, digest_ok=None):
     table id 0xc; 1.13.1 read root 8's, 0xb, whose descriptor ends at +0x58); why is not established (the root page of
     their sibling volume v2 is an inner node too, and its policy reads), so no cause is given."""
     if len(page) >= 0xE4 and 0x50 + le32(page, 0x50) >= 0xE4:
+        # C11.1 (1.14.3): +0xe0 is the compression flags word -- bit 0 the chunk size was left to the volume's default
+        # (`PopulateUserCompressionParameters` accepts a chunk of 0 only with it), bit 1 compression disabled
+        # (`DisableCompression` / `EnableCompression`); read twice, measured on every root page read
         return {"format": le16(page, 0xA4), "level": struct.unpack_from("<h", page, 0xA6)[0],
-                "chunk": le32(page, 0xA8)}, None
+                "chunk": le32(page, 0xA8), "flags": le32(page, 0xE0)}, None
     what = "the Container-Table root page"
     if root is not None and lcn is not None and len(page) >= 0x50:
         what += " read for root %d (LCN 0x%x, table id 0x%x)" % (root, lcn, le64(page, 0x48))
@@ -30314,12 +30839,14 @@ def _st_cmd_containers(image, remaining, partition_start):
         print("Compression Configuration (from Container Table header)")
         print("-" * 78)
         cfmt = compression["format"]
+        _cfl = compression.get("flags", 0)
+        if _cfl & 0x2:                       # C11.1 (B): flags bit 1, set by `DisableCompression`
+            print(f"  {'Compression:':<13}disabled")
         print(f"  {'Format:':<13}{_st_comp_fmt_name(cfmt, vmaj, vmin)}")     # R14: `summary`'s form; CB-4
         print(f"  {'Level:':<13}{compression['level']}")
-        if compression["chunk"] > 0:
-            print(f"  {'Chunk size:':<13}{size_text(compression['chunk'])}")                   # R2 / R3
-        else:
-            print(f"  {'Chunk size:':<13}0 (default)")
+        # C11.1 (C): "(the volume's default)" by flags bit 0 alone -- the chunk left to the default -- not by a zero chunk
+        print(f"  {'Chunk size:':<13}{size_text(compression['chunk']) if compression['chunk'] > 0 else '0'}"   # R2 / R3
+              + ("  (the volume's default)" if _cfl & 0x1 else ""))
         print()
     else:
         print(f"  Compression policy not read: {_comp_why}")       # N215: said, not left out silently
@@ -30361,12 +30888,1057 @@ def _st_cmd_containers(image, remaining, partition_start):
     return 2 if (_chkp_note or _view or _ct["conditions"]) else 0
 
 
-STRUCTURE_VIEWS = {"boot": _st_cmd_boot, "supb": _st_cmd_supb, "chkp": _st_cmd_chkp, "containers": _st_cmd_containers}
+# ═══ `structure` (1.14.3): refsanalysis 1.14.0's table views, ported ═════════════════════════════════════════════
+# The maintainer (2026-12-04, PLAN_1.14.3 6.1): objects, schema, parentchild, allocators, upcase and oid30 become
+# `structure` views (oid30 as `heat`); bootedit stays out of forefst. The code below is refsanalysis 1.14.0's
+# (versions/v1.14/refsanalysis.py, sha256 3076e48b...): the six command bodies and every helper and constant they
+# reach that 1.14.2 did not port, taken by syntax tree and renamed apart from forefst's names (`_st_`;
+# patch_1143_a.py), so each view prints what refsanalysis 1.14.0 printed, the program name aside, except where a
+# forefst function it calls changed since forefst 1.14.0 (structure_ab_1143.py accounts each). The corrections of
+# the tables byte audit come after, one accounted difference each.
+
+def _st_print_json(obj, keys=None):
+    """N497 / K1-K21 (1.14.0): refsanalysis's JSON as forefst writes its own -- UTF-8 (no `\\u` escapes), the identifier
+    / LCN / offset / flag fields in hex (`machine_forms`), null for an absent value (`json_null`), forefst's output names
+    (`out_keys`; `keys` = the command's overrides)."""
+    print(json.dumps(out_keys(json_null(machine_forms(obj)), keys), indent=2,
+                     ensure_ascii=False, default=str))
+
+
+_st_KNOWN_OIDS = _KNOWN_OIDS          # C1-10 (1.14.0): forefst's one table of the system objects' names
+
+
+def _st_fs_meta_child_text(ch):
+    """Q33 (1.14.0): an OID 0x520 child's details as both listings print them -- its file id (value+0x80 = $SI+0x58)
+    and, for the Change Journal, its stream count."""
+    parts = []
+    if ch.get("file_ref"):                               # identity audit W09 (1.14.3): the FileRef, not the ordinal
+        parts.append("FileRef %s" % ch["file_ref"])
+    elif ch.get("file_id") is not None:
+        parts.append("FileID 0x%x" % ch["file_id"])
+    if ch.get("stream_count") is not None:
+        parts.append("streams: %d" % ch["stream_count"])
+    return "  (%s)" % ", ".join(parts) if parts else ""
+
+
+def _st_hexdump_lines(data, base=0, width=16):
+    lines = []
+    for i in range(0, len(data), width):
+        chunk = data[i:i+width]
+        h = " ".join(f"{x:02x}" for x in chunk)
+        a = "".join(chr(x) if 32 <= x < 127 else "." for x in chunk)
+        lines.append(f"    {base+i:08x}  {h:<{width*3}}  {a}")
+    return "\n".join(lines)
+
+
+_st_summary_human_size = _human_size   # K6 (1.14.0): one reading-aid size for both tools
+
+
+_st_TABLE_TYPE_NAMES = {
+    # N158 / E167 (1.14.0): a schema describes a TABLE, not an attribute: the ids below 0xe000 are the tables a file,
+    # a directory and a data stream hold, by format era (structures/schema_table.md). 1.13.1 named them after
+    # attributes ($FILE_NAME, $DATA, $EA ...), which the driver's schema set contradicts.
+    0x4: "Legacy fixed-format", 0x6: "Legacy variable-format",
+    0x110: "File record table, older set (17134)",
+    0x120: "Data stream table, older set (17134)",
+    0x130: "Directory (the B+-tree of its names)", 0x140: "Security-descriptor table",
+    0x150: "Volume-information table", 0x160: "Reparse index",
+    0x170: "Directory own-row table, older set (17134)",
+    0x180: "File record table (format < 3.6)", 0x190: "Directory own-row table (format < 3.6)",
+    0x1a0: "Data stream table (format < 3.11)", 0x1b0: "Role not read (file-record shape)",
+    0x1c0: "File record table (format 3.6-3.10)", 0x1d0: "Directory own-row table (format 3.6-3.10)",
+    0x1e0: "File record table (format 3.11+)", 0x1f0: "Directory own-row table (format 3.11+)",
+    0x200: "Data stream table (format 3.11+)",
+    0xe010: "Allocator Table", 0xe030: "Object ID Table",
+    0xe040: "Parent-Child Table", 0xe050: "Object Data Table (legacy)",
+    0xe060: "Schema Table", 0xe070: "Reserved / Placeholder (legacy)",
+    0xe080: "Integrity State Table", 0xe090: "Upcase / Logfile Info Table",
+    0xe0b0: "Block RefCount Table", 0xe0c0: "Container Table",
+    0xe0d0: "Trash Table", 0xe0e0: "System Directory Entry List (legacy)",
+    0xe0f0: "System File Stream (legacy)", 0xe100: "Container Index Table",
+    0xe110: "Read Cache Metadata", 0xe120: "Candidate Table (Dirty Ranges)",
+    0xe130: "Heat Engine Table", 0xe140: "Volume Attestation Table (Insider)",
+}
+
+
+def _st_cmd_schema(image, remaining, partition_start):
+    args = _st_parse_args(remaining, flags=["-v", "-vv", "--verify", "-H"])
+    verbose = 2 if args["vv"] else (1 if args["v"] else 0)
+    show_header = args["H"] or verbose >= 1
+
+    try:
+        f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
+    except (ValueError, OSError) as e:
+        _st_die(str(e))
+
+    try:
+        if len(roots) <= 3 or not roots[3]:
+            # N427 (Q10): a checkpoint root this command needs -- a finding (exit 2), not "cannot run" (exit 1)
+            return required_structure_missing("schema", prog=PROG)
+
+        # N338 (1.14.0): a walk that raises is said and recorded (exit 2), never a traceback; a walk that met a page it
+        # could not read gives no total (A3's convention: the count says "unreadable", the entries read are listed)
+        _unread = "unreadable (pages could not be read — NOT an empty table)"
+        _before = _walk_damage_count()
+        try:
+            _rows = list(walk_bplus(f, ps, cs, tr, roots[3]))
+        except Exception as _e:
+            _skip_note("schema", "the Schema Table (checkpoint root 3)", _e)
+            print(f"\nReFS Schema Table: {_unread}\n")
+            return 2
+        _partial = _walk_damage_count() > _before
+        entries = []
+        for kd, vd in _rows:
+            if len(kd) >= 4:
+                entries.append((le32(kd, 0), vd))
+
+        attr_entries = [(k, v) for k, v in entries if k < 0xe000]
+        sys_entries = [(k, v) for k, v in entries if k >= 0xe000]
+
+        if show_header:
+            print("=" * 78)
+            print("ReFS Schema Table")
+            print("=" * 78)
+            print(f"  Image:             {_display_image(image)}")
+            print(f"  ReFS version:      {vmaj}.{vmin}")
+            print(f"  Cluster size:      {size_text(cs)}")
+            print(f"  Total entries:     {_unread + '; %d read' % len(entries) if _partial else len(entries)}")
+            print()
+        else:
+            print("\nReFS Schema Table\n")
+
+        # N288 (1.14.0): one name for u32[8] in both views -- its meaning is not established, so not "property_count"
+        # (`-v`'s word; on win11refsmini the Allocator schema holds 0xe010, its own id, there); the self id in hex
+        # review RE1-20 / 1.14.0: the name column as wide as the longest name
+        _nw = max([40] + [len(v) for v in _st_TABLE_TYPE_NAMES.values()])
+        fmt = "  {:<8} {:<%d} {:>10} {:>8}" % _nw
+        print("-" * 78)
+        print(f"System table schemas ({count_noun(len(sys_entries), 'entry', 'entries')})")
+        print("-" * 78)
+        print(fmt.format("TypeID", "Name", "u32[8]", "SelfID"))
+        print("  " + "-" * (len(fmt.format("", "", "", "")) - 2))
+        for key, vd in sorted(sys_entries):
+            name = _st_TABLE_TYPE_NAMES.get(key, f"Unknown (0x{key:x})")
+            props = le32(vd, 32) if len(vd) >= 36 else 0
+            level = le32(vd, 36) if len(vd) >= 40 else 0
+            print(fmt.format(f"0x{key:x}", name, str(props), f"0x{level:x}"))
+
+        print()
+        print("-" * 78)
+        print(f"Object and table schemas ({count_noun(len(attr_entries), 'entry', 'entries')})")
+        print("-" * 78)
+        print(fmt.format("TypeID", "Name", "u32[8]", "SelfID"))
+        print("  " + "-" * (len(fmt.format("", "", "", "")) - 2))
+        for key, vd in sorted(attr_entries):
+            name = _st_TABLE_TYPE_NAMES.get(key, f"Unknown (0x{key:x})")
+            props = le32(vd, 32) if len(vd) >= 36 else 0
+            level = le32(vd, 36) if len(vd) >= 40 else 0
+            print(fmt.format(f"0x{key:x}", name, str(props), f"0x{level:x}"))
+
+        if verbose >= 1:
+            print(f"\n{'-'*78}\nSchema entry details\n{'-'*78}")
+            for key, vd in sorted(entries):
+                name = _st_TABLE_TYPE_NAMES.get(key, f"Unknown (0x{key:x})")
+                print(f"\n  0x{key:x} — {name}")
+                if len(vd) >= 80:
+                    vals = struct.unpack_from("<20I", vd)
+                    # 1.14.3 (S2 of the tables byte audit): u32[0] is the definition's size, u32[1] the descriptor's
+                    # offset (refsanalysis 1.14.0 printed `descriptor_size` and `key_desc_size`)
+                    print(f"    definition_size:     0x{vals[0]:x} ({vals[0]})")
+                    print(f"    descriptor_offset:   0x{vals[1]:x} ({vals[1]})")
+                    # C8: u32[7] = key-comparison-rules SELECTOR (a table index, not an offset/bitfield —
+                    # errata E50); u32[9] = self schema id (u32[10] is a duplicate that coincides on disk).
+                    print(f"    key_rules_selector:  0x{vals[7]:x} ({vals[7]})")
+                    print(f"    u32[8] (+0x20):      {vals[8]}")                     # N288: one name
+                    print(f"    self_schema_id:      0x{vals[9]:x}")
+                    print(f"    self_schema_id(dup): 0x{vals[10]:x}")
+
+        if verbose >= 2:
+            print(f"\n{'-'*78}\nRaw schema values\n{'-'*78}")
+            for key, vd in sorted(entries):
+                name = _st_TABLE_TYPE_NAMES.get(key, f"Unknown (0x{key:x})")
+                print(f"\n  0x{key:x} — {name} ({count_noun(len(vd), 'byte')})")
+                if len(vd) >= 80:
+                    vals = struct.unpack_from("<20I", vd)
+                    print(f"    u32[0..9]:  {' '.join(f'0x{v:x}' for v in vals[:10])}")
+                    print(f"    u32[10..19]: {' '.join(f'0x{v:x}' for v in vals[10:])}")
+                for i in range(0, len(vd), 16):
+                    chunk = vd[i:i+16]
+                    print(f"    {i:08x}  {_st_hexbytes(chunk)}")
+
+        if args["verify"]:
+            print(f"\n{'='*78}\nVerification\n{'='*78}")
+            ok_cnt = total = 0
+            total += 1
+            if len(entries) > 0: print(f"  [OK] {count_noun(len(entries), 'entry', 'entries')}"); ok_cnt += 1
+            else: print("  [FAIL] empty")
+            for tid in sorted([0xe030, 0xe040, 0xe060, 0xe0c0]):
+                total += 1
+                if any(k == tid for k, _ in entries):
+                    print(f"  [OK] System type 0x{tid:x} ({_st_TABLE_TYPE_NAMES.get(tid,'')})"); ok_cnt += 1
+                else:
+                    print(f"  [WARN] Missing 0x{tid:x}")
+            # N152 (1.14.0): 0x200 (a data stream's table, formats 3.11+; E167) is a format 3.14 schema: measured 2026-10-28 on
+            # the corpus, present on all 103 3.14 volumes and absent on all 14 of 3.4 / 3.7 / 3.9 / 3.10 -- expecting it
+            # everywhere made every older healthy volume fail `schema --verify`
+            for tid in sorted([0x110, 0x150] + ([0x200] if (vmaj, vmin) >= (3, 14) else [])):
+                total += 1
+                if any(k == tid for k, _ in entries):
+                    print(f"  [OK] Object schema 0x{tid:x} ({_st_TABLE_TYPE_NAMES.get(tid,'')})"); ok_cnt += 1
+                else:
+                    print(f"  [WARN] Missing 0x{tid:x}")
+            total += 1
+            # C8: check the canonical self-schema-id field u32[9] (byte 0x24), not u32[10]; they coincide
+            # on all corpus rows (173/173), so this is behavior-preserving but points at the right field.
+            mismatches = sum(1 for k, vd in entries if len(vd) >= 40 and le32(vd, 36) != k)
+            if mismatches == 0: print("  [OK] All self_schema_id fields match keys"); ok_cnt += 1
+            else: print(f"  [WARN] {mismatches} self_schema_id mismatches")
+            total += 1
+            if all(len(vd) == 80 for _, vd in entries): print("  [OK] All values 80 bytes"); ok_cnt += 1
+            else: print(f"  [INFO] Sizes: {set(len(vd) for _, vd in entries)}")
+            return _st_verify_result(ok_cnt, total)                        # N152
+
+        return 0
+
+    finally:
+        f.close()
+
+
+def _st_alloc_walk_tier(f, ps, cs, tr, roots, root_idx, want_id):
+    """Every allocator row under one tier root, WITH the table id of the page it sat on.
+
+    A tier is not identified by its root index: on a damaged volume root 12 has been seen carrying the
+    Container Table (0x0b) rather than the Small allocator, and an id-correct root's subtree can still
+    descend into pages belonging to other tables. So each row is tagged with its page's own id and the
+    caller reports anything foreign instead of silently averaging it into a total (E74).
+    """
+    rows, foreign = [], 0
+    if root_idx >= len(roots) or not roots[root_idx]:
+        return rows, foreign, None
+    real = root_idx in _CT_ROOT_INDICES
+    root_id = None
+    try:
+        l0 = roots[root_idx][0]
+        p0 = l0 if real else tr.tr(l0)
+        pg = _seek_read(f, ps + p0 * cs, cs)                            # N371
+        if pg[:4] == b"MSB+":
+            root_id = le64(pg, 0x48)
+    except (OSError, OverflowError) as _e:
+        _skip_note("_alloc_walk_tier", "an allocator row", _e)
+    seen = set(); stack = [(list(roots[root_idx]), 0)]
+    while stack:
+        lcns, depth = stack.pop()
+        if depth > 8:
+            continue
+        data = b""
+        try:
+            for v in lcns:
+                p = v if real else tr.tr(v)
+                data += _seek_read(f, ps + p * cs, cs)                      # N371
+        except (OSError, OverflowError) as _e:
+            _skip_note("_alloc_walk_tier", "an allocator row", _e)
+            continue
+        if data[:4] != b"MSB+" or len(data) < 0x54:
+            continue
+        tid = le64(data, 0x48)
+        thoff = 0x50 + le32(data, 0x50)
+        if thoff + 40 > len(data):
+            continue
+        tbl = struct.unpack_from("<10I", data, thoff)
+        is_index = bool(tbl[3] & 0x100); astart, aend = tbl[4], tbl[8]
+        if astart >= aend:
+            continue
+        for i in range((aend - astart) // 4):
+            aa = thoff + astart + i * 4
+            if aa + 4 > len(data):
+                break
+            ro = thoff + le16(data, aa)
+            if ro + 16 > len(data):
+                break
+            _, ko, kl, _, vo, vl, _ = struct.unpack_from("<I6H", data, ro)
+            if ro + vo + vl > len(data):
+                continue
+            val = data[ro + vo:ro + vo + vl]
+            if is_index:
+                ch = tuple(c for c in (le64(val, j * 8) for j in range(4))
+                           if c not in (0, 0xFFFFFFFFFFFFFFFF)) if vl >= 32 else ()
+                if ch and ch not in seen:
+                    seen.add(ch); stack.append((list(ch), depth + 1))
+            elif tid != want_id:
+                foreign += 1
+            else:
+                r = alloc_decode_row(val)
+                if r:
+                    rows.append(r)
+    return rows, foreign, root_id
+
+
+def _st_cmd_allocators(image, remaining, partition_start):
+    """Allocator tables (schema 0xe010): per-tier rows, totals, and the volume's own persisted summary."""
+    args = _st_parse_args(remaining, flags=["-v", "-vv", "--json"])
+    verbose = 2 if args["vv"] else (1 if args["v"] else 0)
+
+    try:
+        f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
+    except (ValueError, OSError) as e:
+        _st_die(str(e))
+    try:
+        vol = volume_clusters(f, ps, cs)        # B3: the volume's N clusters, not the image's length
+        out = {"image": os.path.basename(_src_name(image)), "refs_version": f"{vmaj}.{vmin}", "cluster_size": cs,
+               "volume_clusters": vol, "tiers": []}
+        if not args["json"]:
+            print(f"── Allocator Tables (schema 0xe010) — {_display_image(image)} ──")
+            print(f"  ReFS {vmaj}.{vmin}, cluster {count_noun(cs, 'byte')}, volume {count_noun(vol, 'cluster')} ({_st_summary_human_size(vol * cs)})")
+            print()
+        for root_idx, name, tid in _ALLOC_TIERS:
+            rows, foreign, root_id = _st_alloc_walk_tier(f, ps, cs, tr, roots, root_idx, tid)
+            alloc = free = span = 0
+            nbitmap = ncompact = 0
+            for r in rows:
+                a, fr = alloc_row_counts(r)
+                alloc += a; free += fr; span += int(r["length"])
+                if r["bitmap"] is None: ncompact += 1
+                else: nbitmap += 1
+            summ = alloc_read_summary(f, ps, cs, tr, roots, root_idx, table_id=tid, volume_clusters=vol)
+            t = {"tier": name, "root_index": root_idx, "table_id": f"0x{tid:x}",
+                 "root_page_table_id": None if root_id is None else f"0x{root_id:x}",
+                 # How this tier's TABLE PAGES are reached. NOT how its rows are keyed: a row's
+                 # range_start is a PHYSICAL cluster number (E74) whichever way the pages are addressed.
+                 "addressing": "real" if root_idx in _CT_ROOT_INDICES else "virtual",
+                 "rows": len(rows), "bitmap_rows": nbitmap, "compact_rows": ncompact,
+                 "foreign_rows_rejected": foreign,
+                 "span_clusters": span, "allocated_clusters": alloc, "free_clusters": free,
+                 "summary_covered_clusters": None if not summ else summ[1],
+                 "summary_free_clusters": None if not summ else summ[2],
+                 "summary_format": None if not summ else summ[0]}
+            t["summary_agrees"] = bool(summ and summ[1] == span and summ[2] == free)
+            out["tiers"].append(t)
+            if args["json"]:
+                continue
+            idmark = "" if root_id is None or root_id == tid else f"  [!] root page claims 0x{root_id:x}, not 0x{tid:x}"
+            print(f"  {name} tier (root {root_idx}, table 0x{tid:x}, pages via {t['addressing']} LCNs; "
+                  f"rows keyed by physical cluster){idmark}")
+            print(f"    rows: {len(rows)}  ({nbitmap} bitmap, {ncompact} compact)"
+                  + (f"   [!] {foreign} row(s) on foreign pages REJECTED" if foreign else ""))
+            if not rows and not summ:
+                print("    this tier could not be read here — nothing is reported for it rather than a "
+                      "number taken from another table's page")
+                print(); continue
+            print(f"    from rows:    span {count_noun(span, 'cluster')}   allocated {alloc} ({_st_summary_human_size(alloc * cs)})   "
+                  f"not allocated {free} ({_st_summary_human_size(free * cs)})")
+            if summ:
+                print(f"    from summary: span {count_noun(summ[1], 'cluster')}   not allocated {summ[2]} ({_st_summary_human_size(summ[2] * cs)})   "
+                      f"[{'agrees' if t['summary_agrees'] else 'DIFFERS from the rows'}]")
+                if not t["summary_agrees"]:
+                    print("      • a difference is a finding, not a parse error: on ReFS 3.4 the tiers are strictly")
+                    print("        separated so the Medium rows span less than the summary, and a truncated")
+                    print("        container table makes both numbers disagree. Compare with `containers`.")
+            else:
+                print("    from summary: (not readable — the root page does not carry this tier's table)")
+            if verbose:
+                for r in rows[:(None if verbose >= 2 else 12)]:
+                    a, fr = alloc_row_counts(r)
+                    kind = "compact" if r["bitmap"] is None else "bitmap "
+                    print(f"      {kind} start {r['start']:>13}  len {int(r['length']):>9}  "
+                          f"alloc {a:>9}  unalloc {fr:>9}  flags 0x{r['flags']:x}  fmt {r['format']}")
+                if verbose == 1 and len(rows) > 12:
+                    print(f"      ... {len(rows) - 12} more (use -vv)")
+            print()
+        _cap_st = {}
+        cap = alloc_capacity(f, ps, cs, tr, roots, status=_cap_st)
+        out["capacity"] = cap
+        if not args["json"]:
+            if cap:
+                print("  Volume capacity (from the Medium tier's persisted summary):")
+                print(f"    used {_st_summary_human_size(cap['used_clusters'] * cs)} of {_st_summary_human_size(cap['covered_clusters'] * cs)} "
+                      f"({100.0 * cap['used_clusters'] / cap['covered_clusters']:.1f}%), "
+                      f"{_st_summary_human_size(cap['free_clusters'] * cs)} not allocated")
+                print("    (not Windows' free figure: Windows keeps part of it in reserve, which the volume does not record)")
+                if cap.get("length_disagreement"):
+                    # CB-7 (1.14.0): the summary and the boot sector disagree on the volume's length -- said as that
+                    print(f"    NOTE: {cap['length_disagreement']}")
+            else:
+                print("  Volume capacity: not available (%s)" % (_cap_st.get("reason") or "allocator summary unreadable"))
+        else:
+            _st_print_json(out)
+        return 0
+    finally:
+        f.close()
+
+
+def _st_cmd_upcase(image, remaining, partition_start):
+    args = _st_parse_args(remaining, flags=["-v", "-vv", "--verify", "-H"])
+    verbose = 2 if args["vv"] else (1 if args["v"] else 0)
+    show_header = args["H"] or verbose >= 1
+
+    try:
+        f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
+    except (ValueError, OSError) as e:
+        _st_die(str(e))
+
+    try:
+        if 0x07 not in obj_map and 0x08 not in obj_map:
+            # N427 (Q10): the Upcase Table -- neither copy of the pair -- is a structure this command needs: a finding
+            # (exit 2), or not determined over an Object Table read in part; 1.13.1 said "not found" (exit 1)
+            return required_structure_missing("upcase", obj_map, prog=PROG)
+        # N422 (T-CL1 rows 2-5): the pair as InitializeUpcaseTable opens it -- OID 0x8 first, OID 0x7 when 0x8's copy
+        # fails -- and the rows from that copy alone; 1.13.1 read OID 0x7 (and said "not found", exit 1, without it)
+        pair = system_table_pair(f, ps, cs, tr, obj_map, "upcase")
+        use = pair["in_use"]
+        if use is None:
+            # no copy can be used: the table could not be read -- a structure this command needs (N427's class)
+            return required_structure_missing("upcase", obj_map, prog=PROG, pair=pair)
+        if pair.get("as_is"):
+            # the maintainer's rule (2026-11-06): no copy passes, refs.sys does not open the table; the rows shown come
+            # from a copy read as it is -- a finding of this command (exit 2), the statement on stderr
+            _finding("system table copy", system_table_as_is_text(pair))
+            print(f"[{PROG}] WARNING: {system_table_as_is_text(pair)}.", file=sys.stderr)
+        _pair_texts = [t for _k, t in system_table_pair_texts(pair, absent=True, obj_map=obj_map)
+                       if not pair.get("as_is")]
+        for _text in _pair_texts:
+            # a failed, flagged or differing copy that is not the one read: a redundancy condition (V-a: exit 2 in
+            # summary / fastsummary / integrity), stated here, exit unchanged; --verify makes it a check of its own
+            print(f"[{PROG}] NOTE: {_text}.", file=sys.stderr)
+        other = next(c for c in pair["copies"] if c is not use)
+
+        table_name = ""; total_entries = 0; data_rows = []
+        for kd, vd in use["rows"]:
+            if len(kd) < 4: continue
+            key = le32(kd, 0)
+            if key == 0: table_name = vd.decode("utf-8", errors="replace").rstrip("\x00")
+            elif key == 1: total_entries = le32(vd, 0) if len(vd) >= 4 else 0
+            else: data_rows.append((key, bytes(vd)))
+
+        has_other = other["state"] != "absent"
+
+        raw = b""
+        for _, vd in sorted(data_rows, key=lambda x: x[0]):
+            raw += vd
+        if len(raw) % 2: raw = raw[:-1]
+        n = len(raw) // 2
+        upcase = list(struct.unpack(f"<{n}H", raw))
+        n_diffs = sum(1 for cp, uc in enumerate(upcase) if cp != uc)
+        total_data_bytes = sum(len(vd) for _, vd in data_rows)
+        n_data = len(data_rows)
+
+        total_leaf_rows = n_data + 2
+        # Row payload size is cluster-size-dependent (341 B on 4K pages, 5461 B on 64K), so read the
+        # ACTUAL sizes from the data rows rather than hardcoding 341 (which printed a nonsense
+        # last_row_size of 122888 on 64K volumes — bigger than a cluster).
+        _row_sizes = [len(vd) for _, vd in sorted(data_rows, key=lambda x: x[0])]
+        last_row_size = _row_sizes[-1] if _row_sizes else 0
+        common_row_size = _row_sizes[0] if len(_row_sizes) > 1 else last_row_size
+
+        if show_header:
+            print("=" * 78)
+            print("ReFS Upcase Table")
+            print("=" * 78)
+            print(f"  Image:             {_display_image(image)}")
+            print(f"  ReFS version:      {vmaj}.{vmin}")
+            print(f"  Upcase OID:        0x{use['oid']:x} (the copy read; refs.sys opens OID 0x8 first, then OID 0x7)")
+            print(f"  Other copy:        OID 0x{other['oid']:x}" + ("" if has_other else " (not in the Object Table)"))
+            print()
+        else:
+            print("\nReFS Upcase Table\n")
+
+        print("-" * 78)
+        print("Upcase Table Summary")
+        print("-" * 78)
+        print(f"  Table name:              \"{table_name}\"")
+        print(f"  Declared total entries:  {total_entries}")
+        print(f"  Data rows:               {n_data}")
+        print(f"  Total leaf rows:         {total_leaf_rows}")
+        print(f"  Total data bytes:        {total_data_bytes} ({total_data_bytes // 1024} KiB)")
+        print(f"  Row value sizes:         {n_data - 1} × {count_noun(common_row_size, 'byte')} + 1 × {count_noun(last_row_size, 'byte')}")
+        print(f"  Actual mapped entries:   {n}")
+        if n > 0: print(f"  Coverage:                U+0000 to U+{n-1:04X}")
+        print(f"  Non-identity mappings:   {n_diffs}")
+        print(f"  Identity mappings:       {n - n_diffs}")
+        print()
+
+        if verbose >= 1:
+            print("-" * 78)
+            print("Sample Case Mappings")
+            print("-" * 78)
+            samples = [
+                (0x61, "Latin Small A → A"), (0x7A, "Latin Small Z → Z"),
+                (0xE0, "A with Grave"), (0xE9, "E with Acute"),
+                (0xFC, "U with Diaeresis"), (0x0430, "Cyrillic A"),
+                (0x03B1, "Greek Alpha"), (0xFF41, "Fullwidth A"),
+            ]
+            for cp, desc in samples:
+                if cp < len(upcase):
+                    uc = upcase[cp]
+                    ch_from = chr(cp) if cp < 0xD800 or cp > 0xDFFF else "?"
+                    ch_to = chr(uc) if uc < 0xD800 or uc > 0xDFFF else "?"
+                    diff = " (CHANGED)" if cp != uc else ""
+                    print(f"  U+{cp:04X} ({ch_from:>2}) → U+{uc:04X} ({ch_to:>2})  {desc}{diff}")
+            print()
+            print("-" * 78)
+            print("Coverage by Unicode Block")
+            print("-" * 78)
+            blocks = [
+                (0x0000, 0x007F, "Basic Latin"), (0x0080, 0x00FF, "Latin-1 Supplement"),
+                (0x0100, 0x017F, "Latin Extended-A"), (0x0180, 0x024F, "Latin Extended-B"),
+                (0x0370, 0x03FF, "Greek and Coptic"), (0x0400, 0x04FF, "Cyrillic"),
+                (0x1E00, 0x1EFF, "Latin Extended Additional"), (0x1F00, 0x1FFF, "Greek Extended"),
+                (0xFF00, 0xFFEF, "Halfwidth and Fullwidth Forms"),
+            ]
+            for bstart, bend, bname in blocks:
+                nd = sum(1 for cp in range(bstart, min(bend+1, len(upcase))) if upcase[cp] != cp)
+                print(f"  U+{bstart:04X}-U+{bend:04X}  {bname:<40}  {nd:>5} {'diff' if nd == 1 else 'diffs'}")
+
+        if verbose >= 2:
+            print(f"\n{'-'*78}\nAll Non-Identity Mappings\n{'-'*78}")
+            cnt = 0
+            for cp, uc in enumerate(upcase):
+                if cp != uc:
+                    ch_from = chr(cp) if 32 <= cp < 0xD800 else ""
+                    ch_to = chr(uc) if 32 <= uc < 0xD800 else ""
+                    print(f"  U+{cp:04X} {ch_from:>2} → U+{uc:04X} {ch_to:>2}")
+                    cnt += 1
+            print(f"\n  Total: {count_noun(cnt, 'non-identity mapping')}")
+
+        if args["verify"]:
+            print(f"\n{'='*78}\nVerification\n{'='*78}")
+            ok_cnt = total = 0
+            total += 1
+            if n_data > 0: print(f"  [OK] {count_noun(n_data, 'data row')}"); ok_cnt += 1
+            else: print("  [FAIL] No data rows")
+            total += 1
+            if total_entries > 0 and n == total_entries:
+                print(f"  [OK] Entries match declared ({total_entries})"); ok_cnt += 1
+            else: print(f"  [WARN] Mapped {n}, declared {total_entries}")
+            total += 1
+            if len(upcase) > 0x7A and upcase[0x61] == 0x41 and upcase[0x7A] == 0x5A:
+                print("  [OK] ASCII case mapping: a→A, z→Z"); ok_cnt += 1
+            else: print("  [FAIL] ASCII mapping wrong")
+            total += 1
+            digits_ok = all(upcase[cp] == cp for cp in list(range(0x30, 0x3A)) + list(range(0x41, 0x5B)) if cp < len(upcase))
+            if digits_ok: print("  [OK] Identity for digits+uppercase"); ok_cnt += 1
+            else: print("  [FAIL] Non-identity in digits/uppercase")
+            total += 1
+            # N422: the pair's check -- both copies in the Object Table, the other copy readable and equal to the copy
+            # read (a copy that fails, a flagged root descriptor, copies that differ: `system_table_pair_texts`)
+            if not has_other: print(f"  [WARN] Only one copy found (OID 0x{use['oid']:x})")
+            elif _pair_texts:
+                for _text in _pair_texts:
+                    print(f"  [FAIL] {_text}")
+            else: print("  [OK] Both copies found (OID 0x8, OID 0x7), with equal rows"); ok_cnt += 1
+            total += 1
+            if table_name == "Upcase Table": print(f"  [OK] Name = \"{table_name}\""); ok_cnt += 1
+            elif table_name: print(f"  [INFO] Name = \"{table_name}\""); ok_cnt += 1
+            else: print("  [WARN] No name")
+            return _st_verify_result(ok_cnt, total)                        # N152
+
+        return 0
+
+    finally:
+        f.close()
+
+
+def _st_oid30_row_label(key8, size):
+    """What a row of object 0x30 is, from its key's +0x08 and its size (E174)."""
+    if size == 80:
+        return "generation totals (+0x8 = %d)" % key8
+    if size == 44:
+        return "container %d, RWType bit %d" % (key8 >> 1, key8 & 1)
+    return "not decoded (%d bytes)" % size
+
+
+def _st_cmd_oid30(image, remaining, partition_start):
+    args = _st_parse_args(remaining, flags=["-v"])
+    verbose = args["v"]
+
+    try:
+        f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
+    except (ValueError, OSError) as e:
+        _st_die(str(e))
+
+    try:
+        if 0x30 not in obj_map:
+            print(f"\n{'='*78}")
+            print(f"Image: {_display_image(image)}  (ReFS {vmaj}.{vmin}, {count_noun(len(obj_map), 'object')})")
+            print(f"{'='*78}")
+            _why = object_absent_reason(obj_map, 0x30)
+            if _why:
+                # N358 (Q11): not among the rows of an Object Table read in part -- not determined, not "NOT PRESENT"
+                print(f"  OID 0x30: not determined: {_why}")
+                return 2
+            print("  OID 0x30: NOT PRESENT")
+            return 0
+
+        oid30_vlcns = obj_map[0x30]
+        oid30_vlcn = oid30_vlcns[0] if oid30_vlcns else 0
+        try:
+            oid30_plcn = tr.tr(oid30_vlcn) if tr else oid30_vlcn
+        except Exception:
+            oid30_plcn = 0
+
+        decoded_rows = []
+        for kd, vd in walk_bplus(f, ps, cs, tr, obj_map[0x30]):
+            r = {}
+            if len(kd) >= 16:
+                r["timestamp_raw"] = le64(kd, 0)
+                r["timestamp_str"] = _filetime_to_str(r["timestamp_raw"])
+                r["sub_id"] = le64(kd, 8)
+            elif len(kd) >= 8:
+                r["timestamp_raw"] = le64(kd, 0)
+                r["timestamp_str"] = _filetime_to_str(r["timestamp_raw"])
+                r["sub_id"] = 0
+            else:
+                continue
+            r["value_size"] = len(vd)
+            r["sub_id_label"] = _st_oid30_row_label(r["sub_id"], len(vd))
+            if len(vd) >= 44:
+                r["fields_u64"] = [le64(vd, 16 + i*8) for i in range((len(vd) - 16) // 8) if 16 + i*8 + 8 <= len(vd)]
+                remainder = (len(vd) - 16) % 8
+                if remainder == 4: r["trailing_u32"] = le32(vd, len(vd) - 4)
+            decoded_rows.append(r)
+
+        generations = {}
+        for r in decoded_rows:
+            ts = r.get("timestamp_raw", 0)
+            if ts not in generations: generations[ts] = {"str": r["timestamp_str"], "sub_ids": []}
+            generations[ts]["sub_ids"].append(r.get("sub_id", -1))
+
+        print(f"\n{'='*78}")
+        print(f"Image: {_display_image(image)}  (ReFS {vmaj}.{vmin}, {count_noun(len(obj_map), 'object')})")
+        print(f"{'='*78}")
+        print(f"  OID 0x30: PRESENT at VLCN 0x{oid30_vlcn:x} / PLCN 0x{oid30_plcn:x}")
+        print(f"  Total rows: {len(decoded_rows)}")
+        print(f"  Generations: {len(generations)}  (10-minute periods in which the volume had I/O)")
+
+        for ts, info in sorted(generations.items()):
+            sids = sorted(info["sub_ids"])
+            print(f"\n  Generation: {info['str']}")
+            print(f"    Key +0x8: {', '.join(f'0x{s:x}' for s in sids)}")
+
+        if verbose:
+            print(f"\n  {'─'*74}\n  Detailed rows:")
+            for r in sorted(decoded_rows, key=lambda x: (x.get("timestamp_raw", 0), x.get("sub_id", 0))):
+                sid = r.get("sub_id", 0)
+                print(f"\n    Key +0x8 0x{sid:x} ({r['sub_id_label']}) — {count_noun(r['value_size'], 'byte')}")
+                for i, fv in enumerate(r.get("fields_u64", [])):
+                    print(f"      field[{i}]: {fv:>12} (0x{fv:x})")
+                if "trailing_u32" in r:
+                    print(f"      map (u32 at +0x28): {r['trailing_u32']} (0x{r['trailing_u32']:x})")
+
+        return 0
+
+    finally:
+        f.close()
+
+
+def _st_cmd_objects(image, remaining, partition_start):
+    args = _st_parse_args(remaining, flags=["-v", "-vv", "--verify"])
+    verbose = 2 if args["vv"] else (1 if args["v"] else 0)
+    verify = args["verify"]
+
+    try:
+        f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
+    except (ValueError, OSError) as e:
+        _st_die(str(e))
+
+    try:
+        # B2 (1.14.0): the Object Table copy bootstrap read (`object_table_copy`): the primary, or its duplicate
+        # (root 5) when the primary's page fails its digest or cannot be read -- the table this listing describes
+        ot_vlcns = getattr(obj_map, "root_vlcns", None) or (roots[0] if roots and roots[0] else [])
+        img_size = os.path.getsize(image)
+
+        entries = []
+        for kd, vd in walk_bplus(f, ps, cs, tr, ot_vlcns):
+            oid = le64(kd, 8) if len(kd) >= 16 else (le64(kd, 0) if len(kd) >= 8 else 0)
+            vlcns = []
+            if len(vd) >= 64:
+                for j in range(4):
+                    v = le64(vd, 0x20 + j * 8)
+                    if v not in (0, 0xFFFFFFFFFFFFFFFF): vlcns.append(v)
+            name = _st_KNOWN_OIDS.get(oid, "")
+            # 1.14.3: only directories draw OIDs from 0x701 -- a file has no Object Table entry (refsanalysis 1.14.0
+            # named these "Directory/File", its known issue)
+            if not name and oid >= 0x700: name = f"Directory (0x{oid:x})"
+            extra = len(vd) - 80 if len(vd) > 80 else 0
+            entries.append({"oid": oid, "vlcns": vlcns, "name": name, "extra": extra,
+                            "key_raw": kd, "value_raw": vd, "phys": [], "sig": b""})
+
+        for e in entries:
+            if e["vlcns"]:
+                e["phys"] = [tr.tr(v) for v in e["vlcns"]]
+                abs_off = ps + e["phys"][0] * cs
+                if 0 <= abs_off + 4 <= img_size:
+                    e["sig"] = _seek_read(f, abs_off, 4)                        # N371
+
+        entries.sort(key=lambda e: e["oid"])
+
+        if verbose >= 1:
+            print("=" * 78)
+            print("ReFS Object ID Table")
+            print("=" * 78)
+            print(f"  {'Image:':<18}{_display_image(image)}")
+            print(f"  {'Partition start:':<18}{_hx(ps)}")
+            print(f"  {'Cluster size:':<18}{size_text(cs)}")
+            print(f"  {'ReFS version:':<18}{vmaj}.{vmin}")
+            ot_phys = [tr.tr(v) for v in ot_vlcns] if ot_vlcns else []
+            print(f"  {'CPC:':<18}{_hx(tr.cpc)} (shift={tr.cpc.bit_length() if tr.cpc > 0 else 0})")
+            print(f"  {'Container entries:':<18}{len(tr.map)}")
+            print(f"  {'OID Table root:':<18}[{', '.join(_hx(x) for x in ot_vlcns)}]")
+            print(f"  {'OID Table phys:':<18}[{', '.join(_hx(x) for x in ot_phys)}]")
+            print()
+        else:
+            print()
+            print("ReFS Object ID Table")
+            print()
+
+        print(f"Total objects: {len(entries)}")
+        print()
+
+        if verbose >= 1:
+            fmt = "  {:<8} {:<28} {:>12} {:>12} {:>6} {:>5}"
+            print(fmt.format("OID", "Name", "Root LCN", "Physical LCN", "Sig", "Extra"))
+            print("  " + "-" * 76)
+        else:
+            fmt = "  {:<8} {:<28} {:>12}"
+            print(fmt.format("OID", "Name", "Root LCN"))
+            print("  " + "-" * 50)
+
+        for e in entries:
+            vlcn_str = _hx(e["vlcns"][0]) if e["vlcns"] else "n/a"
+            if verbose >= 1:
+                plcn_str = _hx(e["phys"][0]) if e["phys"] else "n/a"
+                sig_s = _st_sig_str(e["sig"]) if e["sig"] else "n/a"
+                extra_s = f"+{e['extra']}" if e["extra"] > 0 else ""
+                print(fmt.format(f"0x{e['oid']:x}", e["name"], vlcn_str, plcn_str, sig_s, extra_s))
+            else:
+                print(fmt.format(f"0x{e['oid']:x}", e["name"], vlcn_str))
+
+        if verbose >= 2:
+            print()
+            print("Detailed object entries")
+            print("-" * 78)
+            for e in entries:
+                print(f"\n  OID 0x{e['oid']:x} — {e['name']}")
+                print(f"    Key (raw):  {e['key_raw'].hex()}")
+                if e["vlcns"]:
+                    print(f"    VLCN tuple: [{', '.join(_hx(x) for x in e['vlcns'])}]")
+                    print(f"    PLCN tuple: [{', '.join(_hx(x) for x in e['phys'])}]")
+                    print(f"    Absolute:   {_hx(ps + e['phys'][0] * cs)}")
+                    print(f"    Signature:  {_st_sig_str(e['sig'])}")
+                print(f"    Value size: {count_noun(len(e['value_raw']), 'byte')} (standard=80, extra={e['extra']})")
+                if len(e["value_raw"]) >= 80:
+                    info = struct.unpack_from("<8I", e["value_raw"])
+                    print(f"    u32[0..7]:  {' '.join(f'0x{x:x}' for x in info)}")
+                if e["extra"] > 0:
+                    print(f"    Extra bytes ({e['extra']}):")
+                    print(_st_hexdump_lines(e["value_raw"][80:], base=80))
+
+        if verify:
+            print()
+            print("=" * 78)
+            print("Verification")
+            print("=" * 78)
+            ok = 0; total = 0
+            for e in entries:
+                if e["vlcns"]:
+                    total += 1
+                    if e["sig"] == b"MSB+": ok += 1
+                    else: print(f"  [WARN] OID 0x{e['oid']:x} ({e['name']}): sig={e['sig']!r}, expected MSB+")
+            for oid in (0x600, 0x520, 0x500, 0x7, 0x9):
+                total += 1
+                found = any(e["oid"] == oid for e in entries)
+                nm = _st_KNOWN_OIDS.get(oid, "")
+                if found:
+                    print(f"  [OK] Found expected OID 0x{oid:x} ({nm})"); ok += 1
+                else:
+                    print(f"  [WARN] Missing expected OID 0x{oid:x} ({nm})")
+            return _st_verify_result(ok, total)                            # N152
+
+        return 0
+
+    finally:
+        f.close()
+
+
+def _st_pc_oid_name(oid):
+    if oid in _st_KNOWN_OIDS: return _st_KNOWN_OIDS[oid]
+    if oid >= 0x700: return f"Directory (0x{oid:x})"    # identity audit W07 / review I02 (1.14.3): a file has no OID
+    return f"Object 0x{oid:x}"
+
+
+def _st_cmd_parentchild(image, remaining, partition_start):
+    args = _st_parse_args(remaining, flags=["-v", "-vv", "--verify"])
+    verbose = 2 if args["vv"] else (1 if args["v"] else 0)
+    verify = args["verify"]
+
+    try:
+        f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
+    except (ValueError, OSError) as e:
+        _st_die(str(e))
+
+    try:
+        pc_vlcns = roots[4] if len(roots) > 4 and roots[4] else []
+        if not pc_vlcns:
+            # N427 (Q10): as `schema`'s root 3
+            return required_structure_missing("parent_child", prog=PROG)
+
+        pc_plcns = [tr.tr(v) for v in pc_vlcns]
+        page_sig = _seek_read(f, ps + pc_plcns[0] * cs, 4)               # N371
+
+        entries = []
+        _pc_dmg = _walk_damage_count()
+        for kd, vd in walk_bplus(f, ps, cs, tr, pc_vlcns):
+            parent = le64(kd, 8) if len(kd) >= 16 else 0
+            child = le64(kd, 24) if len(kd) >= 32 else 0
+            entries.append({"parent_oid": parent, "child_oid": child,
+                            "key_raw": kd, "val_raw": vd})
+        # N427 / N445's class one table down (Q11): an absence from this table is stated only when it was read in full
+        _pc_unread = table_unread_text("the Parent-Child Table", _pc_dmg, len(entries))
+
+        children_of = {}; parents_of = {}
+        all_parents = set(); all_children = set()
+        for e in entries:
+            children_of.setdefault(e["parent_oid"], []).append(e["child_oid"])
+            parents_of.setdefault(e["child_oid"], []).append(e["parent_oid"])
+            all_parents.add(e["parent_oid"]); all_children.add(e["child_oid"])
+        root_nodes = all_parents - all_children
+        all_oids = all_parents | all_children
+
+        if verbose >= 1:
+            print("=" * 78)
+            print("ReFS Parent-Child Table")
+            print("=" * 78)
+            print(f"  {'Image:':<18}{_display_image(image)}")
+            print(f"  {'Partition start:':<18}{_hx(ps)}")
+            print(f"  {'Cluster size:':<18}{size_text(cs)}")
+            print(f"  {'ReFS version:':<18}{vmaj}.{vmin}")
+            print(f"  {'CPC:':<18}{_hx(tr.cpc)} (shift={tr.cpc.bit_length() if tr.cpc > 0 else 0})")
+            print(f"  {'PC Table root:':<18}[{', '.join(_hx(x) for x in pc_vlcns)}]")
+            print(f"  {'PC Table phys:':<18}[{', '.join(_hx(x) for x in pc_plcns)}]")
+            print(f"  {'Page signature:':<18}{_st_sig_str(page_sig)}")
+            print()
+        else:
+            print()
+            print("ReFS Parent-Child Table")
+            print()
+
+        print("-" * 78)
+        print("Parent-Child Relationships")
+        print("-" * 78)
+        print(f"  {'Total entries:':<20}{len(entries)}")
+        print(f"  {'Unique parents:':<20}{len(all_parents)}")
+        print(f"  {'Unique children:':<20}{len(all_children)}")
+        print(f"  {'Unique OIDs:':<20}{len(all_oids)}")
+        print(f"  {'Tree roots:':<20}{', '.join(hex(x) for x in sorted(root_nodes))}")
+        print()
+
+        fmt = "  {:<14} → {:<14}   {:<25} → {}"
+        print(fmt.format("Parent", "Child", "Parent Name", "Child Name"))
+        print("  " + "-" * 76)
+        for e in entries:
+            print(fmt.format(hex(e["parent_oid"]), hex(e["child_oid"]),
+                             _st_pc_oid_name(e["parent_oid"]), _st_pc_oid_name(e["child_oid"])))
+
+        if verbose >= 1:
+            print()
+            print("-" * 78)
+            print("Directory Tree")
+            print("-" * 78)
+
+            def _print_tree(oid, depth=0):
+                prefix = "  " + "│   " * depth
+                name = _st_pc_oid_name(oid)
+                nc = len(children_of.get(oid, []))
+                extra = f" ({nc} children)" if nc > 0 else ""
+                if depth == 0:
+                    print(f"  {_hx(oid)} {name}{extra}")
+                else:
+                    print(f"{prefix}├── {_hx(oid)} {name}{extra}")
+                for child in sorted(children_of.get(oid, [])):
+                    _print_tree(child, depth + 1)
+
+            for root in sorted(root_nodes):
+                _print_tree(root)
+                print()
+
+            print("-" * 78)
+            print("Per-Parent Summary")
+            print("-" * 78)
+            for parent in sorted(children_of.keys()):
+                kids = sorted(children_of[parent])
+                print(f"  {_hx(parent):>10} {_st_pc_oid_name(parent):<25} → {len(kids)} children: [{', '.join(_hx(c) for c in kids)}]")
+
+            # FS Metadata directory children -- Q33 (1.14.0): read by forefst's one reader (`fs_metadata_read`); a child's
+            # value+0x80 is its file id, not a flag word (1.13.1 named three whole-word values DASD / Security / Reparse)
+            if 0x520 in obj_map:
+                print()
+                print("-" * 78)
+                print("FS Metadata Children (OID 0x520 B+-tree entries)")
+                print("-" * 78)
+                _fm = fs_metadata_read(f, ps, cs, tr, obj_map, "parentchild", detail=True)
+                _why = _fm.get("not_read") if _fm.get("usn_journal") is None else None
+                if _why and not _fm["rows"]:
+                    print(f"  Total rows: unknown: {_why}")
+                else:
+                    print(f"  Total rows: {_fm['rows']}  (filename entries: {len(_fm['children'])})"
+                          + (f"; INCOMPLETE: {_why}" if _why else ""))
+                    for ch in _fm["children"]:
+                        print(f"  {ch['name']}{_st_fs_meta_child_text(ch)}")
+                    if not _fm["children"] and not _why:
+                        print("  (no children)")
+
+        if verbose >= 2:
+            print()
+            print("-" * 78)
+            print("Raw Row Data")
+            print("-" * 78)
+            for i, e in enumerate(entries):
+                print(f"  Row {i}:")
+                print(f"    Key (hex):   {e['key_raw'].hex()}")
+                print(f"    Value (hex): {e['val_raw'].hex()}")
+                if len(e["key_raw"]) >= 32:
+                    k = struct.unpack_from("<4Q", e["key_raw"])
+                    print(f"    Key parsed:  [{k[0]}, {_hx(k[1])}, {k[2]}, {_hx(k[3])}]")
+                if len(e["val_raw"]) >= 32:
+                    v = struct.unpack_from("<4Q", e["val_raw"])
+                    print(f"    Val parsed:  [{v[0]}, {_hx(v[1])}, {v[2]}, {_hx(v[3])}]")
+                print(f"    Key == Value: {'yes' if e['key_raw'] == e['val_raw'] else 'no'}")   # K19 / R11: a word
+
+        if verify:
+            print()
+            print("=" * 78)
+            print("Verification")
+            print("=" * 78)
+            ok = 0; total = 0
+
+            total += 1
+            if page_sig == b"MSB+":
+                print("  [OK] Parent-Child root page signature is MSB+"); ok += 1
+            else:
+                print(f"  [FAIL] Page signature: {page_sig!r}")
+
+            # C1-9 (c) (1.14.0): over a table read in part a count, an "all" and a "no" hold for the rows read only --
+            # each says so and is a [WARN], not an [OK]
+            _part = f"; {_pc_unread}: among the rows read only" if _pc_unread else ""
+            total += 1
+            if entries and _pc_unread:
+                print(f"  [WARN] Parent-Child Table: {count_noun(len(entries), 'entry', 'entries')} read{_part}")
+            elif entries:
+                print(f"  [OK] Parent-Child Table has {count_noun(len(entries), 'entry', 'entries')}"); ok += 1
+            elif _pc_unread:
+                print(f"  [WARN] Parent-Child Table: not determined: {_pc_unread}")
+            else:
+                print("  [FAIL] Parent-Child Table is empty")
+
+            total += 1
+            if all(e["key_raw"] == e["val_raw"] for e in entries) and _pc_unread:
+                print(f"  [WARN] Key equals Value for all {count_noun(len(entries), 'entry', 'entries')} read{_part}")
+            elif all(e["key_raw"] == e["val_raw"] for e in entries):
+                print(f"  [OK] Key equals Value for all {count_noun(len(entries), 'entry', 'entries')}"); ok += 1
+            else:
+                n_diff = sum(1 for e in entries if e["key_raw"] != e["val_raw"])
+                print(f"  [WARN] Key != Value for {count_noun(n_diff, 'entry', 'entries')}")
+
+            total += 1
+            struct_ok = True
+            for e in entries:
+                if len(e["key_raw"]) >= 32:
+                    k0 = le64(e["key_raw"], 0); k2 = le64(e["key_raw"], 16)
+                    if k0 != 0 or k2 != 0: struct_ok = False; break
+            if struct_ok and _pc_unread:
+                print(f"  [WARN] All keys read have structure [0, parent, 0, child]{_part}")
+            elif struct_ok:
+                print("  [OK] All keys have structure [0, parent, 0, child]"); ok += 1
+            else:
+                print("  [WARN] Some keys have non-zero padding fields")
+
+            total += 1
+            if 0x600 in root_nodes:
+                print(f"  [OK] Root Directory (0x600) is a tree root with {len(children_of.get(0x600, []))} children"); ok += 1
+            elif 0x600 in all_oids:
+                print("  [WARN] Root Directory (0x600) exists but is not a tree root")
+            elif _pc_unread:
+                print(f"  [WARN] Root Directory (0x600): not determined: {_pc_unread}, and no row read names it")
+            else:
+                print("  [WARN] Root Directory (0x600) not found in table")
+
+            total += 1
+            child_counts = {}
+            for e in entries:
+                child_counts[e["child_oid"]] = child_counts.get(e["child_oid"], 0) + 1
+            multi = {c: n for c, n in child_counts.items() if n > 1}
+            if not multi and _pc_unread:
+                print(f"  [WARN] No multi-parent entry among the rows read{_part}")
+            elif not multi:
+                print("  [OK] No multi-parent entries (tree structure)"); ok += 1
+            else:
+                print(f"  [INFO] {len(multi)} OIDs have multiple parents"); ok += 1
+
+            return _st_verify_result(ok, total)                            # N152
+
+        return 0
+
+    finally:
+        f.close()
+
+
+def _st_verify_result(ok, total, not_made=0):
+    """N152 (1.14.0): a `--verify` command's Result line and its exit code -- 2 when a check did not pass (decision 21 as
+    extended by 25.2: every failed check), "N/M checks passed" only when all passed: `schema`, `upcase`, `objects` and
+    `parentchild --verify` printed "N/M checks passed" over failed checks and returned 0. `chkp --verify`'s wording
+    (N333): a check that could not be made is counted apart."""
+    if ok == total:
+        # N370's class: a run that recorded unreadable pages exits 2 whatever the checks found -- said here
+        print(f"\n  Result: {ok}/{count_noun(total, 'check')} passed"
+              + ("; exit 2 for the condition said on stderr" if rc_escalate(0) == 2 else ""))
+        return 0
+    print(f"\n  Result: {total - ok - not_made} check(s) FAILED" + (f", {not_made} could not be made" if not_made else "")
+          + f" ({ok}/{total} passed)")
+    return 2
+
+
+def _st_cmd_all(image, remaining, partition_start):
+    """`structure all` (1.14.3; PLAN_1.14.3 6.1): every view in turn, in STRUCTURE_VIEWS' order. Each view runs in its
+    own process, so its section is what the view prints run alone: forefst keeps per-run state (the damage list, the
+    skip notes, the structures said missing) that one view would otherwise pass to the next. A view's stderr follows
+    its section, without the opening line, which this process printed once. The exit is the most
+    serious section's, refsanalysis 1.14.0 `all`'s rule (N209): 2 when a view exits 2, or when some views cannot read
+    the volume while others can; 1 only when no view can."""
+    if remaining:
+        die("structure all: takes no option (given: %s); run one view for its options" % " ".join(remaining))
+    import subprocess
+    rcs = []
+    for name in STRUCTURE_VIEWS:
+        if name == "all":
+            continue
+        print("\n%s\n  structure %s\n%s\n" % ("=" * 78, name, "=" * 78), flush=True)
+        argv = [sys.executable, os.path.abspath(__file__), image, "structure", name]
+        if partition_start is not None:
+            argv += ["--partition-start", str(partition_start)]
+        r = subprocess.run(argv, stderr=subprocess.PIPE)
+        # the view's own stderr, after its section, without the opening line this process printed once already
+        err = r.stderr.decode("utf-8", "replace").split("\n")
+        if err and err[0].startswith("[%s v%s] Opening " % (PROG, VERSION)):
+            err = err[1:]
+        sys.stderr.write("\n".join(err))
+        sys.stderr.flush()
+        rcs.append((name, r.returncode))
+    bad = [(n, rc) for n, rc in rcs if rc]
+    if bad:
+        print("[%s] structure all: %s" % (PROG, ", ".join("%s exited %d" % (n, rc) for n, rc in bad)), file=sys.stderr)
+    if rcs and all(rc == 1 for _n, rc in rcs):
+        return 1
+    return 2 if bad else 0
+
+
+STRUCTURE_VIEWS = {"boot": _st_cmd_boot, "supb": _st_cmd_supb, "chkp": _st_cmd_chkp, "containers": _st_cmd_containers,
+                   "objects": _st_cmd_objects, "schema": _st_cmd_schema, "parentchild": _st_cmd_parentchild,
+                   "allocators": _st_cmd_allocators, "upcase": _st_cmd_upcase, "heat": _st_cmd_oid30, "all": _st_cmd_all}
 
 
 def cmd_structure(image, remaining, partition_start):
-    """`forefst <image> structure VIEW [options]`: one bootstrap structure's view (boot | supb | chkp | containers),
-    as refsanalysis 1.14.0 printed it (P1)."""
+    """`forefst <image> structure VIEW [options]`: one structure's view (boot | supb | chkp | containers | objects | schema | parentchild | allocators | upcase | heat;
+    `all` runs every view), as refsanalysis 1.14.0 printed it (P1;
+    the table views since 1.14.3, the heat engine table's as `heat`, refsanalysis's `oid30`)."""
     if not remaining or remaining[0] not in STRUCTURE_VIEWS:
         # the token given is named (a typo'd option is reported before the image is read, as every command does)
         die("structure: %sgive a view first: %s (e.g. `structure chkp -vv`; `structure --help`)"
@@ -30400,7 +31972,7 @@ FORENSIC_SUBCOMMANDS = {
     "export":    "Get data out — export file|ads|reparse|resident-all|snapshots|deleted|recyclebin|metadata (screen or -o/auto-dir)",
     "dataruns":  "File data extents / data-runs per object (-v/--oid/--depth)",
     "verify-bundle": "Check an `export metadata` bundle is whole (seal, manifest, indexes, rehydration)",
-    "structure": "One bootstrap structure's view — structure boot|supb|chkp|containers (-v/-vv/--verify/--raw/-H)",
+    "structure": "One structure's view — structure boot|supb|chkp|containers|objects|schema|parentchild|allocators|upcase|heat|all (-v/-vv/--verify/--raw/-H)",
 }
 FORENSIC_HANDLERS = {"usn": cmd_usn, "mlog": cmd_mlog, "timeline": cmd_timeline,
                      "timestomp": cmd_timestomp, "extract": cmd_extract, "security": cmd_security,
@@ -30462,7 +32034,8 @@ CMD_HELP = {
            "Elsewhere the metadata's value: 'moved, or hard-linked and the original",
            "name removed' where a file's one name is outside it (the metadata does not tell the two apart),",
            "'undetermined' for a hard-linked file's name outside it and for a directory. The journal is used",
-           "only when its records are whole and it was not re-created (a line on stderr says how IsMoved was read; "
+           "only when its records are whole, its numbering did not restart and its id did not change (a line on",
+           "stderr says how IsMoved was read; "
            "with -q only when the journal could not be used).",
            "Metadata only: no user file's data is read (the change journal's records are), so a clean listing",
            "says nothing about file contents (`integrity --checksums` checks files with an integrity stream).",
@@ -30557,9 +32130,10 @@ CMD_HELP = {
          ("details /dir/file.txt --csv", "one row in the `files` column schema")],
  },
  "structure": {
-  "tag": "One bootstrap structure's view: the boot sector, the superblock, the checkpoint or the Container Table",
-  "desc": ["structure VIEW [options], VIEW one of boot, supb, chkp, containers: the structure decoded field by field,",
-           "with the checks of its --verify table."],
+  "tag": "One structure's view: the boot sector, the superblock, the checkpoint, the Container Table, a global table, Upcase or the heat engine table",
+  "desc": ["structure VIEW [options], VIEW one of boot, supb, chkp, containers, objects, schema, parentchild, allocators, upcase, heat:",
+           "the structure decoded field by field, with the checks of its --verify table where it has one.",
+           "structure all runs every view in turn."],
   "opts": [('boot', 'Boot sector (VBR) analysis'),
            ('  -v / -vv', 'verbose / detailed (geometry arithmetic)'),
            ('  --verify', "consistency table: the primary's fields, and the checksum of the primary and the backup boot sector (the last sector), one row each; the version: 3.x with a minor of at most 14 (3.14 is the newest volume format known), and the same as $VOLUME_INFORMATION's unless an upgrade explains it (read through the volume, as `summary` reads it; not compared when the volume cannot be read); exits 2 on any FAIL row (an implausible version is one), on a container size (VBR+0x40) of 0, the value `refsutil fixboot` writes, and on a version that is not corroborated. Because it reads the volume, it also exits 2 on a condition of the volume view, as every command that reads the view does (stated on stderr): the volume read from a backup superblock, a checkpoint copy in use whose roots do not match its digests, metadata pages that cannot be read"),
@@ -30575,7 +32149,28 @@ CMD_HELP = {
            ('  --verify', "checks: the copy's self-checksum and each other checkpoint copy's, allocator clock <= virtual clock, roots 0xc, 7 and 8 against the digests the copy records, root count == 13, root page signatures, the Container Table, CPC against the VBR; exits 2 on any check that failed or could not be made"),
            ('  --raw', 'hex dump of the first 1 KiB of the checkpoint record (one cluster)'),
            ('containers', 'Container table and allocator analysis'),
-           ('  -v', 'full per-container table')],
+           ('  -v', 'full per-container table'),
+           ('objects', 'Object ID table (OID → LCN mapping)'),
+           ('  -v / -vv', 'header + LCNs / full per-object raw dump'),
+           ('  --verify', "check every object's root page signature"),
+           ('schema', 'Schema table (table-type definitions)'),
+           ('  -v / -vv', 'boxed header / + raw schema values'),
+           ('  --verify', 'self-consistency checks'),
+           ('  -H', 'header banner'),
+           ('parentchild', 'Parent-child relationship table'),
+           ('  -v / -vv', 'header + ASCII tree / + raw row hex'),
+           ('  --verify', '6 structural checks'),
+           ('allocators', "Allocator tables — the volume's own free/used accounting"),
+           ('  -v', 'per-row detail (first 12 rows per tier)'),
+           ('  -vv', 'every row'),
+           ('  --json', 'machine-readable output'),
+           ('upcase', 'Unicode upcase table'),
+           ('  -v / -vv', 'sample mappings / every non-identity mapping'),
+           ('  --verify', 'six consistency checks'),
+           ('  -H', 'header banner'),
+           ('heat', 'OID 0x30, the heat engine table'),
+           ('  -v', 'detailed per-row dump'),
+           ('all', "every view in turn, each as it prints run alone; exits with the most serious view's result (2 when a view exits 2, or when some views cannot read the volume while others can; 1 when none can)")],
   "ex": [('structure boot', 'confirm ReFS + read version/geometry (exits 2 if the checksum fails)'),
          ('structure boot --verify', 'VBR integrity triage'),
          ('structure boot -vv', 'full forensic VBR dump'),
@@ -30586,20 +32181,42 @@ CMD_HELP = {
          ('structure chkp --verify', 'decode + consistency checks'),
          ('structure chkp -vv', 'full forensic dump'),
          ('structure containers', "geometry + allocator summary; exits 2 when it says the checkpoint copy it reads (or the newest copy) FAILED its self-checksum, when the checkpoint copy in use cannot be verified or has a root 0xc, 7 or 8 that does not verify or cannot be verified, when a checkpoint copy with a higher clock than the copy in use has no root list that can be read (the view is then stale), when refs.sys rejects the newest checkpoint copy or every copy (its root count, offset table, root offsets or area), when a checkpoint copy cannot be read (its read fails, it lies past the end of the image, or it carries no CHKP signature), when a checkpoint copy's +0x10 and +0x60 clocks differ, and when the superblock copy the volume is read from is a backup (the primary is not usable), a copy that FAILED its self-checksum, or one whose checksum cannot be verified"),
-         ('structure containers -v', '+ per-container table')],
+         ('structure containers -v', '+ per-container table'),
+         ('structure objects', 'compact OID table'),
+         ('structure objects -v', '+ physical LCNs & page sizes'),
+         ('structure objects -vv --verify', 'raw entries + verification'),
+         ('structure schema', 'list table-type definitions'),
+         ('structure schema --verify', 'list + consistency check'),
+         ('structure schema -vv', '+ raw schema values'),
+         ('structure parentchild', 'relationship list + counts'),
+         ('structure parentchild -v', '+ ASCII directory tree'),
+         ('structure parentchild -vv --verify', 'raw rows + verification'),
+         ('structure allocators', 'per-tier totals + volume capacity'),
+         ('structure allocators -v', '+ the individual allocation ranges'),
+         ('structure allocators --json', 'machine-readable'),
+         ('structure upcase', 'table summary'),
+         ('structure upcase -v', '+ sample case mappings'),
+         ('structure upcase -vv', 'dump all non-identity mappings'),
+         ('structure heat', 'the generations and their rows'),
+         ('structure heat -v', '+ per-row u64 fields'),
+         ('structure all > structure_dump.txt', 'every view, kept in a file')],
  },
  "usn": {
   "tag": "USN (Change) Journal — file change records",
   "desc": ["Parses the $UsnJrnl:$J change journal: per-record USN, timestamp, reason flags, resolved name,",
            "and the file reference ObjectRef = HomeOID:FileID (the ObjectRef `files` gives a file; HomeOID",
-           "is the containing directory for a file / the object's own OID for a directory, FileID the",
-           "per-home ordinal).",
+           "is the directory a file was created in, unchanged by a move or a hard link, and a directory's",
+           "own OID; FileID the ordinal there, 0 for a directory; ParentOID the directory that held the name).",
            "IsDirectory is true when FileID is 0 (a directory self-reference). Directories DO get USN",
            "records. Bare `usn` shows the activity SUMMARY (like `mlog`); `usn --list` prints the on-screen",
            "record list; --csv/--json export the records; --info shows journal health.",
            "The whole journal is read: $J is a bounded rolling log that fills its allocation, so every",
            "allocated extent is parsed (a file's `files`/`details` USN = its LastUsn, the byte offset of its",
-           "most recent record here — resolvable while that record is still inside the live window).",
+           "last close record that is not a deletion, for a file closed when the volume was captured (an open",
+           "file's can name a record without CLOSE) — resolvable while that record is still in the live window).",
+           "A record's Reason holds every change since the file was opened; after a close it starts again.",
+           "Its SourceInfo keeps only the marks all those changes had, as the driver's code reads; in tests,",
+           "writes through marked handles left it 0, so a 0 does not show that no handle was marked.",
            "When the root page of the table that holds the journal's entry (OID 0x520) does not match the",
            "digest the Object Table recorded for it, the command warns and exits 2; --info marks the entry."],
   "opts": [("--list", "print the on-screen per-record list (formerly the bare-usn default)"),
@@ -30614,7 +32231,7 @@ CMD_HELP = {
                                    "handle" % (len(USN_CSV_COLUMNS), ", ".join(out_key(c) for c in USN_CSV_COLUMNS)))],
   "ex": [("usn", "the activity summary (`usn --list` lists every change record)"),
          ("usn --info", "journal layout & health"),
-         ("usn --stats", "reason-code & busiest-file summary"),
+         ("usn --stats", "reason-code & busiest-object (by FileRef) summary"),
          ("usn --csv usn.csv", "export records to CSV"),
          ("usn --id 0x703:0x2e --list", "every change record of one file")],
  },
@@ -30632,12 +32249,13 @@ CMD_HELP = {
            "record applies to: its own table path, or for a record without one the table the driver keeps",
            "current (the previous record's in the same redo block; -v marks it '(inherited)').",
            "DELETE is only reported when the object's own table is destroyed (RedoDeleteTable: 0x0f, and 0x2d",
-           "on Insider 29683, said on stderr when a log holds it); a bare row",
-           "removal is ENTRY_REMOVE, and a reparent record that is not a move or rename of a name is",
+           "on Insider 29683 / 29716, said on stderr when a log holds it) and not rebuilt at the same place in",
+           "the same transaction: that is TABLE_REKEYED (an upgraded volume's old object rebuilt with new keys); a",
+           "bare row removal is ENTRY_REMOVE, and a reparent record that is not a move or rename of a name is",
            "TABLE_REPARENTED. Every class is DERIVED from the records (`mlog --info`). Actions are grouped into",
            "file operations (CREATE/DATA_OR_REPARSE_WRITE/RENAME/MOVE/MOVE_AND_RENAME/MOVE_OR_RENAME/DELETE) vs the",
            "low-level B+-tree/metadata records that accompany them. -v prints each redo record with its",
-           "opcode, target OID and PLCN.blk+offset so every field is verifiable against the raw disk bytes.",
+           "opcode, target OID (the table its key path names) and PLCN.blk+offset, so every field is verifiable against the raw disk bytes.",
            "A row is one log PAYLOAD: it can merge up to 15 redo blocks, and its time is the latest time its",
            "records carry (a volume-information update gives its write time). Opcode labels are the driver handlers' full names, one per handler.",
            "NOTE: this is the DURABLE LOG — operations here may not yet be checkpointed into the committed",
@@ -30668,12 +32286,17 @@ CMD_HELP = {
            "with exit 2, a copy that is not the one read and fails (cannot be read, or does not match the digest",
            "the Object Table records for its root page), two copies that differ, and a root descriptor carrying",
            "bit 0x8.",
+           "Records of this log that an older generation left past the log end (each writable mount begins a",
+           "generation; one begun below the last one's records, as after a power-off, leaves them there, out of",
+           "the log's order) are kept and marked: in the --parse text, and in a CSV/JSON PastLogEnd column present",
+           "only when the log holds such records; a statement says how many and --stats counts them (no exit 2).",
            "--stats also RECOMPUTES each record's own 8-byte integrity value the way the driver does before",
            "replaying it, so a torn or byte-edited record is reported instead of being parsed silently. It is",
            "an integrity check, not a signature: a single changed bit or byte is caught, a reordering of the",
            "record's 32-bit words or changes that cancel are not, and it is not proof of authenticity.",
            "Cost is proportional to the log size (about 8 s on a 512 MiB log, well under 1 s on a typical one)."],
-  "opts": [("-v, --verbose", "byte-level proof: each redo record as opcode/name/target_oid/@PLCN.blk+offset/key"),
+  "opts": [("-v, --verbose", "byte-level proof: each redo record as opcode/name/target_oid/@PLCN.blk+offset/key "
+                             "(target_oid: the table its key path names)"),
            ("--parse", "derive actions from the records (CREATE/DATA_OR_REPARSE_WRITE/RENAME/MOVE/MOVE_AND_RENAME/MOVE_OR_RENAME/DELETE "
                        "+ low-level groups)"),
            ("--stats", "record-integrity check (records and both control copies) + opcode-frequency section"),
@@ -30687,15 +32310,20 @@ CMD_HELP = {
            ("", "each row says which (CSV/JSON MatchedBy); a name can be another object's that had it there"),
            ("--csv FILE", "export one row per log payload (%s) to CSV; `-` or no FILE = stdout"
             % ", ".join(out_key(c) for c in MLOG_CSV_COLUMNS)),                         # N529: the columns written
+           ("", "OID = the first user table the payload's records change, or the directory of the name the row"),
+           ("", "shows; none when only system tables change; never the file. A row with no Name shows that"),
+           ("", "table's path, not the object; a rename or move row has no path today (its Name is the old one),"),
+           ("", "nor has a row that changes only system tables (its Name is a system table's entry)"),
            ("--json", "emit ReFSVersion/View/LogInstance/Control/ControlCopies/MLogInfo/EarlierLogs/"),
            ("", "DataArea/Integrity/Records/Transactions: each redo record once, in Records; a"),
            ("", "transaction (one log payload, as a CSV row) refers to its records by their positions"),
            ("", "in Records, counted from 0 -- FirstRecordIndex (with RecordCount) when they are"),
            ("", "contiguous, else RecordIndices (the list); its Entries: the moves and renames read"),
-           ("", "(Pairs: Kind, old and new parent OID and name) and the names removed and added")],
+           ("", "(Pairs: Kind, old and new parent OID and name) and the names removed and added;"),
+           ("", "a record's TargetOID is the table its key path names (null without one), not a file")],
   "ex": [("mlog", "control header + page census + redo counts"),
          ("mlog --parse", "concrete file operations + low-level records, with MOVE/RENAME parent OIDs"),
-         ("mlog --parse -v", "same, plus the per-record byte-level proof (opcode/OID/@PLCN.blk+offset)"),
+         ("mlog --parse -v", "same, plus the per-record byte-level proof (opcode/table OID/@PLCN.blk+offset)"),
          ("mlog --stats", "record-integrity verdict + opcode/category frequency"),
          ("mlog --earlier-logs --parse", "the actions of earlier logs: a volume formatted there before, or this volume's"
                                          " log before it was created again"),
@@ -30718,17 +32346,26 @@ CMD_HELP = {
            "`mlog` help lists its tests), or a USN record whose USN is not its offset in the journal exits 2",
            "with a statement (on stderr with --csv/--json). A USN record with no name (a FILE_DELETE + CLOSE",
            "carries none) is a row with an empty name, as `usn` lists it -- never filed under its home",
-           "directory's path."],
+           "directory's path. An MLog row an older log generation left past the log end (as after a power-off;",
+           "`mlog` marks the same rows) carries ' [past the log end: left by an older log generation, out of log",
+           "order]' in its Event, with a statement."],
   "opts": [("--fast / --no-si", "skip the $SI MACB walk (USN + MLog only — much faster)"),
            ("-v, --verbose", "show the FULL name/path per event (no truncation)"),
            ("--csv/--json/--jsonl [FILE]", "machine output (Timestamp, TimeSource, Source, OID, Name, PathToday, Event: "
+                                           "OID = the directory the row is filed under (a directory: its own OID; "
+                                           "a file: its home directory, kept after a move; an MLog row: the first "
+                                           "user table its records change, or the directory of the name it shows; "
+                                           "none when only system tables change), not the file; "
                                            "Name = the name the source carries, PathToday = the live tree's path, "
-                                           "none on a USN row; --json: an object with SourceCounts, Statements, "
+                                           "none on a USN row, an MLog rename or move row, or an MLog row that changes only "
+                                           "system tables; --json: an object "
+                                           "with SourceCounts, Statements, "
                                            "Events); to stdout, or to FILE "
                                            "(prints a record count on stderr)"),
            ("--source S", "keep only one source: USN / MLOG / SI"),
            ("--file SUB", "keep events whose path today (a USN row: its name) contains SUB; an MLog row's path "
-                          "is its object's, as `mlog` gives it"),
+                          "is its object's, as `mlog` gives it (a rename or move, or a row that changes only system "
+                          "tables, has none: its name)"),
            ("--oid O", "keep the events filed under object O: a directory's own and those of the files created in it"),
            ("", "(a file stays under its home directory after a move: use --id or --file for one file)"),
            ("--id ID", "keep one object's events, by its id as `files` prints ObjectRef: HomeOID:FileID for a file, "
@@ -31026,8 +32663,9 @@ CMD_HELP = {
            "left as it is and the export goes to <dir>_2 (_3, ...), named on stderr. A name taken inside the",
            "directory is written as <name>.dupN; `export_index.csv` (resident-all, snapshots, recyclebin) and",
            "deleted_files.csv (deleted) give each file written its source, SHA-256 and rename reason."],
-  "opts": [("file <path> [-o FILE|DIR/|-] | --oid O", "extract ONE file's bytes to ./<its name> (-o DIR/: into DIR; "
-                                                       "-o FILE; -o -: the screen)"),
+  "opts": [("file <path> | --id HomeOID:FileID [-o FILE|DIR/|-]", "extract ONE file's bytes to ./<its name> "
+                                                       "(-o DIR/: into DIR; -o FILE; -o -: the screen; "
+                                                       "--oid DIR re-roots a bare-name search at DIR)"),
            ("ads <path:stream> [-o FILE|DIR/|-]", "extract ONE alternate data stream to ./<file>__<stream> (the same "
                                                   "-o forms)"),
            ("reparse [--json] [-o FILE]", "the reparse-point inventory (targets/tags/kind) — text, or --json (stdout, or -o FILE)"),
@@ -31246,7 +32884,7 @@ def _print_overview():
         ("List / inventory", (
             ("files --csv listing.csv",     "full inventory -> CSV"),
             ("find report --regex",         "find files by name (alias of `search`)"),
-            ("details /dir/file.txt",       "everything about ONE file (or 0xOID)"),
+            ("details /dir/file.txt",       "everything about ONE file (or by id: a file's FileRef, a directory's OID)"),
         )),
         ("Special files", (
             ("specials",                    "count table of every special type"),
@@ -31785,7 +33423,7 @@ def main():
                 if match is None:
                     _not_found_exit(f, f"path not found: {det_path}")       # N348
                 _journal_moves_said(f, ps, cs, tr, obj_map, results, log,    # D3b: IsMoved as `files` reads it
-                                    args.depth >= DEFAULT_DEPTH)
+                                    args.depth >= DEFAULT_DEPTH, usn_rows=[match])   # J.5 (A): the record at the USN
                 sd_map = build_security_map(f, ps, cs, tr, obj_map)
                 oid2path = _build_oid2path(results)   # CreationDir (HomeOID → path), same as `files`
                 # EA source: an EMBEDDED record's value carries its $EA sub-records; a SPLIT record's EAs are in its
@@ -31797,7 +33435,8 @@ def main():
                 else:
                     _fsz = match.get("file_size")
                     ea_src = (fetch_t40_backing(f, ps, cs, tr, obj_map, match.get("home_oid") or 0, match.get("file_id") or 0, _fsz)
-                              or fetch_t40_backing(f, ps, cs, tr, obj_map, match.get("parent_oid") or 0, match.get("file_id") or 0, _fsz))
+                              or fetch_t40_backing(f, ps, cs, tr, obj_map, match.get("parent_oid") or 0, match.get("file_id") or 0, _fsz,
+                                                   home=match.get("home_oid") or None))
                 if args.json:
                     rec = _build_record(match, sd_map, version_str, oid2path)
                     eas, packed = extract_eas_from_value(ea_src) if ea_src is not None else (None, None)
@@ -31820,6 +33459,10 @@ def main():
                         # N195: the file's own journal id, as `details` prints it (a `details` field: the `files`
                         # CSV and its JSON carry no journal-id column -- decision 30 keeps the CSV columns)
                         rec["USNJournalID"] = "0x%016x" % match["usn_journal_id"]
+                    if match.get("usn_record"):
+                        # J.5 (A), 1.14.3: the change journal's record at the file's USN -- this file's, another
+                        # file's (after a numbering restart a USN can name another file's record) or none
+                        rec["USNRecord"] = _usn_record_doc(match["usn_record"])
                     _emit_json_obj(rec, _native_fmt_dest(args)[1], "record")
                 elif args.csv is not None or args.jsonl is not None:
                     # D7: one row in the `files` schema — same columns, so a details row can sit alongside a

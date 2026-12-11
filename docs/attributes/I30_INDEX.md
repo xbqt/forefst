@@ -4,7 +4,7 @@
 > Naming note: this page documents the embedded type-0x90 `$I30_INDEX` directory-index config template.
 > The name `$I30` (the directory-index *stream name*, checked in `RefsFillStandardInfo` /
 > `RefsCheckValidAttributeAccess`) refers to this same template. The driver's attribute-definition table names type
-> 0x90 `$INDEX_ROOT` and type 0xA0 `$INDEX_ALLOCATION` (the same in every build read, Windows 10 1803 to an Insider build).
+> 0x90 `$INDEX_ROOT` and type 0xA0 `$INDEX_ALLOCATION` (the same in Windows 10 1803, Windows 11 24H2 and the first Insider build).
 
 `$I30_INDEX` (embedded type 0x90) is the B+-tree index configuration template for a directory's "$I30" entry index.
 
@@ -18,13 +18,14 @@
 | Type code | 0x90 (subtype 0x0005) |
 | Instances | multi-instance (marker 0x80000002) in the 3.7 and later key; the 3.4 key carries no marker. Exactly one per directory |
 | Where it lives | the type-0x10 own row of every directory-bearing object |
-| Size | 140 bytes when written by a 3.7 or later driver; 148 bytes when written by the 3.4 driver |
+| Size | 140 bytes when written by a 3.7 to 3.14 driver; 148 bytes when written by the 3.4 driver |
 | Added in | 3.4 or earlier: present on every format read (3.4, Windows 10 1803, is the oldest held) |
 
 ## Value layout (format 3.7 and later)
 
 The key and value depend on the driver that wrote them: the 3.4 form, and the 3.7+ form. An upgraded volume keeps the
-3.4 form in directories created before the upgrade. The 9 config words at `value[0x00:0x24]` were identical on every
+3.4 form in the directories that no writable mount has opened since the upgrade (a mount that is not write-protected
+converts a directory it opens; [Schema Table](../structures/schema_table.md#which-id-a-record-carries)). The 9 config words at `value[0x00:0x24]` were identical on every
 directory compared.
 
 **Key** — format 3.7 and later (24 bytes):

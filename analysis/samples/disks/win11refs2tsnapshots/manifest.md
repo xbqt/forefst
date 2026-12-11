@@ -1,5 +1,5 @@
 # Sample command manifest — win11refs2tsnapshots.raw
-<!-- generated-by: forefst.py=v1.14.2/4813de5fb203f313 refsanalysis.py=v1.14.0 -->
+<!-- generated-by: forefst.py=v1.14.3/f2b138495dd868df refsanalysis.py=v1.14.0 -->
 
 Every file under `forefst/` and `refsanalysis/`, and the exact command that produced it.
 Regenerate with `analysis/tools/analysis_scripts/gen_samples.sh`. Image path shown as the basename.
@@ -44,6 +44,26 @@ Regenerate with `analysis/tools/analysis_scripts/gen_samples.sh`. Image path sho
 | `dataruns.txt` | `forefst win11refs2tsnapshots.raw dataruns` |
 | `export.reparse.txt` | `forefst win11refs2tsnapshots.raw export reparse` |
 | `export.reparse.json` | `forefst win11refs2tsnapshots.raw export reparse --json` |
+| `structure.boot.txt` | `forefst win11refs2tsnapshots.raw structure boot` |
+| `structure.boot.vv.txt` | `forefst win11refs2tsnapshots.raw structure boot -vv` |
+| `structure.supb.txt` | `forefst win11refs2tsnapshots.raw structure supb` |
+| `structure.supb.vv.txt` | `forefst win11refs2tsnapshots.raw structure supb -vv` |
+| `structure.chkp.txt` | `forefst win11refs2tsnapshots.raw structure chkp` |
+| `structure.chkp.vv.txt` | `forefst win11refs2tsnapshots.raw structure chkp -vv` |
+| `structure.containers.txt` | `forefst win11refs2tsnapshots.raw structure containers` |
+| `structure.containers.v.txt` | `forefst win11refs2tsnapshots.raw structure containers -v` |
+| `structure.objects.txt` | `forefst win11refs2tsnapshots.raw structure objects` |
+| `structure.objects.vv.txt` | `forefst win11refs2tsnapshots.raw structure objects -vv` |
+| `structure.schema.txt` | `forefst win11refs2tsnapshots.raw structure schema` |
+| `structure.schema.vv.txt` | `forefst win11refs2tsnapshots.raw structure schema -vv` |
+| `structure.parentchild.txt` | `forefst win11refs2tsnapshots.raw structure parentchild` |
+| `structure.parentchild.vv.txt` | `forefst win11refs2tsnapshots.raw structure parentchild -vv` |
+| `structure.upcase.txt` | `forefst win11refs2tsnapshots.raw structure upcase` |
+| `structure.upcase.vv.txt` | `forefst win11refs2tsnapshots.raw structure upcase -vv` |
+| `structure.heat.txt` | `forefst win11refs2tsnapshots.raw structure heat` |
+| `structure.heat.v.txt` | `forefst win11refs2tsnapshots.raw structure heat -v` |
+| `structure.allocators.txt` | `forefst win11refs2tsnapshots.raw structure allocators` |
+| `structure.allocators.v.txt` | `forefst win11refs2tsnapshots.raw structure allocators -v` |
 
 ## refsanalysis/
 
@@ -54,39 +74,3 @@ Regenerate with `analysis/tools/analysis_scripts/gen_samples.sh`. Image path sho
 | `files.txt` | `refsanalysis win11refs2tsnapshots.raw files` |
 | `files.v.txt` | `refsanalysis win11refs2tsnapshots.raw files -v` |
 | `attributes.txt` | `refsanalysis win11refs2tsnapshots.raw attributes` |
-| `boot.txt` | `refsanalysis win11refs2tsnapshots.raw boot` |
-| `boot.vv.txt` | `refsanalysis win11refs2tsnapshots.raw boot -vv` |
-| `supb.txt` | `refsanalysis win11refs2tsnapshots.raw supb` |
-| `supb.vv.txt` | `refsanalysis win11refs2tsnapshots.raw supb -vv` |
-| `chkp.txt` | `refsanalysis win11refs2tsnapshots.raw chkp` |
-| `chkp.vv.txt` | `refsanalysis win11refs2tsnapshots.raw chkp -vv` |
-| `objects.txt` | `refsanalysis win11refs2tsnapshots.raw objects` |
-| `objects.vv.txt` | `refsanalysis win11refs2tsnapshots.raw objects -vv` |
-| `schema.txt` | `refsanalysis win11refs2tsnapshots.raw schema` |
-| `schema.vv.txt` | `refsanalysis win11refs2tsnapshots.raw schema -vv` |
-| `parentchild.txt` | `refsanalysis win11refs2tsnapshots.raw parentchild` |
-| `parentchild.vv.txt` | `refsanalysis win11refs2tsnapshots.raw parentchild -vv` |
-| `containers.txt` | `refsanalysis win11refs2tsnapshots.raw containers` |
-| `containers.v.txt` | `refsanalysis win11refs2tsnapshots.raw containers -v` |
-| `upcase.txt` | `refsanalysis win11refs2tsnapshots.raw upcase` |
-| `upcase.vv.txt` | `refsanalysis win11refs2tsnapshots.raw upcase -vv` |
-| `oid30.txt` | `refsanalysis win11refs2tsnapshots.raw oid30` |
-| `oid30.v.txt` | `refsanalysis win11refs2tsnapshots.raw oid30 -v` |
-| `integrity.txt` | `refsanalysis win11refs2tsnapshots.raw forefst integrity` |
-| `integrity.v.txt` | `refsanalysis win11refs2tsnapshots.raw forefst integrity -v` |
-| `dataruns.txt` | `refsanalysis win11refs2tsnapshots.raw forefst dataruns` |
-| `dataruns.v.txt` | `refsanalysis win11refs2tsnapshots.raw forefst dataruns -v` |
-| `deleted.txt` | `refsanalysis win11refs2tsnapshots.raw forefst deleted` |
-| `deleted.scan-pages.txt` | `refsanalysis win11refs2tsnapshots.raw forefst deleted --scan-pages` |
-| `snapshots.txt` | `refsanalysis win11refs2tsnapshots.raw forefst snapshots` |
-| `snapshots.v.txt` | `refsanalysis win11refs2tsnapshots.raw forefst snapshots -v` |
-| `mlog.txt` | `refsanalysis win11refs2tsnapshots.raw forefst mlog` |
-| `mlog.v.txt` | `refsanalysis win11refs2tsnapshots.raw forefst mlog -v` |
-| `timeline.txt` | `refsanalysis win11refs2tsnapshots.raw forefst timeline` |
-| `timestomp.txt` | `refsanalysis win11refs2tsnapshots.raw forefst timestomp` |
-| `usn.txt` | `refsanalysis win11refs2tsnapshots.raw forefst usn` |
-| `security.txt` | `refsanalysis win11refs2tsnapshots.raw forefst security` |
-| `security.v.txt` | `refsanalysis win11refs2tsnapshots.raw forefst security -v` |
-| `security.files.txt` | `refsanalysis win11refs2tsnapshots.raw forefst security --files` |
-| `reparse.txt` | `refsanalysis win11refs2tsnapshots.raw forefst reparse` |
-| `reparse.index.txt` | `refsanalysis win11refs2tsnapshots.raw forefst reparse --index` |

@@ -17,14 +17,14 @@ sys.path.insert(0, REPO)
 
 def _load_pinned_refsanalysis():
     """1.14.1 (the maintainer, 2026-11-27: refsanalysis is not updated after 1.14.0): refsanalysis.py is the 1.14.0 file,
-    pinned to forefst 1.14.0 (decision 54), while forefst is 1.14.1. The dev tree keeps that forefst in
-    `refsanalysis_forefst/` (never synced). A test process imports both tools, and refsanalysis's own `import forefst`
+    pinned to forefst 1.14.0 (decision 54), while forefst moves on. Since 1.14.3 both 1.14.0 files are archived together
+    in `archive/refsanalysis-1.14.0/` (published). A test process imports both tools, and refsanalysis's own `import forefst`
     would get the cached 1.14.1 module and exit at import, so it is loaded once here: the pinned forefst bound to the
     name `forefst` only while refsanalysis imports, then the dev module (or none) restored and the pin directory taken
     off sys.path. `forefst_1140` names the pinned module. A tree without the pin (the published layout) is left alone."""
     import importlib.util
-    pin = os.path.join(REPO, "refsanalysis_forefst", "forefst.py")
-    ra_path = os.path.join(REPO, "refsanalysis.py")
+    pin = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "forefst.py")
+    ra_path = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")
     if not (os.path.isfile(pin) and os.path.isfile(ra_path)) or "refsanalysis" in sys.modules:
         return
     dev = sys.modules.get("forefst")
@@ -58,7 +58,7 @@ def _refsanalysis_refusal():
     module is bound to the name `refsanalysis` whose every attribute SKIPS the test (or the module) with that message.
     None when refsanalysis imports (the dev tree's pin, or a tree whose two tools are one release)."""
     import contextlib, io, types
-    if "refsanalysis" in sys.modules or not os.path.isfile(os.path.join(REPO, "refsanalysis.py")):
+    if "refsanalysis" in sys.modules or not os.path.isfile(os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")):
         return None
     err = io.StringIO()
     try:
@@ -78,7 +78,7 @@ def _refsanalysis_refusal():
                 raise AttributeError(name)
             raise pytest.skip.Exception(reason, allow_module_level=True)
     stand_in = _Refused("refsanalysis")
-    stand_in.__file__ = os.path.join(REPO, "refsanalysis.py")    # the file is there (a source check reads it)
+    stand_in.__file__ = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")    # the file is there (a source check reads it)
     sys.modules["refsanalysis"] = stand_in
     # the refusal as this tree prints it, without its trailing "(<path>)": "refsanalysis A runs only with forefst A;
     # this forefst is B" -- B the forefst under test, so a test that plants another version (d54) is not matched
@@ -395,12 +395,12 @@ def pytest_collection_modifyitems(config, items):
 
 # ─── N575 (1.14.0): the tool's run-wide registers, cleared when the session ends ───────────────────────────────────
 # Tests that call forefst in-process record into its module-level registers (pages that could not be read, skipped
-# work, deferrals, holes, marker-scan answers, CSV formula cells, translators). The tool prints them from atexit hooks
+# work, deferrals, holes, CSV formula cells, translators). The tool prints them from atexit hooks
 # at the end of a COMMAND; in the test process the end is pytest's, so the leftovers of every in-process test were
 # printed after the suite's summary as one forefst warning ("8 metadata page(s) could not be read ... INCOMPLETE"),
 # a statement about no command. Each test asserts on its own run, so the registers are emptied here, after the last
 # test and before the atexit hooks run.
-_N575_REGISTERS = ("_SKIP_NOTES", "_SKIP_EXPECTED", "_DEFERRALS", "_MARKER_SCAN_WINS", "_CONTENT_HOLES", "_ALL_TRS")
+_N575_REGISTERS = ("_SKIP_NOTES", "_SKIP_EXPECTED", "_DEFERRALS", "_CONTENT_HOLES", "_ALL_TRS")
 
 
 def pytest_sessionfinish(session, exitstatus):

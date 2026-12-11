@@ -1,2 +1,0 @@
-No Change Journal found in wininsiderrefs8gtest2.raw
-  USN Journal: Inactive (the system metadata table, OID 0x520, holds no Change Journal)

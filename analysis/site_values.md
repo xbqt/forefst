@@ -4,7 +4,9 @@ The website states each rule and its known exceptions in words. The values that 
 volumes only -- how many volumes or rows showed a value, which images, which driver builds a statement was read
 in -- were moved off its pages in release 1.14.2 and are kept here, page by page: each passage as it stood (the
 values measured as of that date) and as it reads now. The project's working records (the structure reference, the
-claim register `reference_table.csv`, the errata `errata.md`) keep them too; where one does, it is named.
+claim register `reference_table.csv`, the errata `errata.md`) keep them too; where one does, it is named. A passage
+that quoted the driver's decompiled code shows it in the project's notation (an offset as `X[+0x10]` with its
+width, an argument as `argN`, a local as `vN`).
 
 Driver builds are named on the site by their Windows release: `17134` is Windows 10 1803, `22000` Windows 11 21H2,
 `22621` Windows 11 22H2 / 23H2, `26100` Windows 11 24H2 (its updates `26100.x`); the Insider builds `29574`,
@@ -69,8 +71,9 @@ Was:
 
 Now:
 
-> decoded on disk across 3.4 to 3.14, among them that allocated_size is not a fixed round-up (rounded up to 8 on most
-> values read) and that the `$SI+0x38` slot of a file's record holds the stream's allocated size. The page is
+> decoded on disk across 3.4 to 3.14, among them that allocated_size is not a fixed round-up (in our tests it is the size on
+> most values read, and the size rounded up to 8 on ~2 %: the last handle's cleanup trims a larger allocation to that
+> size) and that the `$SI+0x38` slot of a file's record holds the stream's allocated size. The page is
 
 Kept only here.
 
@@ -144,7 +147,7 @@ Was:
 Now:
 
 >   it encrypts a stream and clears it when it decrypts it (read in Windows 11 24H2 and
->   Insider builds); the Windows 10 1803 driver keeps the word before the sizes.
+>   the first Insider build); the Windows 10 1803 driver keeps the word before the sizes.
 >
 > The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 > off these pages, in the project's records: `analysis/site_values.md` in the repository.
@@ -161,7 +164,7 @@ Was:
 
 Now:
 
-> | Added in | not known: the EA code is in the Windows 11 24H2 and Insider drivers read; the 3.4 driver (Windows 10 1803) has no EA set path (it looks up a file's `$EA_INFORMATION` when the file is opened, and `RefsQueryEaInfo` returns a size), and no 3.7 to 3.10 driver is held. EA-bearing records are seen only on 3.14 volumes | the same |
+> | Added in | not known: the EA code is in the Windows 11 24H2 drivers and the first Insider build; the 3.4 driver (Windows 10 1803) has no EA set path (it looks up a file's `$EA_INFORMATION` when the file is opened, and `RefsQueryEaInfo` returns a size), and the 3.7 to 3.10 drivers (Windows 11 21H2 to 23H2) are held but were not read for EAs. EA-bearing records are seen only on 3.14 volumes | the same |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -198,7 +201,8 @@ Was:
 
 Now:
 
->   changed, through a Windows 11 24H2 or Insider driver since the EA was written (Windows 10 1803 has none of these functions). It does not
+>   changed, through a Windows 11 24H2 driver since the EA was written (the first to fourth Insider builds have the same functions;
+>   Windows 10 1803 has none of them). It does not
 >   prove it: the callback also tests conditions the reading did not decode (read in Windows 11 24H2). A change made outside the driver, an image edited by hand for one, leaves it in place.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -208,10 +212,12 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 Was:
 
 > `RefsQueryLxMetadataEa`) and decoded on 3.14 volumes, as are the WSL `$LX*` entries; the 17134 driver has no EA code
+> beyond `RefsQueryEaInfo`, and no 3.7 to 3.10 driver is held. The page is documented against the project's claim register. See
 
 Now:
 
 > `RefsQueryLxMetadataEa`) and decoded on 3.14 volumes, as are the WSL `$LX*` entries; the Windows 10 1803 driver has no EA code
+> beyond `RefsQueryEaInfo`, and the 3.7 to 3.10 drivers are held but were not read for EAs. The page is documented against the project's claim register. See
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -226,25 +232,23 @@ Was:
 >   a hard-linked Store-app asset (`SplashScreen.scale-100.png`) whose type-0x40 backing holds a 140-byte `$EA` with
 >   `$KERNEL.PURGE.ESBCACHE` and `$KERNEL.PURGE.APPXFICACHE`, beside its `$EA_INFORMATION`.
 > - The purge path is read on 26100.9444: `RefsPostUsnChange` → `RefsPurgeKernelEaUsnUnconditionalCallback` (the
+>   reason test `arg3 & 0x100007`, not 0x200) → `RefsPurgeKernelEA` (the prefix match `RtlPrefixString(..., TRUE)`,
+>   then `RefsDeleteEa`). The functions are present in every 26100.x and Insider build read, and absent from 17134.
+> - `$CI.CATALOGHINT`: absent from the string exports and decompilations of every refs.sys build read.
 
 Now:
 
 > - NeedEaCount 0 on every value read; the `$EA` value is 12 + its data area rounded up to 8 bytes, so it is longer when
 >   the chain's length is not a multiple of 8, with zero bytes after the chain; `$EA_INFORMATION` and `$EA` co-occur one
 >   pair per file.
-> - The purge path is read on Windows 11 24H2: `RefsPostUsnChange` → `RefsPurgeKernelEaUsnUnconditionalCallback` (the
-
-Also kept in: driver_register.md (the builds read); the master's per-build notes.
-
----
-
-Was:
-
->   then `RefsDeleteEa`). The functions are present in every 26100.x and Insider build read, and absent from 17134.
-
-Now:
-
->   then `RefsDeleteEa`). The functions are present in every Windows 11 24H2 and Insider build read, and absent from Windows 10 1803.
+> - The purge path is read on Windows 11 24H2: `RefsPostUsnChange` → `RefsPurgeKernelEaUsnUnconditionalCallback` (it
+>   tests the USN reason against 0x100007, not 0x200) → `RefsPurgeKernelEA` (the prefix match `RtlPrefixString(..., TRUE)`,
+>   then `RefsDeleteEa`). The functions are present in Windows 11 24H2 and the first to fourth Insider builds, and absent from Windows 10 1803.
+> - `$CI.CATALOGHINT`: absent from the bytes (ASCII and UTF-16) and the decompilations of Windows 10 1803, Windows 11
+>   21H2, 22H2, 23H2 and 24H2 and the first to fourth Insider builds.
+>
+> The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
+> off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -288,7 +292,7 @@ Was:
 
 Now:
 
-> > 0x90 `$INDEX_ROOT` and type 0xA0 `$INDEX_ALLOCATION` (the same in every build read, Windows 10 1803 to an Insider build).
+> > 0x90 `$INDEX_ROOT` and type 0xA0 `$INDEX_ALLOCATION` (the same in Windows 10 1803, Windows 11 24H2 and the first Insider build).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -308,10 +312,12 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> | Size | 140 bytes when written by a 3.7 or later driver; 148 bytes when written by the 3.4 driver |
 > | Added in | 3.4 or earlier: present on every format read (3.4, Windows 10 1803, driver 17134, is the oldest held) |
 
 Now:
 
+> | Size | 140 bytes when written by a 3.7 to 3.14 driver; 148 bytes when written by the 3.4 driver |
 > | Added in | 3.4 or earlier: present on every format read (3.4, Windows 10 1803, is the oldest held) |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -510,7 +516,7 @@ Was:
 Now:
 
 > `RefsBackpointerValueFromFileName`, `CreateLinkAttribute` on Windows 11 24H2) and decoded on disk across the corpus;
-> `$OBJ_LINK` is present on nearly every user OID measured. The page is documented against the project's claim
+> `$OBJ_LINK` is present on > 99 % of the user OIDs in our tests. The page is documented against the project's claim
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -629,7 +635,7 @@ Was:
 
 Now:
 
-> `$SNAPSHOT` is the per-stream snapshot metadata for file versioning (embedded type 0xB0; in the Windows 11 24H2 and later drivers).
+> `$SNAPSHOT` is the per-stream snapshot metadata for file versioning (embedded type 0xB0; in Windows 11 24H2 and the first Insider build).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -641,7 +647,7 @@ Was:
 
 Now:
 
-> | Added in | not known: the code is in the Windows 11 24H2 and Insider drivers read and not in the 3.4 driver (Windows 10 1803); no 3.7 to 3.10 driver is held. Snapshot entries are seen only on 3.14 volumes in the corpus |
+> | Added in | not known: the code is in the Windows 11 24H2 drivers and the first Insider build and not in the 3.4 driver (Windows 10 1803); the 3.7 to 3.10 drivers are held but were not read for snapshots. Snapshot entries are seen only on 3.14 volumes in the corpus |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -667,8 +673,8 @@ Now:
 
 > The measurements behind the text:
 >
-> - Every snapshot entry measured is in an embedded record's name-row value, with `val[0x02] = 0x1C00`; no other 0xB0
->   row carries bit 0x0400. Bit 0x1000 is also on extent-backed ADS rows, nearly all on files with no snapshot entry.
+> - Every snapshot entry in our tests (> 100) is in an embedded record's name-row value, with `val[0x02] = 0x1C00`; no other 0xB0
+>   row carries bit 0x0400. Bit 0x1000 is also on extent-backed ADS rows, ~99 % of them on files with no snapshot entry.
 >
 > The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 > off these pages, in the project's records: `analysis/site_values.md` in the repository.
@@ -713,10 +719,10 @@ Now:
 > | 0x48 | 8 | UsnJournalId | a FILETIME identifying the journal instance the file's LastUsn belongs to |
 > | **0x50** | **4** | **ReparseTagLow16** | **the reparse tag's low 16 bits** (from 3.10, the packed EA size: see [Differences between versions](#differences-between-versions)) |
 > | 0x54 | 4 | ReparseTag | `IO_REPARSE_TAG_*` (0 if none) |
-> | **0x58** | **8** | **NextFileId** | **the child-creation ordinal, non-zero on every 3.4 record: a file's record holds its own and a directory's own row holds the directory's counter** (see [NextFileId ordinal](#nextfileid-ordinal)) |
+> | **0x58** | **8** | **NextFileId** | **non-zero on every 3.4 record: a file's record holds its own id, and a directory's own row holds the directory's counter, as the Windows 10 driver writes it: the next id to give** (see [NextFileId ordinal](#nextfileid-ordinal)) |
 > | **0x60** | **8** | **Reference ordinal** | **the ordinal of the file's own FileRef when a move left the record outside that reference's directory, else 0. A 3.4 volume has no hard-link support, so a moved record stays embedded and carries its reference here** |
 > | **0x68** | **8** | **Reference directory** | **the directory of that FileRef (where the file was created), set with 0x60, else 0. The file's identity is (0x68 : 0x60) when set** |
-> | **0x70** | **4** | **HardLinkCount** | **1 on every 3.4 record: the format has no hard links and no type-0x40 backings, and the 3.4 driver (Windows 10 1803) has no link-count writer** |
+> | **0x70** | **4** | **HardLinkCount** | **1 on every 3.4 record: the format has no hard links and no type-0x40 backings, and the 3.4 driver (Windows 10 1803) writes a constant 1: it keeps no link count** |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -728,7 +734,7 @@ Was:
 
 Now:
 
->   (Windows 10 1803) requires `value > 0x73` (at least 116 bytes), the Windows 11 drivers read (Windows 11 24H2 and Insider) require
+>   (Windows 10 1803) requires `value > 0x73` (at least 116 bytes), the Windows 11 24H2 drivers and the first Insider build require
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -740,7 +746,7 @@ Was:
 
 Now:
 
-> - The two copies can differ. They differ rarely: on a small share of the directories measured.
+> - The two copies can differ. They differ rarely: on ~1 % of the directories in our tests.
 
 Kept only here.
 
@@ -764,7 +770,7 @@ Was:
 
 Now:
 
-> - Read in the Windows 11 24H2 drivers, and recognised in Insider; not in Windows 10 1803.
+> - Read in the Windows 11 24H2 drivers, and recognised in the first Insider build; not in Windows 10 1803.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -903,7 +909,7 @@ Was:
 
 Now:
 
-> writable mount (read in six builds, Windows 10 1803 to an Insider build). The page is documented against the project's claim
+> writable mount (read in Windows 10 1803, Windows 11 24H2 and the first Insider build). The page is documented against the project's claim
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1028,7 +1034,7 @@ Was:
 
 Now:
 
-> Windows 11 24H2 (the latest build read with Microsoft's symbols): each line is a call that the function above it
+> Windows 11 24H2 (the update named at the top of each tree): each line is a call that the function above it
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1110,7 +1116,7 @@ Was:
 Now:
 
 >   v3.4 and v3.14. On the four public samples most of the rows of `mlog --csv` carry a time. On the
->   public sample (cleanly taken offline) the log area is far from full and still holds every transaction since the
+>   public sample (cleanly taken offline) the log area is ~7 % used and still holds every transaction since the
 >   volume's first mount.
 
 Kept only here.
@@ -1149,7 +1155,8 @@ Was:
 
 Now:
 
->   seven builds, Windows 10 1803 to an Insider build: the same table on all of them, except that Windows 10 1803 has no 0x39.
+>   Windows 10 1803, Windows 11 24H2 and the first Insider build: the same table in each, except that Windows 10 1803 has
+>   no 0x39.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1177,9 +1184,9 @@ Was:
 
 Now:
 
->   way: set in the name row's copy while the backing lacks it, on a few size-matched split names.
-> - The key rules: `key[0:8]` is the value length on nearly every embedded row; `key[8:]` is the start of the value on
->   every 0x39 row counted, and on no other type.
+>   way: set in the name row's copy while the backing lacks it, on < 0.1 % of the size-matched split names in our tests.
+> - The key rules: `key[0:8]` is the value length on every embedded row a node lists in our tests; `key[8:]` is the start of
+>   the value on every 0x39 row counted, and on no other type.
 
 Kept only here.
 
@@ -1373,7 +1380,8 @@ Was:
 Now:
 
 > 3. On Windows 11 24H2 a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify against the
->    checkpoint's page reference (Insider builds: only a read error rejects; Windows 10 1803 makes no root check).
+>    checkpoint's page reference (the first, second and third Insider builds: only a read error rejects; Windows 10 1803
+>    makes no root check).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1399,7 +1407,7 @@ Was:
 Now:
 
 > refuses type 1 as a volume's metadata type, and gives type 3 or a value above 5 no checksum (read in Windows 11 24H2
-> and Insider builds).
+> and the first Insider build).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1478,7 +1486,7 @@ Was:
 Now:
 
 > 128 KiB error branch below it) and the conversion-trigger callers of `RefsConvertToNonResident`, read in Windows 11 24H2
-> (the symbol is present in Insider builds too, and absent from Windows 10 1803). On disk, no inline named stream measured
+> (the symbol is present in the first to fourth Insider builds too, and absent from Windows 10 1803). On disk, no inline named stream measured
 > reaches 2,048 bytes and the extent-backed ones of 2 KiB or more start at exactly 2,048; every extent-backed ADS
 > of a 2 KiB – 2 MB size sweep was reconstructed byte-exact (a 1,920-byte one inline, a 2,048-byte one
 
@@ -1510,7 +1518,7 @@ Was:
 
 Now:
 
-> | `0xA4` | u16 | format | ReFS 3.14 (Windows 11 24H2 and Insider): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX |
+> | `0xA4` | u16 | format | ReFS 3.14 (Windows 11 24H2): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX. **Windows Insider:** the 3.14 values |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1519,10 +1527,36 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 Was:
 
 > The 26100 and Insider drivers fill `CmsVolumeContainer+0x50` onwards from the root data, so on the page the three
+> thresholds and the flags sit at `0xD4`, `0xD8`, `0xDC` and `0xE0` (a driver reading, not measured on disk).
 
 Now:
 
-> The Windows 11 24H2 and Insider drivers fill `CmsVolumeContainer+0x50` onwards from the root data, so on the page the three
+> **The thresholds.** They are read only by the control code that queries the parameters and by the compression pass
+> that the volume-compression control code starts (format 3.8 or later). The pass compares each container's heat with
+> the containers' mean heat plus a multiple of their spread taken from a table of the standard normal distribution, so
+> a threshold of P % selects the coldest (or the hottest) P % of the containers if their heat is normally distributed;
+> the exact share depends on that distribution. When the thresholds are set, the driver adjusts the compress threshold
+> so that it and the decompress threshold sum to between 90 and 100 (lowered when they sum above 100, raised by 10 when
+> they sum below 90). A value above 100 is refused.
+>
+> **The flags.** Bit 0 means the chunk size was left to the volume's default (a chunk size of 0 is accepted only with
+> it); it is set on the volumes measured whose level and chunk are the defaults, and clear on those whose parameters
+> were chosen, including volumes whose parameters were set after formatting. Bit 0 does not mean "compressed". Bit 1
+> means compression is disabled: the driver sets it when compression is turned off with no format set, and clears it
+> when it is turned on. A dedup job can set the volume's parameters itself (on a lab volume it set LZ4 level 1 with the
+> default chunk).
+>
+> > **Volumes an Insider build wrote.** The two Insider system volumes measured carry no format, bit 1 set (compression disabled) and
+> > compress thresholds the adjustment above would give from a decompress threshold of 0 (a reading, not measured).
+>
+> **The heat engine's settings** sit after them in the same root data: the history window (432,000 seconds by default),
+> the number of records each container keeps (20: each container keeps its newest metric records, one per generation in
+> which it saw I/O) and the generation length (600 seconds). They are written at a mount that is not write-protected, by
+> the Windows 11 23H2 and 24H2 drivers (not by 22H2 or older, which write no heat-engine code), each set to its default
+> when it is 0, together with the settings word at `0xD0`. The volume's I/O-metrics control code can change the three
+> (within bounds: the window 3,600 to 1,814,400 seconds, 5 to 50 records, a generation of 10 to 3,600 seconds); a value
+> of 0 means the default. The heat engine keeps window / generation generations of metrics in its table
+> ([System OIDs](../structures/system_oids.md)).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1633,9 +1667,9 @@ Was:
 
 Now:
 
-> - **The journaling opcodes**: `0x27` (`RedoSetDefaultCompressionParameters`, Windows 11 24H2 and Insider builds) for the policy,
+> - **The journaling opcodes**: `0x27` (`RedoSetDefaultCompressionParameters`, Windows 11 24H2 and the first to fourth Insider builds) for the policy,
 >   and `0x1a` for header-row inserts, whose writer `InsertContainerCompressionHeaders` names it on Windows 11 24H2 and
->   on the latest Insider build read.
+>   on the third Insider build.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1657,11 +1691,22 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> ```c
 > // MsUpdateDataWithRoot (refs.sys 26100.8115) — thin dispatcher into the virtual table method
+> void MsUpdateDataWithRoot(CmsTransactionContext *arg1, CmsBPlusTable *arg2, ...)
+> {
+>     if (*([arg2] (u64) + 0x10) == CmsBPlusTable::UpdateDataWithRoot)
+>         CmsBPlusTable::UpdateDataWithRoot(arg2,arg1,arg3,arg4,arg5,arg6);
+>     else
+>         (**([arg2] (u64) + 0x10))(arg2);
+> }
+> ```
 
 Now:
 
-> // MsUpdateDataWithRoot (refs.sys, Windows 11 24H2) — thin dispatcher into the virtual table method
+> ```text
+> MsUpdateDataWithRoot (Windows 11 24H2)
+>     call the table's own UpdateDataWithRoot      # a virtual method; for a B+-tree: CmsBPlusTable::UpdateDataWithRoot
 
 Also kept in: driver_register.md (the build each excerpt was taken from).
 
@@ -1669,11 +1714,22 @@ Also kept in: driver_register.md (the build each excerpt was taken from).
 
 Was:
 
+> ```c
 > // CmsBPlusTable::UpdateDataWithRoot (refs.sys 26100.8115, excerpt)
+> v4 = AllocateUndo(this,arg1,0xc,v7,arg3,arg4, ...);   // undo record, in memory
+> if (v4 == 0) { v3 = -0x3fffff66; goto LAB_exit; }             // no undo record: return, page unchanged
+> v3 = CmsTransactionContext::AddRedoRecord(arg1,this,4, ...);    // redo record (skipped for an unlogged table)
+> FormatUndoRecord(this,arg1,v4,0,v9,arg3,arg4);       // the undo record keeps the old bytes
+> memcpy(v9 + arg4,arg2,arg3);                             // the new bytes go into the pinned page
 
 Now:
 
-> // CmsBPlusTable::UpdateDataWithRoot (refs.sys, Windows 11 24H2, excerpt)
+> CmsBPlusTable::UpdateDataWithRoot (excerpt)
+>     undo = AllocateUndo(...)                     # an undo record, in memory
+>     if there is none: return an error            # the page is not changed
+>     AddRedoRecord(transaction, table, 4, ...)    # the redo record (none for an unlogged table)
+>     FormatUndoRecord(undo, the old bytes)        # the undo record keeps the old bytes
+>     copy the new bytes into the pinned page, at the offset given
 
 Also kept in: driver_register.md (the build each excerpt was taken from).
 
@@ -1875,7 +1931,7 @@ Was:
 
 Now:
 
-> object then depends on a gate (the Windows 11 24H2 driver; Insider builds the same):
+> object then depends on a gate (the Windows 11 24H2 driver; the first Insider build the same):
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1941,7 +1997,7 @@ Now:
 
 > a few hundred transactions, of the extent-backed files that had been modified, **about half still had their old
 > data fully intact**, a small share of old clusters carried a Block Refcount count of 2 or more, and
-> **most** old metadata pages remained valid (the table is kept in the project's records).
+> **~60 %** of old metadata pages remained valid (the table is kept in the project's records).
 
 Kept only here.
 
@@ -1965,7 +2021,7 @@ Was:
 
 Now:
 
-> the Windows 11 24H2 and Insider drivers, which keep the OID counter on the volume, do not reuse an object ID, so an OID edge
+> the Windows 11 24H2 drivers and the first three Insider builds, which keep the OID counter on the volume, do not reuse an object ID, so an OID edge
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1993,7 +2049,7 @@ Was:
 Now:
 
 > slack). The survival metrics and recovery categories are RD on a gap analysis over a few hundred transactions. OID
-> monotonicity, no-reuse, and the density of worked volumes are RD. The `$R`/`$I` structure (the 188-byte inline `$I` is one
+> monotonicity, no-reuse, and the density of worked volumes (between ~55 % and 80 % in our tests) are RD. The `$R`/`$I` structure (the 188-byte inline `$I` is one
 
 Kept only here.
 
@@ -2045,7 +2101,7 @@ Was:
 
 Now:
 
-> `refs.sys` binary across three builds (Windows 10 1803 for v3.4, Windows 11 24H2 for v3.14, an Insider build) and reports
+> `refs.sys` binaries of Windows 10 1803 (v3.4), Windows 11 24H2 (v3.14) and the first Insider build, and reports
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -2087,8 +2143,8 @@ Was:
 
 Now:
 
-> `ntoskrnl.exe` (core kernel services) and `HAL.dll` (one performance-counter call). The Windows 11 24H2 driver imports 566
-> (+36%) from seven libraries — adding five (a later 24H2 update: 567; two Insider builds: 564 and 572, from six) — and each
+> `ntoskrnl.exe` (core kernel services) and `HAL.dll` (one performance-counter call). The Windows 11 24H2 drivers import 566 or
+> 567, by update (+36%), from seven libraries — adding five (564 and 572, from six, in the first and third Insider builds) — and each
 > addition maps to a specific new capability, read from its callers on Windows 11 24H2:
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -2102,8 +2158,8 @@ Was:
 
 Now:
 
-> `cng.sys`/`CmsBCrypt`. The embedded SymCrypt library (153 functions) is in the Insider builds read
-> and in no Windows 10 1803 or Windows 11 24H2 build read: in them it computes the volume attestation's HMAC-SHA256 of checkpoint and
+> `cng.sys`/`CmsBCrypt`. The embedded SymCrypt library (153 functions) is in the first, second and third Insider
+> builds and not in Windows 10 1803 or Windows 11 24H2: in them it computes the volume attestation's HMAC-SHA256 of checkpoint and
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -2202,22 +2258,14 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 Was:
 
 > - `CmsRollbackProtection` (NVRAM checkpoint-clock rollback detection) is present in **26100.8115 (14 methods)** and
-
-Now:
-
-> - `CmsRollbackProtection` (NVRAM checkpoint-clock rollback detection) is present in **Windows 11 24H2 (14 methods)** and
-
-Also kept in: driver_register.md (the builds read); the master's per-build notes.
-
----
-
-Was:
-
+>   Insider (13);
 > - `CmsVolumeHeatEngine` is in **26100.8115 (24)** and Insider (20).
 
 Now:
 
-> - `CmsVolumeHeatEngine` is in **Windows 11 24H2 (24)** and Insider (20).
+> - `CmsRollbackProtection` (NVRAM checkpoint-clock rollback detection) is present in **Windows 11 24H2 (14 methods)** and
+>   the first Insider build (13);
+> - `CmsVolumeHeatEngine` is in **Windows 11 24H2 (24)** and the first Insider build (20).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -2232,8 +2280,8 @@ Was:
 
 Now:
 
-> For every Windows 11 24H2 update read, the changes are servicing work and the on-disk format is untouched. The
-> Insider builds change how a few records are written (below).
+> Across the Windows 11 24H2 updates, the changes are servicing work and the on-disk format is untouched. The first to
+> fourth Insider builds change how a few records are written (below).
 
 Also kept in: driver_register.md and DRIVER_BUILD_MATRIX.md (the builds and the update each change came with).
 
@@ -2320,7 +2368,7 @@ Now:
 
 > ## What changed between the builds read
 >
-> Across the Windows 11 24H2 updates read, the changes are servicing work, and nothing on disk changed:
+> Across the Windows 11 24H2 updates, the changes are servicing work, and nothing on disk changed:
 >
 > - **fixes behind servicing flags**: a range check in the memory-mapped read path (a security fix: an offset must be
 >   non-negative, must not run past the end, and offset plus length must land exactly on the end), an access-violation
@@ -2332,22 +2380,22 @@ Now:
 >   refuse to mount, a ReFS volume on a USB, 1394 or removable disk; it writes nothing to the volume;
 > - **a paced merge on deletion**: when the log is full, the merge that releases a deleted tree's references is retried
 >   later instead of failing; the compression library was updated;
-> - **renames that change no behaviour**. What one update called "does this stream have checksums" a later one calls
->   "does this stream use copy-on-write": the code is identical, and the field it reads means *uses copy-on-write*.
+> - **renames that change no behaviour**. One update renamed "does this stream have checksums" to "does this stream use
+>   copy-on-write": the code is identical, and the field it reads means *uses copy-on-write*.
 >   `EfsSameDesKeyBlob` became `EfsSameAesKeyBlob`. `RefsUpgradeVolume` did not disappear: it was folded into its one
 >   caller, and volume upgrade works as before -- a diff that lists only added and removed names would report a removed
 >   capability, which would be wrong.
 >
-> Insider builds (development builds, which may change) are rebuilt widely from one to the next, so each statement was
-> read in each of them. The choice of the checkpoint copy, the two clocks a log record carries, the checks made when the
-> log is opened, the checkpoint's flag bits, the hard-link switch and the boot sector's tests are the same in all. What
-> changed:
+> The first to fourth Insider builds (development builds, which may change) are rebuilt widely from one to the next, so
+> each statement was read in each build it names. The two clocks a log record carries are the same in the first to
+> fourth; the choice of the checkpoint copy, the checks made when the log is opened, the checkpoint's flag bits, the
+> hard-link switch and the boot sector's tests are the same in the first, second and third. What changed:
 >
-> - **the latest Insider build read logs a table deletion with record number 0x2D**, where Windows 11 24H2 and the
->   earlier Insider builds use 0x0F; its replay is the same, and those builds refuse a 0x2D record;
-> - the later Insider builds no longer read record 0x16's value (Windows 11 24H2 and the first Insider build read it
->   as a range and do not use it), and read a log record's object id from its key when they decide whether to replay
->   it, and no longer replay a record of the table {0, 0x100} without testing its log position.
+> - **the third and fourth Insider builds log a table deletion with record number 0x2D**, where Windows 11
+>   24H2 and the first and second Insider builds use 0x0F; their replay is the same, and those builds refuse a 0x2D record;
+> - the second, third and fourth Insider builds no longer read record 0x16's value (Windows 11 24H2 and the first Insider build read it
+>   as a range and do not use it); the second and third also read a log record's object id from its key when they decide
+>   whether to replay it, and no longer replay a record of the table {0, 0x100} without testing its log position.
 >
 > Which update each change came with is kept in the project's records (`analysis/site_values.md` in the repository).
 >
@@ -2365,8 +2413,9 @@ Was:
 
 Now:
 
-> - **The driver's version** — which build of `refs.sys` is doing the reading. A preview driver (an Insider build)
->   reports a *maximum supported version* of **3.15**.
+> - **The driver's version** — which build of `refs.sys` is doing the reading. The first Insider build
+>   (a preview driver) reports a *maximum supported version* of **3.15**, and the first, second and third accept a
+>   volume version of 3.15 at mount.
 
 Also kept in: driver_register.md and DRIVER_BUILD_MATRIX.md (the builds and the update each change came with).
 
@@ -2378,7 +2427,8 @@ Was:
 
 Now:
 
-> **3.15 is the highest format an Insider build reports it can write, not the format of any volume measured.**
+> **3.15 is a driver version (the first Insider build reports it; the first, second and third accept it at mount), not
+> the format of any volume measured.**
 
 Also kept in: errata E96; master F.4b.
 
@@ -2387,10 +2437,12 @@ Also kept in: errata E96; master F.4b.
 Was:
 
 > Nothing on disk changed across the Windows 11 26100 builds. Every structure this site documents is identical in all
+> of them, among them:
 
 Now:
 
-> Nothing on disk changed across the Windows 11 24H2 updates. Every structure this site documents is identical in all
+> Nothing on disk changed across the Windows 11 24H2 updates. Every structure this site documents is identical in
+> each of them, among them:
 
 Also kept in: driver_register.md and DRIVER_BUILD_MATRIX.md (the builds and the update each change came with).
 
@@ -2398,11 +2450,13 @@ Also kept in: driver_register.md and DRIVER_BUILD_MATRIX.md (the builds and the 
 
 Was:
 
+> Insider build wrote can hold what no released build writes: Insider checkpoint records carry an attestation area
 > ([Checkpoint](../structures/chkp.md)), and a log written by 29683 records a table deletion as 0x2D.
 
 Now:
 
-> ([Checkpoint](../structures/chkp.md)), and a log written by the latest Insider build read records a table deletion as 0x2D.
+> Insider build wrote can hold what Windows 11 24H2 does not write: Insider checkpoint records carry an attestation area
+> ([Checkpoint](../structures/chkp.md)), and a log written by the third or fourth Insider build records a table deletion as 0x2D.
 
 Also kept in: driver_register.md and DRIVER_BUILD_MATRIX.md (the builds and the update each change came with).
 
@@ -2584,10 +2638,12 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 Was:
 
 >   v3.4 driver (17134) dispatches a 29-value opcode range (0x00–0x1C), the 26100 drivers a 44-value range
+>   (0x00–0x2B), and the Insider builds read up to 0x2C or 0x2D — so the parser must pick the table by version before
 
 Now:
 
 >   v3.4 driver (Windows 10 1803) dispatches a 29-value opcode range (0x00–0x1C), the Windows 11 24H2 drivers a 44-value range
+>   (0x00–0x2B), the first and second Insider builds up to 0x2C and the third and fourth up to 0x2D — so the parser must pick the table by version before
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -2655,8 +2711,8 @@ Was:
 
 Now:
 
->   contiguous ranges 0x00–0x1C (29 values) on Windows 10 1803 and 0x00–0x2B (44 values) on Windows 11 24H2; Insider builds up to
->   0x2C, the latest one read up to 0x2D (a table deletion).
+>   contiguous ranges 0x00–0x1C (29 values) on Windows 10 1803 and 0x00–0x2B (44 values) on Windows 11 24H2; the first and second
+>   Insider builds up to 0x2C, the third and fourth up to 0x2D (a table deletion).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -2725,7 +2781,7 @@ Was:
 
 Now:
 
-> | Driver support routines | absent from the Windows 10 1803 driver | present in the Windows 11 24H2 and Insider drivers (`RefsLinkFileToSelf`, etc.) |
+> | Driver support routines | absent from the Windows 10 1803 driver | present in the Windows 11 24H2 drivers and the first to fourth Insider builds (`RefsLinkFileToSelf`, etc.) |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -2751,7 +2807,7 @@ Was:
 Now:
 
 > `RefsRemoveOrphanedHardlinkBackPointer`, and by `RefsSetRenameInfo`; read in Windows 11 24H2, the writer present in
-> Insider builds too and absent from Windows 10 1803). `RefsComputeStandardInformationFromFcb` builds a
+> the first to fourth Insider builds too and absent from Windows 10 1803). `RefsComputeStandardInformationFromFcb` builds a
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -2947,11 +3003,13 @@ Was:
 
 > OIDs come from a single monotonic counter (at `CmsObjectTable+0x18` on the 26100 builds), atomically incremented on
 > each allocation. It never hands out a value below one already in use. The Windows 11 (26100) and Insider drivers store
+> it in the Object Table's root at each checkpoint and reload it at mount; the Windows 10 1803 driver re-derives it at
 
 Now:
 
 > OIDs come from a single monotonic counter (at `CmsObjectTable+0x18` on Windows 11 24H2), atomically incremented on
-> each allocation. It never hands out a value below one already in use. The Windows 11 24H2 and Insider drivers store
+> each allocation. It never hands out a value below one already in use. The Windows 11 24H2 drivers and the first three
+> Insider builds store it in the Object Table's root at each checkpoint and reload it at mount; the Windows 10 1803 driver re-derives it at
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -2960,10 +3018,12 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 Was:
 
 > OIDs are **64-bit, issued above every live one, and not reused after deletion** on the volumes the Windows 11 (26100)
+> and Insider drivers write — this no-reuse property is what makes them forensically valuable. The exception is a volume the
 
 Now:
 
 > OIDs are **64-bit, issued above every live one, and not reused after deletion** on the volumes the Windows 11 24H2
+> drivers and the first three Insider builds write — this no-reuse property is what makes them forensically valuable. The exception is a volume the
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -2989,7 +3049,7 @@ Was:
 Now:
 
 >   sits and how it is guarded — the Windows 10 1803 driver (v3.4) increments it under a guarded mutex in `MsAllocateObjectId`,
->   while the Windows 11 24H2 and Insider builds use a lock-free atomic increment in `CmsObjectTable::GenerateIdentifier` — but
+>   while the Windows 11 24H2 drivers and the first Insider build use a lock-free atomic increment in `CmsObjectTable::GenerateIdentifier` — but
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3014,8 +3074,8 @@ Was:
 
 Now:
 
-> `CmsObjectTable+0x18`, atomically incremented, stored in the Object Table's root and reloaded at mount on the Windows 11 24H2 and
-> Insider builds and re-derived at each mount on Windows 10 1803 — and confirmed on the raw-disk corpus as OID density (~100% on fresh volumes, well under it on the worked volumes measured)
+> `CmsObjectTable+0x18`, atomically incremented, stored in the Object Table's root and reloaded at mount on Windows 11 24H2 and
+> the first three Insider builds and re-derived at each mount on Windows 10 1803 — and confirmed on the raw-disk corpus as OID density (~100 % on fresh volumes, between ~55 % and 80 % on the worked volumes in our tests)
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3027,7 +3087,7 @@ Was:
 
 Now:
 
-> The Windows 10 1803-mutex vs Windows 11 24H2/Insider lock-free allocation difference is from the decompiled driver. That a directory
+> The Windows 10 1803-mutex vs Windows 11 24H2 / first-Insider-build lock-free allocation difference is from the decompiled driver. That a directory
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3053,7 +3113,7 @@ Was:
 
 Now:
 
-> counter: the Windows 11 24H2 and Insider drivers keep it on the volume, the Windows 10 1803 driver re-derives it at
+> counter: the Windows 11 24H2 drivers and the first three Insider builds keep it on the volume, the Windows 10 1803 driver re-derives it at
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3073,11 +3133,22 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> ```c
 > // MsSetMinimumNewObjectId (refs.sys 26100.9444, excerpt)
+> tmp_40 = 0x700; // minimum value
+> ...                                        // only when the counter is below 0x700:
+> v1[+0x10] (u64) = 0;         // high half of the 128-bit counter
+> v1[+0x18] (u64) = 0x700;     // low half: counter = 0x700
+> v1[+0x20] (u8) = 1;         // mark dirty
 
 Now:
 
-> // MsSetMinimumNewObjectId (refs.sys, Windows 11 24H2, excerpt)
+> ```text
+> MsSetMinimumNewObjectId (Windows 11 24H2), at mount
+>     if counter < 0x700:                 # the 128-bit counter: high half at +0x10, low half at +0x18
+>         counter.high = 0
+>         counter.low  = 0x700
+>         dirty = 1                       # +0x20
 
 Also kept in: driver_register.md (the build each excerpt was taken from).
 
@@ -3089,7 +3160,7 @@ Was:
 
 Now:
 
-> The removed row is gone from the live tree, and the Windows 11 24H2 and Insider drivers do not issue its OID
+> The removed row is gone from the live tree, and the Windows 11 24H2 drivers and the first three Insider builds do not issue its OID
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3101,7 +3172,7 @@ Was:
 
 Now:
 
-> **The Windows 11 24H2 and Insider drivers store the counter.** `GenerateIdentifier` marks the Object Table dirty
+> **The Windows 11 24H2 drivers and the first three Insider builds store the counter.** `GenerateIdentifier` marks the Object Table dirty
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3163,7 +3234,7 @@ Was:
 
 Now:
 
-> Density is **100% on fresh volumes** (near-definitional) and well under it on the worked volumes measured (the figure
+> Density is **100% on fresh volumes** (near-definitional) and between ~55 % and 80 % on the worked volumes in our tests (the figure
 > varies by volume) — so a volume showing
 > density well under 100% has a deletion (or failed-creation) history even when no deleted records survive in any
 
@@ -3191,7 +3262,7 @@ Was:
 
 Now:
 
-> | Reused after deletion | **Yes** (sequence number bumps) | **No** on volumes the Windows 11 24H2 / Insider drivers write (stored counter), except once on a volume upgraded from 3.4; the Windows 10 1803 driver can re-issue the OIDs above the largest live one after a remount |
+> | Reused after deletion | **Yes** (sequence number bumps) | **No** on volumes the Windows 11 24H2 drivers and the first three Insider builds write (stored counter), except once on a volume upgraded from 3.4; the Windows 10 1803 driver can re-issue the OIDs above the largest live one after a remount |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3218,7 +3289,7 @@ Was:
 
 Now:
 
-> (`CmsObjectTable::GenerateIdentifier` on the Windows 11 24H2 and Insider builds, `MsAllocateObjectId` under a guarded mutex on
+> (`CmsObjectTable::GenerateIdentifier` on Windows 11 24H2 and the first three Insider builds, `MsAllocateObjectId` under a guarded mutex on
 > Windows 10 1803), and a `DeleteIdentifier` that removes the row and never decrements the counter. The 0x700/0x600 split is the
 > `RefsIsSystemObjectId` predicate. The counter location is build-specific (`+0x40` of the Windows 10 1803 structure, `+0x18` of
 > `CmsObjectTable` on Windows 11 24H2), but the mechanism is not.
@@ -3235,7 +3306,7 @@ Was:
 
 Now:
 
-> OID monotonicity, the gaps, and the density figures (100% fresh, well under it worked) are raw-disk decoded across
+> OID monotonicity, the gaps, and the density figures (100 % fresh, between ~55 % and 80 % worked, in our tests) are raw-disk decoded across
 > the test volumes; the four published samples' outputs hold no OID 0x700 and 40 to 2,316 occurrences of 0x701. That a failed
 > creation leaves a gap is read in the driver (Windows 11 24H2), not measured.
 
@@ -3245,6 +3316,7 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> How the counter is kept across mounts is read in the driver on every build with symbols (stored and reloaded by the
 > 26100 and Insider builds, re-derived at each mount by 17134) and measured on the 124 ReFS volumes of the corpus: the
 > stored counter is in both copies of the Object Table root on every volume of 3.10 and later, equal to the largest OID
 > on 99 and above it on 13, and zero on the 12 volumes of 3.4, 3.7 and 3.9; in the change journals of the 42 corpus
@@ -3252,7 +3324,9 @@ Was:
 
 Now:
 
-> Windows 11 24H2 and Insider builds, re-derived at each mount by Windows 10 1803) and measured on the test volumes: the
+> How the counter is kept across mounts is read in the driver on Windows 10 1803, Windows 11 24H2 and the first three
+> Insider builds (stored and reloaded by Windows 11 24H2 and those Insider builds, re-derived at each mount by Windows
+> 10 1803) and measured on the test volumes: the
 > stored counter is in both copies of the Object Table root on every volume of 3.10 and later, equal to the largest OID
 > or above it, and zero on 3.4, 3.7 and 3.9; in the change journals measured, no directory OID is created again after its
 > deletion. A re-issued
@@ -3266,10 +3340,12 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 Was:
 
 >   move or a hard link splits the record. A rename within the same directory does not. The 26100 and Insider drivers can
+>   also split a record on their POSIX-delete and rename-replace paths.
 
 Now:
 
->   move or a hard link splits the record. A rename within the same directory does not. The Windows 11 24H2 and Insider drivers can
+>   move or a hard link splits the record. A rename within the same directory does not. The Windows 11 24H2 drivers and the first
+>   Insider build can also split a record on their POSIX-delete and rename-replace paths.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3293,23 +3369,18 @@ Was:
 
 >   2,048 bytes (read in 26100.8115; not tested on disk). `RefsSetAllocationInfo` and `RefsSetEndOfFileInfo` convert
 >   only on format 3.11 and later and from 0x800 bytes (26100.8115). The 128 KiB branch is the named-stream limit; the 17134 driver
+>   reaches it through `RefsTelemetryUnsupportedADS` and has no `RefsConvertToNonResident` (no 3.7 to 3.10 driver is
+>   held). `RefsConvertToNonResident` accepts types 0x80 and 0xB0; its callers in the 26100 and Insider builds are the
+>   list above; no rename, move or link function calls it, and no driver read has a `ConvertToResident`.
 
 Now:
 
 >   2,048 bytes (read in Windows 11 24H2; not tested on disk). `RefsSetAllocationInfo` and `RefsSetEndOfFileInfo` convert
 >   only on format 3.11 and later and from 0x800 bytes (Windows 11 24H2). The 128 KiB branch is the named-stream limit; the Windows 10 1803 driver
-
-Also kept in: driver_register.md (the builds read); the master's per-build notes.
-
----
-
-Was:
-
->   held). `RefsConvertToNonResident` accepts types 0x80 and 0xB0; its callers in the 26100 and Insider builds are the
-
-Now:
-
->   held). `RefsConvertToNonResident` accepts types 0x80 and 0xB0; its callers in the Windows 11 24H2 and Insider builds are the
+>   reaches it through `RefsTelemetryUnsupportedADS` and has no `RefsConvertToNonResident` (the 3.7 to 3.10 drivers are
+>   held but were not read for it). `RefsConvertToNonResident` accepts types 0x80 and 0xB0; its callers in Windows 11 24H2 and the first Insider build are
+>   the list above; no rename, move or link function calls it, and none of Windows 10 1803, Windows 11 21H2 to 24H2 and
+>   the first to fourth Insider builds has a `ConvertToResident`.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3332,8 +3403,8 @@ Was:
 Now:
 
 > - Embedded (key_flags 0x01) file rows: in extents on every row of 3.4 to 3.10, none inline; on 3.14 a minority in
->   extents, the share varying widely from volume to volume.
-> - Split rows keeping their data inline: a minority, most of them on a real Windows installation's volume; 0-byte
+>   extents, the share varying widely by volume (from 0 % to 96 %).
+> - Split rows keeping their data inline: a minority (~20 %), most of them on a real Windows installation's volume (~90 %); 0-byte
 >   records whose `$DATA` is the inline form count among them.
 > - On an audited 2 TB volume every key_flags-0x02 file row is explained by a move or a hard link. The split's driver paths: `RefsLinkFileToSelf`'s callers `RefsSetLinkInfo`, `RefsSetRenameInfo`,
 >   `RefsPosixDeleteLink` and `RefsRemoveSupersededTarget` (Windows 11 24H2 and an Insider build).
@@ -3418,7 +3489,7 @@ Was:
 
 Now:
 
-> (Windows 10 1803 calls `ChooseCheckpointRecord` there; the Windows 11 24H2 and Insider builds compare inline). Each slot carries the
+> (Windows 10 1803 calls `ChooseCheckpointRecord` there; Windows 11 24H2 and the first Insider build compare inline). Each slot carries the
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3431,8 +3502,8 @@ Was:
 
 Now:
 
-> - on Windows 11 24H2 a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify (Insider
->   Insider builds: only a read error rejects; Windows 10 1803 makes no root check); only when neither copy passes does
+> - on Windows 11 24H2 a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify (the
+>   first, second and third Insider builds: only a read error rejects; Windows 10 1803 makes no root check); only when neither copy passes does
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3444,7 +3515,7 @@ Was:
 
 Now:
 
-> The copy choice is read in Windows 10 1803, Windows 11 24H2 and Insider builds.
+> The copy choice is read in Windows 10 1803, Windows 11 24H2 and the first, second and third Insider builds.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3505,10 +3576,12 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 Was:
 
 > The stream-snapshot code is in the 26100 and Insider drivers read and not in the 3.4 driver (17134); no 3.7 to 3.10
+> driver is held, so the first driver with it is not known; snapshot entries are seen only on 3.14 volumes of the corpus. v3.4 volumes have no
 
 Now:
 
-> The stream-snapshot code is in the Windows 11 24H2 and Insider drivers read and not in the 3.4 driver (Windows 10 1803); no 3.7 to 3.10
+> The stream-snapshot code is in the Windows 11 24H2 drivers and the first Insider build and not in the 3.4 driver (Windows 10 1803); the 3.7 to 3.10
+> drivers are held but were not read for it, so the first driver with it is not known; snapshot entries are seen only on 3.14 volumes of the corpus. v3.4 volumes have no
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3516,10 +3589,12 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> `CmsBlockRefcount::Initialize`; `DecrementRefcount` is the v3.4 symbol. The v3.14 builds expose only
 > `IncrementRefcount`; on 26100.8115 a count is lowered by a decrement operation of the refcount cache's update
 
 Now:
 
+> `CmsBlockRefcount::Initialize`; `DecrementRefcount` is the v3.4 symbol. Windows 11 24H2 and the first Insider build expose only
 > `IncrementRefcount`; on Windows 11 24H2 a count is lowered by a decrement operation of the refcount cache's update
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -3592,7 +3667,7 @@ Was:
 Now:
 
 > [three-tier driver dispatch](architecture.md#three-tier-irp-dispatch)). Read in Windows 11 24H2, with the same callers in
-> Insider builds:
+> the first three Insider builds:
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3616,7 +3691,7 @@ Was:
 
 Now:
 
-> | `CmsVolumeHeatEngine` class in driver | v3.14 (Windows 11 24H2) and Insider builds; absent from Windows 10 1803 | driver class |
+> | `CmsVolumeHeatEngine` class in driver | v3.14 (Windows 11 24H2) and the first three Insider builds; absent from Windows 10 1803 | driver class |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3625,10 +3700,13 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 Was:
 
 > `CmsVolumeHeatEngine` class); 26100.8115 has 83 such functions. The
+> `CmsVolumeHeatEngine` class is present on both v3.14 (Win11) and Insider — it is *not* an Insider-only subsystem.
 
 Now:
 
 > `CmsVolumeHeatEngine` class); Windows 11 24H2 has 83 such functions. The
+> `CmsVolumeHeatEngine` class is present on both Windows 11 24H2 and the first Insider build — it is *not* an
+> Insider-only subsystem.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3638,11 +3716,13 @@ Was:
 
 > [heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30) (OID 0x30), which holds generations on
 > 96 of the 112 corpus volumes of 3.10 and later; `refsanalysis oid30` lists them,
+> and forefst does not parse them.
 
 Now:
 
 > [heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30) (OID 0x30), which holds generations on
-> most volumes of 3.10 and later; `refsanalysis oid30` lists them (refsanalysis runs only with forefst 1.14.0),
+> most volumes of 3.10 and later; `forefst.py <image> structure heat` lists them, and no other command reads
+> them.
 
 Kept only here.
 
@@ -3656,7 +3736,7 @@ Was:
 Now:
 
 > - **The mechanism** is read in the driver's code (Windows 11 24H2; the same callers in
->   Insider builds): `TrackIo` in `PinContainerRange`, the three heat lists enabled by `CmsVolume::Start`, `BuildHeatLists` called
+>   the first three Insider builds): `TrackIo` in `PinContainerRange`, the three heat lists enabled by `CmsVolume::Start`, `BuildHeatLists` called
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3670,7 +3750,7 @@ Was:
 Now:
 
 >   their names: 2 on Windows 10 1803, 83 on Windows 11 24H2 (the function catalogue).
-> - **The on-disk binding** is confirmed in `CmsVolumeHeatEngine::Initialize` (Windows 11 24H2 and Insider), which loads the
+> - **The on-disk binding** is confirmed in `CmsVolumeHeatEngine::Initialize` (Windows 11 24H2 and the first three Insider builds), which loads the
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3735,8 +3815,9 @@ Was:
 
 Now:
 
-> How often each signal fires on the test volumes, measured in a single pass. Read it as an order of magnitude, not as the
-> rate of a typical volume: the test volumes are mostly small purpose-built lab images.
+> How often each signal fires on the test volumes, measured over every file. The rates differ by volume kind, so they are
+> given apart: the lab-built test volumes, and the two captures of our one real Windows installation (the second taken
+> months after the first). Read them as orders of magnitude, not as the rates of a typical volume.
 
 Kept only here.
 
@@ -3754,13 +3835,13 @@ Was:
 
 Now:
 
-> | Signal | How often | Tier contribution |
-> |---|---|---|
-> | `PRE_FORMAT` | very common | INFO |
-> | `CHANGE_LATE` | very common | MEDIUM only *without* `PRE_FORMAT` |
-> | `CREATE_GT_MODIFY` | uncommon | INFO |
-> | `ROUND_TIMESTAMPS` | rare | never lifts a tier |
-> | `HARDLINK_MACB_MISMATCH` | rare | **HIGH** |
+> | Signal | Lab volumes (our tests) | Real installation, two captures (our tests) | Tier contribution |
+> |---|---|---|---|
+> | `PRE_FORMAT` | ~1 % | ~93 % and ~45 % | INFO |
+> | `CHANGE_LATE` | ~1 % | ~93 % and ~91 % | MEDIUM only *without* `PRE_FORMAT` |
+> | `CREATE_GT_MODIFY` | ~1 % | ~4 % and ~5 % | INFO |
+> | `ROUND_TIMESTAMPS` | < 0.1 % | ~0.1 % | never lifts a tier |
+> | `HARDLINK_MACB_MISMATCH` | < 0.1 % | < 0.1 % | **HIGH** |
 
 Kept only here.
 
@@ -3771,12 +3852,22 @@ Was:
 > The split by volume kind is the reason the tiers are shaped this way. On the corpus's one **real Windows
 > installation** the copy signature fires on **nearly every file (about 95 %)**, because installing an operating
 > system produces it, against **about 2 %** across the lab-built volumes. With the tiers above, the reviewable set on
+> that volume is **a few hundred HIGH and a few hundred MEDIUM**, rather than more than a hundred thousand rows all
+> claiming the same thing.
 
 Now:
 
-> The split by volume kind is the reason the tiers are shaped this way. On a **real Windows
-> installation** the copy signature fires on **nearly every file**, because installing an operating
-> system produces it, against a small share of the files on the lab-built volumes. With the tiers above, the reviewable set on
+> The split by volume kind is the reason the tiers are shaped this way. On the real installation the copy signature
+> fires on **~95 % of the files**, because installing an operating system produces it, against ~2 % of the files on the
+> lab-built test volumes. With the tiers above, the reviewable set of the first capture is **a few hundred HIGH and a few
+> hundred MEDIUM**, rather than more than a hundred thousand rows all claiming the same thing.
+>
+> `CHANGE_LATE` without `PRE_FORMAT` (MEDIUM) occurs only on the real installation in our tests. On the first capture its
+> files are ones whose access control, name or hard links changed more than a day after the installation wrote them; the
+> change journal holds that operation, at the file's change time, for nearly all of them. On the second capture it covers
+> about half of the files: one servicing operation changed them within a few minutes, across the component store, and
+> the journal had already overwritten its records. A MEDIUM row on a real installation is therefore read with the other
+> files changed in the same minutes, and with the journal while it still covers that time.
 
 Kept only here.
 
@@ -3868,8 +3959,8 @@ Was:
 Now:
 
 > - **The opcode set grows with version.** The ReFS 3.4 driver (Windows 10 1803) dispatches 29 values
->   (0x00–0x1C); the Windows 11 driver (Windows 11 24H2) dispatches 44 (0x00–0x2B), and the Insider builds read one or two
->   more (0x2C, which calls no handler, and on the latest one read 0x2D, a table deletion). On both formats 0x12 and 0x15
+>   (0x00–0x1C); the Windows 11 driver (Windows 11 24H2) dispatches 44 (0x00–0x2B), and the first to fourth Insider builds
+>   one or two more (0x2C, which calls no handler, and on the third and fourth also 0x2D, a table deletion). On both formats 0x12 and 0x15
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3942,10 +4033,13 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+>    outside that range does not mount. Insider builds (development builds; may change): the drivers read accept minor 15.
 > 2. **VBR checksum-algorithm selector (0x2A)** — set at format time: no boot-sector write path of refs.sys 26100.9444
 
 Now:
 
+>    outside that range does not mount. The first, second and third Insider builds (development builds; may
+>    change) accept minor 15.
 > 2. **VBR checksum-algorithm selector (0x2A)** — set at format time: no boot-sector write path of Windows 11 24H2
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -3959,7 +4053,7 @@ Was:
 
 Now:
 
->    The Windows 11 24H2 and Insider drivers read it only when the flags at 0x2C carry 0x40, and otherwise use CRC64 whatever 0x2A
+>    The Windows 11 24H2 drivers and the first Insider build read it only when the flags at 0x2C carry 0x40, and otherwise use CRC64 whatever 0x2A
 >    holds; Windows 10 1803 never reads it. Because an upgrade leaves it as it was, it is a good discriminator of the original
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -4024,7 +4118,7 @@ Was:
 
 Now:
 
-> | 3.14 | Insider builds | Pre-release | Same format; boot volume, TPM attestation |
+> | 3.14 | Windows Insider | Pre-release | Same format; boot volume, TPM attestation |
 
 Also kept in: driver_register.md (the builds read).
 
@@ -4039,7 +4133,7 @@ Was:
 Now:
 
 > The `refs.sys` builds read for this reference are those of Windows 10 1803 (format 3.4), several updates of
-> Windows 11 24H2 (format 3.14) and three Insider builds. The formats 3.7, 3.9 and 3.10 are read mostly on disk: the
+> Windows 11 24H2 (format 3.14) and the first to fourth Insider builds. The formats 3.7, 3.9 and 3.10 are read mostly on disk: the
 > drivers of Windows 11 21H2, 22H2 and 23H2 were read for a few questions only.
 
 Also kept in: driver_register.md (the builds read).
@@ -4052,7 +4146,7 @@ Was:
 
 Now:
 
-> | Rollback protection | `CmsRollbackProtection` — present in the Windows 11 24H2 and Insider drivers, absent from Windows 10 1803 |
+> | Rollback protection | `CmsRollbackProtection` — present in the Windows 11 24H2 drivers and the first Insider build, absent from Windows 10 1803 |
 
 Also kept in: driver_register.md (the builds read).
 
@@ -4073,10 +4167,12 @@ Also kept in: driver_register.md (the builds read).
 Was:
 
 > volume, the C: drive of a Windows Server Insider 29574 machine. The Insider drivers also add a volume attestation by
+> TPM or certificate.
 
 Now:
 
-> volume, the C: drive of a machine that runs a Windows Server Insider build. The Insider drivers also add a volume attestation by
+> volume, the C: drive of a machine that runs a Windows Server Insider build. The first to fourth Insider builds also add a volume
+> attestation by TPM or certificate.
 
 Also kept in: driver_register.md (the builds read).
 
@@ -4088,7 +4184,8 @@ Was:
 
 Now:
 
-> the first mount by a Windows 11 24H2 or Insider driver creates it (no 3.10 driver is held). It holds the heat engine's I/O metrics in 10-minute generations,
+> the first mount by a Windows 11 24H2 driver or one of the first three Insider builds creates it (the Windows 11 23H2
+> driver was not read for it). It holds the heat engine's I/O metrics in 10-minute generations,
 
 Also kept in: driver_register.md (the builds read).
 
@@ -4155,7 +4252,8 @@ Was:
 
 Now:
 
->   Windows 11 24H2 and Insider drivers and not in Windows 10 1803; `CmsVolumeAttestation` is in the Insider driver only.
+>   Windows 11 24H2 drivers and the first Insider build and not in Windows 10 1803; `CmsVolumeAttestation` is in the first
+>   to fourth Insider builds and not in Windows 11 24H2.
 
 Also kept in: driver_register.md (the builds read).
 
@@ -4181,11 +4279,23 @@ Kept only here.
 
 Was:
 
+> ```c
 > // GetContainerIdFromRealRange (refs.sys 26100.8115)
+> v1 = RealRangeToContainerRange(tmp_18, arg1, &tmp_18, arg3, 0, 0);
+> if (-1 < v1) {
+>     // container_index = real_lcn >> (log2(CPC) + 1)
+>     *arg4 = *arg3 >> ([this[+8] (u64) + 0x50] (u32) + 1U & 0x3f);
+> }
+> return v1;
 
 Now:
 
-> // GetContainerIdFromRealRange (refs.sys, Windows 11 24H2)
+> ```text
+> GetContainerIdFromRealRange (Windows 11 24H2)
+>     status = RealRangeToContainerRange(...)
+>     if status is a success:
+>         container_index = real_lcn >> (log2(CPC) + 1)    # log2(CPC): the volume structure's u32 at +0x50
+>     return status
 
 Also kept in: driver_register.md (the build each excerpt was taken from).
 
@@ -4194,10 +4304,12 @@ Also kept in: driver_register.md (the build each excerpt was taken from).
 Was:
 
 > `+0x50` is where the volume structure holds `log2(CPC)` on the 26100 and Insider builds read (on 17134 it is
+> `+0x4C`, and `+0x50` holds CPC itself); the `+ 1U` is the adjustment.
 
 Now:
 
-> `+0x50` is where the volume structure holds `log2(CPC)` on the Windows 11 24H2 and Insider builds read (on Windows 10 1803 it is
+> `+0x50` is where the volume structure holds `log2(CPC)` on Windows 11 24H2 and the first Insider build (on Windows 10 1803 it is
+> `+0x4C`, and `+0x50` holds CPC itself); the `+ 1` is the adjustment.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4209,7 +4321,7 @@ Was:
 
 Now:
 
-> container rotation on the Windows 11 24H2 and Insider builds); a container move was not measured on disk here.
+> container rotation on Windows 11 24H2 and the first Insider build); a container move was not measured on disk here.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4254,7 +4366,7 @@ Now:
 
 >   - one test volume is such a boot volume, the C: drive of a machine that runs a Windows Server Insider build (its own
 >     registry names the edition: Windows Server);
->   - the Insider drivers read carry the boot-volume code, with a volume attestation by TPM
+>   - the first to fourth Insider builds carry the boot-volume code, with a volume attestation by TPM
 >     or certificate that the Windows 11 24H2 drivers do not have.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -4323,23 +4435,15 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 Was:
 
 >   comes from the WslFs / lxcore minifilters (the 17134, 26100 and Insider drivers read have no code for these tag
-
-Now:
-
->   comes from the WslFs / lxcore minifilters (the Windows 10 1803, Windows 11 24H2 and Insider drivers read have no code for these tag
-
-Also kept in: driver_register.md (the builds read); the master's per-build notes.
-
----
-
-Was:
-
+>   values).
 > - The **`$LX*` EAs** are read by `refs.sys` itself on the 26100.8115 and Insider 29574 drivers read
 >   (`RefsQueryLxMetadataEa`: it checks that `$LXDEV` is 8 bytes and splits the major and minor numbers); the 17134
 
 Now:
 
-> - The **`$LX*` EAs** are read by `refs.sys` itself by the Windows 11 24H2 driver and an Insider driver read
+>   comes from the WslFs / lxcore minifilters (the Windows 10 1803 and Windows 11 24H2 drivers and the first Insider build have no code for
+>   these tag values).
+> - The **`$LX*` EAs** are read by `refs.sys` itself by the Windows 11 24H2 driver and the first Insider build
 >   (`RefsQueryLxMetadataEa`: it checks that `$LXDEV` is 8 bytes and splits the major and minor numbers); the Windows 10 1803
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -4379,8 +4483,8 @@ Was:
 
 Now:
 
-> `RefsQueryLxMetadataEa` is present in the Windows 11 24H2 and Insider drivers but **absent from the Windows 10
-> Windows 10 1803 driver** (the v3.4 one), which stores these EAs as opaque blobs without interpreting them.
+> `RefsQueryLxMetadataEa` is present in the Windows 11 24H2 drivers and the first to fourth Insider builds but **absent
+> from the Windows 10 1803 driver** (the v3.4 one), which stores these EAs as opaque blobs without interpreting them.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4393,8 +4497,8 @@ Was:
 
 Now:
 
-> `_FILE_STAT_LX_INFORMATION`, gating each `$LX*` on its exact value length (E2) — present in the Windows 11 24H2 and
-> Insider drivers, absent from the Windows 10 1803 driver. The four `$LX*` EAs (4/4/4/8 bytes), the four `LX_*` / `AF_UNIX`
+> `_FILE_STAT_LX_INFORMATION`, gating each `$LX*` on its exact value length (E2) — present in the Windows 11 24H2 drivers and
+> the first to fourth Insider builds, absent from the Windows 10 1803 driver. The four `$LX*` EAs (4/4/4/8 bytes), the four `LX_*` / `AF_UNIX`
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4422,7 +4526,7 @@ Was:
 Now:
 
 > the three backings read **4 / 2 / 1**, as `fsutil` counts them; over the backings measured it equals the
-> number of size-matched names on nearly all.
+> number of size-matched names on > 99.8 % in our tests.
 
 Kept only here.
 
@@ -4450,7 +4554,7 @@ Was:
 Now:
 
 >   - v3.4 (Windows 10 1803) dispatches 29 values (0x00–0x1C);
->   - v3.14 (Windows 11 24H2) dispatches 44 values (0x00–0x2B), and the Insider builds read dispatch 45 or 46.
+>   - v3.14 (Windows 11 24H2) dispatches 44 values (0x00–0x2B), the first and second Insider builds 45 and the third and fourth 46.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4462,7 +4566,7 @@ Was:
 
 Now:
 
->   0x12 and 0x15 call no handler; on Windows 11 24H2 and the Insider builds 0x17 returns the explicit unhandled-opcode error.
+>   0x12 and 0x15 call no handler; on Windows 11 24H2 and the first to fourth Insider builds 0x17 returns the explicit unhandled-opcode error.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4504,7 +4608,7 @@ Was:
 
 Now:
 
-> The summary and the recomputed rows agree on most tier readings measured, and every difference
+> The summary and the recomputed rows agree on ~95 % of the tier readings in our tests, and every difference
 
 Kept only here.
 
@@ -4700,7 +4804,7 @@ Was:
 
 Now:
 
->    - its offset at +0x94: **0xA8** in the Windows 11 24H2 updates read, **0xB0** in the Insider builds read;
+>    - its offset at +0x94: **0xA8** in Windows 11 24H2, **0xB0** in the first, second and third Insider builds;
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4726,7 +4830,8 @@ Was:
 
 Now:
 
-> Read in Windows 11 24H2 and in Insider builds (the 0xA8 / 0xB0 offset and the table-length formula); the order of
+> Read in Windows 11 24H2 and in the first, second and third Insider builds (the 0xA8 / 0xB0 offset and the
+> table-length formula); the order of
 > the areas after the root references in Windows 11 24H2 and an Insider build.
 
 Also kept in: master A.4 (the record layout).
@@ -4741,7 +4846,7 @@ Was:
 Now:
 
 > In Windows 11 24H2 the first pass also rejects a copy whose root 0xC, 7 or 8 cannot be read or fails its own
-> checksum (Windows 10 1803 makes no root check). Insider builds (development builds): only a read error rejects it. Only when
+> checksum (Windows 10 1803 makes no root check). The first, second and third Insider builds (development builds): only a read error rejects it. Only when
 
 Also kept in: master A.4 (selection).
 
@@ -4754,8 +4859,8 @@ Was:
 
 Now:
 
-> The rule as Windows 11 24H2 implements it, written out from the decompilation (Windows 10 1803, the later 24H2 updates
-> and the Insider builds make the same choice between two valid copies):
+> The rule as Windows 11 24H2 implements it, written out from the decompilation (Windows 10 1803, the other Windows 11 24H2
+> updates and the first, second and third Insider builds make the same choice between two valid copies):
 
 Also kept in: master A.4 (selection).
 
@@ -4776,10 +4881,12 @@ Kept only here.
 Was:
 
 > `ChooseCheckpointRecord<0>` is a three-way comparator that returns GenericEqual on a tie. On the 26100 and Insider
+> builds it chooses between the data copies of one slot on mirrored or parity storage, and every caller treats an equal
 
 Now:
 
-> `ChooseCheckpointRecord<0>` is a three-way comparator that returns GenericEqual on a tie. On the Windows 11 24H2 and Insider
+> `ChooseCheckpointRecord<0>` is a three-way comparator that returns GenericEqual on a tie. On Windows 11 24H2 and the first Insider
+> build it chooses between the data copies of one slot on mirrored or parity storage, and every caller treats an equal
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4803,7 +4910,7 @@ Was:
 
 Now:
 
-> - with flag 0x0200 (the indirect root-offset table; Windows 11 24H2 and Insider builds only): the volume version 3.11 or later,
+> - with flag 0x0200 (the indirect root-offset table; Windows 11 24H2 and the first Insider build, not Windows 10 1803): the volume version 3.11 or later,
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4828,7 +4935,7 @@ Was:
 
 Now:
 
->   - in Windows 11 24H2 and Insider builds, length 0, or starting at or after 4n + K and ending inside the record;
+>   - in Windows 11 24H2 and the first Insider build, length 0, or starting at or after 4n + K and ending inside the record;
 >   - in Windows 10 1803, offset and length each inside the record, starting at or after 4n + K unless the length is 0, and
 
 Also kept in: master A.4 (the record tests).
@@ -4870,10 +4977,10 @@ Was:
 
 Now:
 
-> **0x2000** marks Insider's attestation HMAC structure: +0xA4 = its offset, +0xA8 its length (0x48 where it was
+> **0x2000** marks the attestation HMAC structure of the first three Insider builds: +0xA4 = its offset, +0xA8 its length (0x48 where it was
 > measured).
 >
-> - It is written by the Insider builds read (development builds); no Windows 11 24H2 driver read has this code.
+> - The first three Insider builds write it (development builds); Windows 11 24H2 has no such code.
 
 Also kept in: master A.4 flag 0x2000.
 
@@ -4885,7 +4992,7 @@ Was:
 
 Now:
 
-> After choosing a copy, Windows 11 24H2 and Insider fail the mount when its version (+0x50, +0x52) is above the
+> After choosing a copy, Windows 11 24H2 and the first Insider build fail the mount when its version (+0x50, +0x52) is above the
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4899,7 +5006,7 @@ Was:
 Now:
 
 > CHKP+0x78; the highest-clock selection is made in `ReadLatestCheckpoint`'s slot loop (Windows 10 1803 calls
-> `ChooseCheckpointRecord` there; the Windows 11 24H2 and Insider builds compare inline).
+> `ChooseCheckpointRecord` there; Windows 11 24H2 and the first Insider build compare inline).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -4947,11 +5054,14 @@ Was:
 
 Now:
 
-> The change journal cursor: `RefsCheckpointVolume` passes the volume's journal position to the checkpoint writer, and
-> `RefsSetupUsnJournal` reads it back at mount. On most volumes measured the Next USN equals the journal's next USN; on a
+> The change journal cursor: the driver passes the volume's journal position to the checkpoint writer at a system
+> shutdown, at a volume-snapshot flush (`RefsCheckpointVolume`) and with the last checkpoint of a dismount
+> (`RefsPerformDismountOnVcb`, unless a surprise removal or a verify is under way, the journal is being deactivated or
+> the mount did not complete), not at a flush or a periodic checkpoint, and `RefsSetupUsnJournal` reads it back at
+> mount. On ~80 % of our test volumes with a journal the Next USN equals the journal's next USN; on a
 > journal that has wrapped, the First USN is the oldest record's and the wrap fields map it just past the write head;
-> records found at or past the Next USN belong to an earlier journal (the journal was re-created), and no record of the
-> current journal lies there. The area is zero on a volume without a journal; on a 3.14 volume without a journal it is
+> records found at or past the Next USN belong to an earlier numbering of the journal (`createjournal` over the journal,
+> or a restamp at a mount), and no record of the current journal lies there. The area is zero on a volume without a journal; on a 3.14 volume without a journal it is
 > absent, as it is on a volume imaged while mounted or rebuilt.
 >
 > The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
@@ -4969,7 +5079,7 @@ Was:
 
 Now:
 
-> - **All-ones is a sentinel, not a count.** It reads that way on nearly every row measured: every row of every
+> - **All-ones is a sentinel, not a count.** It reads that way on ~95 % of the rows in our tests: every row of every
 
 Kept only here.
 
@@ -4981,7 +5091,7 @@ Was:
 
 Now:
 
-> few, and the differing rows are large enough to move volume totals (by a few percent over the v3.4 volumes measured).
+> few, and the differing rows are large enough to move volume totals (by ~5 % over the v3.4 volumes in our tests).
 
 Kept only here.
 
@@ -4993,7 +5103,7 @@ Was:
 
 Now:
 
-> The driver holds `log2(CPC)` in its volume structure — at +0x50 on the Windows 11 24H2 and Insider builds, +0x4C on Windows 10 1803 —
+> The driver holds `log2(CPC)` in its volume structure — at +0x50 on Windows 11 24H2 and the first Insider build, +0x4C on Windows 10 1803 —
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5031,7 +5141,7 @@ Was:
 
 Now:
 
-> | 0xA4 | 2 | format | ReFS 3.14 (Windows 11 24H2 and Insider): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX |
+> | 0xA4 | 2 | format | ReFS 3.14 (Windows 11 24H2): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX. **Windows Insider:** the 3.14 values |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5080,7 +5190,7 @@ Was:
 
 Now:
 
-> The index-entry value length is **72 or 84 bytes**. The Windows 11 24H2 and Insider drivers' `RefsAddFileNameIndexEntry` sets
+> The index-entry value length is **72 or 84 bytes**. `RefsAddFileNameIndexEntry` (Windows 11 24H2; the first and third Insider builds) sets
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5092,7 +5202,7 @@ Was:
 
 Now:
 
-> | 0x16 | 2 | Integrity (u16) | 1 on a file whose data is in extents and carries integrity checksums (its file attribute 0x8000 set; a few files carry it without the attribute); 0 on a directory, and on an inline file, whose integrity is in its `$DATA` value |
+> | 0x16 | 2 | Integrity checksum type (u16) | The record table's integrity-stream checksum type, 0 when it has none (a type, not a flag): set on a file whose data is in extents and carries integrity checksums (its file attribute 0x8000 set; a few files carry it without the attribute); 0 on a directory, and on an inline file, whose integrity is in its `$DATA` value |
 
 Kept only here.
 
@@ -5102,11 +5212,15 @@ Was:
 
 > | 0x58 | 8 | File size (u64) | Logical file/stream size, and nonzero even on USN-inactive images. It is a **cached copy** of the `$DATA` size, not the `$DATA` record itself: it agrees on **623,322 of 623,326** embedded rows over 117 images, and the 4 exceptions are all **stale-low on an actively-appended file**, all on the two images of one Windows installation (`winsider` `StorGroupPolicy.log` 10,792 vs 12,029; a System32 file 730 vs 876; `wpndatabase.db-wal` 3,188,912 vs 3,271,312 on `winsider` and 3,230,112 vs 3,275,432 on `winsiderv2`). Where the two disagree the `$DATA` record is authoritative. |
 > | 0x60 | 8 | Allocated size (u64) | Roundup-to-cluster on most rows; inline byte count for tiny files. A cached copy like 0x58, and stale with it: `wpndatabase.db-wal` on `winsider` carries 3,211,264 against a stream of 3,271,312 bytes, whose own allocation — and the extent map — is 3,276,800. While the copy is current it is the file's allocation, and it can be **below the file size** on a sparse file, which counts only the clusters it has allocated (53 embedded rows over 117 images, every one carrying the sparse attribute). Neither allocation field of the `$DATA` record reproduces it alone — it follows the disk allocation on a sparse file and the total allocation where blocks are shared ([extent records](extent_descriptors.md)). |
+> | 0x68 | 8 | LastUsn (u64) | File's last USN = virtual byte offset of its most recent `$UsnJrnl:$J` record (OID 0x520). 0 if the journal is inactive. This (offset 0x68) is the per-file USN. |
+> | 0x70 | 8 | UsnJournalId (u64) | The id of the change journal the file's LastUsn belongs to: the journal instance's id, which can change (`fsutil usn createjournal` over an existing journal keeps it; `deletejournal` then `createjournal` gives a new one, the new journal's creation time); 0 when no journal has recorded a change to the file. |
 
 Now:
 
-> | 0x58 | 8 | File size (u64) | Logical file/stream size, and nonzero even on USN-inactive images. It is a **cached copy** of the `$DATA` size, not the `$DATA` record itself: it agrees with it on nearly every row, and where it does not it is **stale-low on an actively-appended file** (a log or a database journal being written). Where the two disagree the `$DATA` record is authoritative. |
+> | 0x58 | 8 | File size (u64) | Logical file/stream size, and nonzero even on USN-inactive images. It is a **cached copy** of the `$DATA` size, not the `$DATA` record itself: it agrees with it on all but a handful of ~620,000 rows in our tests, and where it does not it is **stale-low on a file still being extended**: a log or a database journal being written, or, in a lab, a file extended through a handle still open when the volume was captured, which kept the value it had before the write. Where the two disagree the `$DATA` record is authoritative. |
 > | 0x60 | 8 | Allocated size (u64) | Roundup-to-cluster on most rows; inline byte count for tiny files. A cached copy like 0x58, and stale with it: on an actively-appended file it can carry less than the stream's own allocation (and its extent map). While the copy is current it is the file's allocation, and it can be **below the file size** on a sparse file, which counts only the clusters it has allocated (every such row measured carries the sparse attribute). Neither allocation field of the `$DATA` record reproduces it alone — it follows the disk allocation on a sparse file and the total allocation where blocks are shared ([extent records](extent_descriptors.md)). |
+> | 0x68 | 8 | LastUsn (u64) | File's last USN = virtual byte offset of its last `$UsnJrnl:$J` record that carries CLOSE and not FILE_DELETE (the Change Journal file in the FS Metadata directory, OID 0x520), for a file closed when the volume was captured. 0 if the journal is inactive. This (offset 0x68) is the per-file USN. |
+> | 0x70 | 8 | UsnJournalId (u64) | The id of the change journal the file's LastUsn belongs to: the journal's id, which can change ([USN journal](usn_journal.md#why-the-numbering-restarts-or-the-id-changes)): `fsutil usn createjournal` over an existing journal keeps it; `deletejournal` then `createjournal` gives a new one, the new journal's creation time; a mount whose checkpoint carries no journal position gives a new one, the mount's time. 0 when no journal has recorded a change to the file. |
 
 Kept only here.
 
@@ -5142,7 +5256,8 @@ Was:
 
 Now:
 
-> - **84 bytes** when a Windows 11 24H2 or Insider driver wrote it on a volume of format 3.9 or later, and on the corpus's volumes
+> - **84 bytes** when a Windows 11 24H2 driver or the first or third Insider build wrote it on a volume of format 3.9
+>   or later, and on the corpus's volumes
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5154,7 +5269,7 @@ Was:
 
 Now:
 
-> - **72 bytes** when a Windows 11 24H2 or Insider driver wrote it below 3.9, and on the corpus's volumes formatted at 3.4, 3.7 and
+> - **72 bytes** when a Windows 11 24H2 driver or the first or third Insider build wrote it below 3.9, and on the corpus's volumes formatted at 3.4, 3.7 and
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5170,8 +5285,8 @@ Was:
 Now:
 
 > | 0x44 | 4 | Reparse tag (u32) | The object's reparse tag when its attributes carry `0x400` (reparse point), else 0 |
-> | 0x48 | 2 | EA size (u16) | the object's packed EA size, capped at 0xFFFF |
-> | 0x4A | 2 | (not decoded) | 0, or a small value on ReFS 3.14 entries that carry an EA size |
+> | 0x48 | 2 | Packed EA size (u16) | the object's packed EA size, copied when the entry is written |
+> | 0x4A | 2 | Unpacked minus packed EA size (u16) | the object's unpacked EA size minus its packed size (0 when that does not fit in 16 bits), copied with 0x48 |
 > | 0x4C | 8 | Reserved | 0 on every such entry measured |
 >
 > The same rows as the 84-byte form up to 0x47; the entry ends there, with no EA size.
@@ -5256,9 +5371,8 @@ Was:
 
 Now:
 
-> The node walk decodes nearly every extent-backed stream and the index-array reading the rest (the 3.4
-> records); the positional reading decodes none. A share is a property of the order the readings are tried in,
-> not of the volume.
+> The node walk decodes every extent-backed stream in our tests; the two other readings answer only where it gives no map.
+> A share is a property of the order the readings are tried in and of what each reads, not of the volume.
 
 Kept only here.
 
@@ -5275,12 +5389,12 @@ Was:
 
 Now:
 
-> | holder location | how common |
+> | holder location | share (our tests) |
 > |---|---|
-> | the object's embedded attribute tree | common |
-> | a separate record in the home object's tree | common |
-> | a separate record in the directory's own tree | common |
-> | inline in the name row | rare |
+> | the object's embedded attribute tree | ~38 % |
+> | a separate record in the home object's tree | ~35 % |
+> | a separate record in the directory's own tree | ~25 % |
+> | inline in the name row | ~2 % |
 
 Kept only here.
 
@@ -5314,12 +5428,12 @@ Was:
 Now:
 
 > The reading shares are measured through the shipped order (node walk, then index array, then positional
-> array) over every readable test volume; a few streams were not attributed to a reading. A share measured under
-> another order is a different number, so any figure must name the order it was taken under.
+> array) over every readable test volume. A share measured under another order, or with other versions of the
+> readings, is a different number, so any figure must name the order and the tool it was taken under.
 >
 > An extent map's holder can sit in four places: the object's embedded attribute tree, a separate record in the home
 > object's tree, a separate record in the directory's own tree, or inline in the name row; the first three are all
-> common, the inline form is rare, and a map can outgrow one node.
+> common (25-40 %), the inline form is rare (~2 %), and a map can outgrow one node.
 >
 
 Kept only here.
@@ -5394,8 +5508,8 @@ Was:
 
 Now:
 
-> The table is an allocator: the Windows 11 24H2 and Insider drivers build it as one (`CmsIntegrityState::Initialize` creates a
-> `CmsAllocator`; Windows 11 24H2, an Insider build), so
+> The table is an allocator: Windows 11 24H2 and the first Insider build construct it as one
+> (`CmsIntegrityState::Initialize` creates a `CmsAllocator`), so
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5541,8 +5655,9 @@ Was:
 
 Now:
 
->    area (+0x08 / +0x10) equal to the table's range, flags bit 0 set, and — on the Windows 11 24H2 and Insider builds, not on
->    Windows 10 1803 — a log start (+0x18) at or before the chosen checkpoint's +0x70. Insider builds also require flags bit 0x20
+>    area (+0x08 / +0x10) equal to the table's range, flags bit 0 set, and — on Windows 11 24H2 and the first, second and third Insider builds, not
+>    on Windows 10 1803 — a log start (+0x18) at or before the chosen checkpoint's +0x70. The first, second and third
+>    Insider builds also require flags bit 0x20
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5554,7 +5669,7 @@ Was:
 
 Now:
 
-> | 0xA0 | 4 | Payload offset | From the entry header: 0x38 (v3.4–v3.14) or 0x40 (the first Insider build read), so the payload starts at record offset 0xB0 or 0xB8 |
+> | 0xA0 | 4 | Payload offset | From the entry header: 0x38 (v3.4–v3.14), so the payload starts at record offset 0xB0. **Windows Insider:** 0x40 on the first Insider build read, so the payload starts at 0xB8 |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5567,8 +5682,13 @@ Was:
 
 Now:
 
-> Measured on both control copies of every test volume (v3.4 to Insider builds, 4K and 64K clusters): every constant and
-> zero range above holds on each copy, and header +0x20 equals payload +0x38 on each.
+> > **The first Insider build** (the 64-byte entry header). Record `+0xAC` (entry `+0x34`) is 1, or 3 when the log carries
+> > HMACs: then `+0xB0` is 0x40, `+0xB4` the HMAC's size, the HMAC starts at `+0xB8` and the payload follows it.
+>
+> **In the control record every byte not listed above is 0**, and it carries no
+> LSN (a data record's LSN and previous LSN fields are 0). Measured on both control copies of every test volume (v3.4
+> to Insider builds, 4K and 64K clusters): every constant above holds on each copy, every other byte is 0, none carried
+> an HMAC, and header +0x20 equals payload +0x38 on each.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5580,7 +5700,7 @@ Was:
 
 Now:
 
-> | +0x20 | 8 | Log end | The LSN the next record takes, as of the last control-area write (on the first Insider build read: the last write that refreshed the staged copy; its two HMAC writers write without refreshing it). A field of its own, advanced when a record is allocated |
+> | +0x20 | 8 | Log end | The LSN the next record takes, as of the last control-area write. A field of its own, advanced when a record is allocated. **Windows Insider:** on the first Insider build read, as of the last write that refreshed the staged copy; its two HMAC writers write without refreshing it |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5588,11 +5708,13 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> | +0x38 | 4 | Log open count (u32) | 1 when the log is created, +1 each time the log is opened read-write; each record's header +0x20 carries it, so a record names the session that wrote it. It counts opens, not writes (the write sequence is +0x00) |
 > | +0x3C | 4 | Log flags (u32) | bit 0 = per-record XOR checksums; bit 1 = the log was re-created from a checkpoint LSN and its end is not yet set (cleared when it is set); bit 5 (0x20, Insider 29574 only) = HMAC-protected records. Bit 0 alone on every control copy measured |
 
 Now:
 
-> | +0x3C | 4 | Log flags (u32) | bit 0 = per-record XOR checksums; bit 1 = the log was re-created from a checkpoint LSN and its end is not yet set (cleared when it is set); bit 5 (0x20, on the first Insider build read only) = HMAC-protected records. Bit 0 alone on every control copy measured |
+> | +0x38 | 4 | Log open count (u32) | 1 when the log is created, +1 each time the log is opened read-write (a read-only mount leaves it unchanged); each record's header +0x20 carries it, so a record names the session that wrote it. It counts opens, not writes (the write sequence is +0x00) |
+> | +0x3C | 4 | Log flags (u32) | bit 0 = per-record XOR checksums; bit 1 = the log was re-created from a checkpoint LSN and its end is not yet set (cleared when it is set). Bit 0 alone on every control copy measured. **Windows Insider:** bit 5 (0x20; tested at log open by the first, second and third Insider builds) = HMAC-protected records |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5600,11 +5722,16 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> volumes measured the log start, the log end and the end of the newest record are equal; two v3.14 log instances
 > (4K clusters) separate them. The driver readings are those of 17134, 26100 and Insider 29574; no 3.7–3.10 driver was
+> read.
 
 Now:
 
-> (4K clusters) separate them. The driver readings are those of Windows 10 1803, Windows 11 24H2 and an Insider build; no 3.7–3.10 driver was
+> volumes measured the log start, the log end and the end of the newest record are equal; where they differ, the
+> volume was captured while mounted or left without a clean unmount (an abnormal detach, a power loss), and records
+> follow the log start. The driver readings are those of Windows 10 1803, Windows 11 24H2 and the first Insider build; the Windows 11 21H2, 22H2
+> and 23H2 drivers (formats 3.7 to 3.10) are held, and were not read for the control area.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5617,8 +5744,8 @@ Was:
 
 Now:
 
->    and the ranges of an uncommitted last transaction are dropped (Windows 10 1803, Windows 11 24H2). In Windows 11 24H2 and Insider builds
->    the log is not opened when its start (control payload +0x18) is past that position (Windows 10 1803 does not test it)
+>    and the ranges of an uncommitted last transaction are dropped (Windows 10 1803, Windows 11 24H2). In Windows 11 24H2 and the first, second and third
+>    Insider builds the log is not opened when its start (control payload +0x18) is past that position (Windows 10 1803 does not test it)
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5692,9 +5819,9 @@ Now:
 
 > | v3.4 (Windows 10 1803) | 26 | 29 | 0x00–0x1C (contiguous) | 2 (0x12, 0x15 → no handler) |
 > | v3.14 (Windows 11 24H2) | ~39 | 44 | 0x00–0x2B (contiguous) | 3 (0x12, 0x15 → no handler; 0x17 → explicit error) |
-> | v3.14 (Insider, the first build read) | — | 45 | 0x00–0x2C (contiguous) | 4 (0x12, 0x15, 0x2C → no handler; 0x17 → explicit error) |
-> | v3.14 (Insider, the second build read) | — | 45 | 0x00–0x2C (contiguous) | 5 (0x12, 0x15, 0x16, 0x2C → no handler; 0x17 → explicit error) |
-> | v3.14 (Insider, the latest build read) | — | 46 | 0x00–0x2D (contiguous) | 5 (0x12, 0x15, 0x16, 0x2C → no handler; 0x17 → explicit error) |
+> | v3.14 (the first Insider build) | — | 45 | 0x00–0x2C (contiguous) | 4 (0x12, 0x15, 0x2C → no handler; 0x17 → explicit error) |
+> | v3.14 (the second Insider build) | — | 45 | 0x00–0x2C (contiguous) | 5 (0x12, 0x15, 0x16, 0x2C → no handler; 0x17 → explicit error) |
+> | v3.14 (the third and fourth Insider builds) | — | 46 | 0x00–0x2D (contiguous) | 5 (0x12, 0x15, 0x16, 0x2C → no handler; 0x17 → explicit error) |
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -5708,10 +5835,10 @@ Was:
 
 Now:
 
-> v3.4 driver (Windows 10 1803) has no such error: an out-of-range value calls no handler. Insider builds (development
-> builds, named here by their order) differ: all three also accept 0x2C and call no handler for it, and the
-> second and the latest also call none for 0x16 (Windows 11 24H2 and the first Insider build read parse its value as
-> a range and do not use it).
+> v3.4 driver (Windows 10 1803) has no such error: an out-of-range value calls no handler. The first to fourth Insider builds
+> (development builds, named here by their order of build number) differ: they also accept 0x2C and call no handler for
+> it, and the second, third and fourth also call none for 0x16 (Windows 11 24H2 and the first Insider build parse its
+> value as a range and do not use it).
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -5727,12 +5854,12 @@ Was:
 
 Now:
 
-> **0x2D, a table deletion (the latest Insider build read).** The latest Insider build read logs every table deletion
-> with opcode 0x2D, where Windows 11 24H2 and the earlier Insider builds log it with 0x0F; its replay of 0x2D is the one
-> of 0x0F (`RedoDeleteTable`). Windows 11 24H2 and the earlier Insider builds refuse 0x2D at replay. A 0x2D record in a
-> log is therefore a table deletion written by a driver that logs it so, of the builds read the latest Insider build
-> only. Read in the decompiled driver and its instructions, on the three Insider builds; no test volume holds such a
-> record.
+> **0x2D, a table deletion (the third and fourth Insider builds).** The third and fourth Insider builds log every
+> table deletion with opcode 0x2D, where Windows 11 24H2 and the first and second Insider builds log it with 0x0F;
+> their replay of 0x2D is the one of 0x0F (`RedoDeleteTable`). Windows 11 24H2 and the first and second Insider builds
+> refuse 0x2D at replay. A 0x2D record in a log is therefore a table deletion written by a driver that logs it so: the
+> third or fourth Insider build, or a build not read. Read in the decompiled driver and its instructions, on the first
+> to fourth Insider builds; no test volume holds such a record.
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -5744,7 +5871,7 @@ Was:
 
 Now:
 
-> | Opcode | ReFS 3.4 (Windows 10 1803) | ReFS 3.14 (Windows 11 24H2, Insider) | On disk |
+> | Opcode | ReFS 3.4 (Windows 10 1803) | ReFS 3.14 (Windows 11 24H2, the first to fourth Insider builds) | On disk |
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -5770,25 +5897,19 @@ Was:
 
 > 1. ReFS 3.7–3.13 -- no driver of those versions was read, so their names are the 3.14 driver's (the logs of the
 >    corpus's 3.7, 3.9 and 3.10 volumes (5) hold only values of the 3.14 table, 0x1F and 0x20 among them, which the
-
-Now:
-
-> 1. ReFS 3.7–3.13 -- no driver of those versions was read, so their names are the 3.14 driver's (the logs of the
->    3.7, 3.9 and 3.10 volumes measured hold only values of the 3.14 table, 0x1F and 0x20 among them, which the
-
-Kept only here.
-
----
-
-Was:
-
+>    3.4 table does not have);
+> 2. a newer driver writing to an older volume without upgrading it -- a refused upgrade does not stop the mount
 >    (26100: the `RefsDisableVolumeUpgrade` setting), and which opcodes its writers then use is not read; the two
 >    tables differ on 0x16 and 0x17 only, no 26100 build read writes 0x16 with a fixed opcode, and 26100 refuses 0x17;
+> 3. a build not read that gives a value another meaning.
 
 Now:
 
+> 1. a newer driver writing to an older volume without upgrading it -- a refused upgrade does not stop the mount
 >    (Windows 11 24H2: the `RefsDisableVolumeUpgrade` setting), and which opcodes its writers then use is not read; the two
->    tables differ on 0x16 and 0x17 only, no Windows 11 24H2 update read writes 0x16 with a fixed opcode, and Windows 11 24H2 refuses 0x17;
+>    tables differ on 0x16 and 0x17 only, a search of one Windows 11 24H2 update's writers found no 0x16 with a fixed opcode,
+>    and Windows 11 24H2 refuses 0x17;
+> 2. a build not read that gives a value another meaning (no driver of formats 3.11 to 3.13 is held).
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -5802,9 +5923,9 @@ Was:
 
 Now:
 
-> unhandled-opcode error). The Windows 11 24H2 column holds for
-> every update of it read (one dispatch). **On disk** says on how many test volumes the log in use holds the value (every, most, some, a few, none); a value
-> seen on none is known from the driver only.
+> unhandled-opcode error). The Windows 11 24H2 updates share one
+> dispatch: one column holds for them. **On disk** gives the share of our ReFS 3.14 test volumes whose log in use holds the value (a count when only a few
+> volumes do); a value seen on none is known from the driver only.
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -5816,7 +5937,7 @@ Was:
 
 Now:
 
-> | Opcode | Handler | Category | Windows 11 24H2 | Insider (first) | Insider (second) | Insider (latest) | On disk |
+> | Opcode | Handler | Category | Windows 11 24H2 | Insider (first) | Insider (second) | Insider (third, fourth) | On disk |
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -5873,52 +5994,52 @@ Was:
 
 Now:
 
-> | 0x00 | OpenTableFromTablePath | Table mgmt | handler | handler | handler | handler | every |
-> | 0x01 | RedoInsertRow | B+-tree core | handler | handler | handler | handler | every |
-> | 0x02 | RedoDeleteRow | B+-tree core | handler | handler | handler | handler | every |
-> | 0x03 | RedoUpdateRow | B+-tree core | handler | handler | handler | handler | every |
-> | 0x04 | RedoUpdateDataWithRoot | B+-tree core | handler | handler | handler | handler | every |
-> | 0x05 | RedoReparentTable | Table mgmt | handler | handler | handler | handler | most |
-> | 0x06 | RedoAllocate | Allocator | handler | handler | handler | handler | most |
-> | 0x07 | RedoFree | Allocator | handler | handler | handler | handler | every |
-> | 0x08 | RedoSetRangeState | Allocator | handler | handler | handler | handler | every |
-> | 0x09 | RedoSetRangeState (shared) | Allocator | handler | handler | handler | handler | some |
-> | 0x0A | RedoDuplicateExtents | Dedup/clone | handler | handler | handler | handler | some |
-> | 0x0B | RedoModifyStreamExtent | Stream | handler | handler | handler | handler | some |
-> | 0x0C | CmsStream::StripAllChecksums | Integrity | handler | handler | handler | handler | a few |
-> | 0x0D | CmsBPlusTable::SetIntegrityInformation | Integrity | handler | handler | handler | handler | most |
-> | 0x0E | RedoSetParentId | Namespace | handler | handler | handler | handler | every |
-> | 0x0F | RedoDeleteTable (written by `DeleteTable`; the latest Insider build read writes a table deletion as 0x2D: the paragraph on 0x2D above) | Table mgmt | handler | handler | handler | handler | every |
-> | 0x10 | CmsBPlusTable::SetObjectRecordPayload | B+-tree core | handler | handler | handler | handler | every |
-> | 0x11 | RedoAddSchema | Schema | handler | handler | handler | handler | a few |
-> | 0x12 | (no handler) — a tree-update record, read by the analysis pass | Tree update | no handler | no handler | no handler | no handler | some |
+> | 0x00 | OpenTableFromTablePath | Table mgmt | handler | handler | handler | handler | all |
+> | 0x01 | RedoInsertRow | B+-tree core | handler | handler | handler | handler | all |
+> | 0x02 | RedoDeleteRow | B+-tree core | handler | handler | handler | handler | all |
+> | 0x03 | RedoUpdateRow | B+-tree core | handler | handler | handler | handler | all |
+> | 0x04 | RedoUpdateDataWithRoot | B+-tree core | handler | handler | handler | handler | all |
+> | 0x05 | RedoReparentTable | Table mgmt | handler | handler | handler | handler | ~84 % |
+> | 0x06 | RedoAllocate | Allocator | handler | handler | handler | handler | ~99 % |
+> | 0x07 | RedoFree | Allocator | handler | handler | handler | handler | all |
+> | 0x08 | RedoSetRangeState | Allocator | handler | handler | handler | handler | all |
+> | 0x09 | RedoSetRangeState (shared) | Allocator | handler | handler | handler | handler | ~45 % |
+> | 0x0A | RedoDuplicateExtents | Dedup/clone | handler | handler | handler | handler | ~48 % |
+> | 0x0B | RedoModifyStreamExtent | Stream | handler | handler | handler | handler | ~9 % |
+> | 0x0C | CmsStream::StripAllChecksums | Integrity | handler | handler | handler | handler | 2 test volumes |
+> | 0x0D | CmsBPlusTable::SetIntegrityInformation | Integrity | handler | handler | handler | handler | ~79 % |
+> | 0x0E | RedoSetParentId | Namespace | handler | handler | handler | handler | all |
+> | 0x0F | RedoDeleteTable (written by `DeleteTable`; the third and fourth Insider builds write a table deletion as 0x2D: the paragraph on 0x2D above) | Table mgmt | handler | handler | handler | handler | all |
+> | 0x10 | CmsBPlusTable::SetObjectRecordPayload | B+-tree core | handler | handler | handler | handler | all |
+> | 0x11 | RedoAddSchema | Schema | handler | handler | handler | handler | 4 test volumes |
+> | 0x12 | (no handler) — a tree-update record, read by the analysis pass | Tree update | no handler | no handler | no handler | no handler | ~54 % |
 > | 0x13 | RedoAddContainer | Container | handler | handler | handler | handler | none |
 > | 0x14 | RedoMoveContainer | Container | handler | handler | handler | handler | none |
 > | 0x15 | (no handler) | -- | no handler | no handler | no handler | no handler | none |
-> | 0x16 | no handler of its own: Windows 11 24H2 and the first Insider build read parse the value as a range and use it no further (the tool's name for it, `RedoSetRangeState (range variant)`, is unconfirmed) | Allocator | value parsed, not used | value parsed, not used | no handler | no handler | none |
+> | 0x16 | no handler of its own: Windows 11 24H2 and the first Insider build parse the value as a range and use it no further (the tool's name for it, `RedoSetRangeState (range variant)`, is unconfirmed) | Allocator | value parsed, not used | value parsed, not used | no handler | no handler | none |
 > | 0x17 | ERROR (NTSTATUS 0xC0000427, generic unhandled-opcode) | -- | refused | refused | refused | refused | none |
 > | 0x18 | RedoContainerCompaction | Container | handler | handler | handler | handler | none |
 > | 0x19 | RedoDeleteCompressionUnitOffsets | Compression | handler | handler | handler | handler | none |
-> | 0x1A | (no handler of its own) — `PerformRedo` inserts the row itself; the record is written by `InsertContainerCompressionHeaders`, and the second and the latest Insider builds read replay it with `RedoAddCompressionUnitOffsets` (the v3.4 handler's name) | Compression | handler | handler | handler | handler | none |
+> | 0x1A | (no handler of its own) — `PerformRedo` inserts the row itself; the record is written by `InsertContainerCompressionHeaders`, and the second, third and fourth Insider builds replay it with `RedoAddCompressionUnitOffsets` (the v3.4 handler's name) | Compression | handler | handler | handler | handler | none |
 > | 0x1B | RedoGhostExtents | Dedup/clone | handler | handler | handler | handler | none |
 > | 0x1C | RedoCompactionUnreserve | Container | handler | handler | handler | handler | none |
-> | 0x1D | CmsBPlusTable::UnlinkParentObjectId | Hard links | handler | handler | handler | handler | some |
-> | 0x1E | CmsTableSetBase::PrepareEntryForMerge | Table set | handler | handler | handler | handler | a few |
-> | 0x1F | RedoUpdateStreamSummary | Stream | handler | handler | handler | handler | every |
-> | 0x20 | CmsStream::UpdateStreamUserPayload | Stream | handler | handler | handler | handler | some |
-> | 0x21 | RedoStreamPersistFastRunInsertion | Stream | handler | handler | handler | handler | some |
+> | 0x1D | CmsBPlusTable::UnlinkParentObjectId | Hard links | handler | handler | handler | handler | ~11 % |
+> | 0x1E | CmsTableSetBase::PrepareEntryForMerge | Table set | handler | handler | handler | handler | 2 test volumes |
+> | 0x1F | RedoUpdateStreamSummary | Stream | handler | handler | handler | handler | all |
+> | 0x20 | CmsStream::UpdateStreamUserPayload | Stream | handler | handler | handler | handler | ~68 % |
+> | 0x21 | RedoStreamPersistFastRunInsertion | Stream | handler | handler | handler | handler | ~27 % |
 > | 0x22 | RedoTableSetSummaryUpdate | Table set | handler | handler | handler | handler | none |
 > | 0x23 | RedoTableSetShadowTreeUpdate | Table set | handler | handler | handler | handler | none |
-> | 0x24 | RedoTableSetCommitMerge | Table set | handler | handler | handler | handler | a few |
-> | 0x25 | Weak-reference purge of a table set: replayed through the table set's own handler (vtable +0x08); written by `LogRedoForWeakRefPurge`; the second and the latest Insider builds read name the handler `RedoTableSetWeakRefPurge` | Table set | handler | handler | handler | handler | none |
-> | 0x26 | RedoTableSetStrongRefMerge | Table set | handler | handler | handler | handler | a few |
-> | 0x27 | RedoSetDefaultCompressionParameters | Compression | handler | handler | handler | handler | some |
+> | 0x24 | RedoTableSetCommitMerge | Table set | handler | handler | handler | handler | 2 test volumes |
+> | 0x25 | Weak-reference purge of a table set: replayed through the table set's own handler (vtable +0x08); written by `LogRedoForWeakRefPurge`; the second, third and fourth Insider builds name the handler `RedoTableSetWeakRefPurge` | Table set | handler | handler | handler | handler | none |
+> | 0x26 | RedoTableSetStrongRefMerge | Table set | handler | handler | handler | handler | 2 test volumes |
+> | 0x27 | RedoSetDefaultCompressionParameters | Compression | handler | handler | handler | handler | ~9 % |
 > | 0x28 | CmsBlockRefcount::BreakWeakReferences | Dedup/clone | handler | handler | handler | handler | none |
-> | 0x29 | RedoDuplicateCluster | Dedup/clone | handler | handler | handler | handler | a few |
-> | 0x2A | RedoChangeRangeEncryptedState | Encryption | handler | handler | handler | handler | some |
-> | 0x2B | Strong-reference merge (single) of a table set: replayed through the table set's own handler (vtable +0x18); written by `LogRedoForStrongRefMergeSingle`; the second and the latest Insider builds read name the handler `RedoTableSetStrongRefMergeSingle` | Table set | handler | handler | handler | handler | none |
-> | 0x2C | (no handler on the Insider builds; refused on Windows 11 24H2) | -- | refused | no handler | no handler | no handler | none |
-> | 0x2D | RedoDeleteTable, as 0x0F (written by `DeleteTable` on the latest Insider build read, which no longer writes 0x0F) | Table mgmt | refused | refused | refused | handler | none |
+> | 0x29 | RedoDuplicateCluster | Dedup/clone | handler | handler | handler | handler | 3 test volumes |
+> | 0x2A | RedoChangeRangeEncryptedState | Encryption | handler | handler | handler | handler | ~12 % |
+> | 0x2B | Strong-reference merge (single) of a table set: replayed through the table set's own handler (vtable +0x18); written by `LogRedoForStrongRefMergeSingle`; the second, third and fourth Insider builds name the handler `RedoTableSetStrongRefMergeSingle` | Table set | handler | handler | handler | handler | none |
+> | 0x2C | (no handler on the first to fourth Insider builds; refused on Windows 11 24H2) | -- | refused | no handler | no handler | no handler | none |
+> | 0x2D | RedoDeleteTable, as 0x0F (written by `DeleteTable` on the third and fourth Insider builds, which no longer write 0x0F) | Table mgmt | refused | refused | refused | handler | none |
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -5926,11 +6047,15 @@ Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
 Was:
 
+> On every 3.14 build read, 0x17 returns NTSTATUS 0xC0000427 (the same generic unhandled-opcode error as an
 > out-of-range value). On 26100, 0x25 and 0x2B dispatch through the `CmsTableSetBase` v-table; Insider 29659 / 29683 call
+> handlers of their own (the names in the table), and the records' writers name the operation on both.
 
 Now:
 
-> out-of-range value). On Windows 11 24H2, 0x25 and 0x2B dispatch through the `CmsTableSetBase` v-table; the second and the latest Insider builds read call
+> On Windows 11 24H2 and the first to fourth Insider builds, 0x17 returns NTSTATUS 0xC0000427 (the same generic unhandled-opcode error as an
+> out-of-range value). On Windows 11 24H2, 0x25 and 0x2B dispatch through the `CmsTableSetBase` v-table; the second, third and fourth Insider builds
+> call handlers of their own (the names in the table), and the records' writers name the operation on both.
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -5950,11 +6075,18 @@ Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
 Was:
 
+> On the v3.4 volume measured, a **rename or a permanent delete carried no inline time**: the object's new `$SI`
+> followed as a *separate* `$SI`-update in the **next** log block, whose MACB timestamps sit at that block's offset
 > **+0x140** (6 of 6 events matched). This has not been checked on a 3.14 volume.
 
 Now:
 
-> **+0x140** (every event checked matched). This has not been checked on a 3.14 volume.
+> A **rename or a permanent delete carries no time of its own**: the object's new `$SI` follows as a *separate*
+> `$SI` update (a redo 0x04 record of the same object) in the **next** log record, and its times are read through that
+> record's own value offsets. Do not read them at a fixed offset of the next block: the entry header is 8 bytes longer
+> on logs an Insider build wrote, so the same offset lands on another of the four times there (on Created instead of
+> Modified). Checked against the change journal, in our tests, on logs written by Windows 10 and 11 (the 56-byte entry
+> header) and on logs an Insider build wrote.
 
 Kept only here.
 
@@ -5966,7 +6098,7 @@ Was:
 
 Now:
 
-> | DELETE | the object's **own B+-tree table is destroyed** (`RedoDeleteTable`: 0x0F; 0x2D on the latest Insider build read) | shown as `(object table destroyed)`. See "DELETE vs a row removal" below. |
+> | DELETE | the object's **own B+-tree table is destroyed** (`RedoDeleteTable`: 0x0F; 0x2D on the third and fourth Insider builds) and not rebuilt at its place in the same transaction (that is TABLE_REKEYED) | shown as `(object table destroyed)`. See "DELETE vs a row removal" below. |
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -5978,7 +6110,7 @@ Was:
 
 Now:
 
->   (`CmsEmbeddedComposite::Reparent` logs it so on the builds read: Windows 10 1803, Windows 11 24H2, the latest Insider build read).
+>   (`CmsEmbeddedComposite::Reparent` logs it so in Windows 10 1803, Windows 11 24H2 and the third Insider build).
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -6000,11 +6132,13 @@ Kept only here.
 
 Was:
 
+> (`RedoDeleteTable`), after a table-set commit merge (0x24, `RedoTableSetCommitMerge`) and after a value no build
 > dispatches (read on 26100.8115 and .9818, Insider 29574 and 29683, and 17134).
 
 Now:
 
-> dispatches (read on Windows 11 24H2, two Insider builds, and Windows 10 1803).
+> (`RedoDeleteTable`), after a table-set commit merge (0x24, `RedoTableSetCommitMerge`) and after a value the build does
+> not dispatch (read on Windows 11 24H2, the first and third Insider builds, and Windows 10 1803).
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -6052,7 +6186,7 @@ Was:
 
 Now:
 
-> **DELETE only when the object's own table is destroyed** (`RedoDeleteTable`: 0x0F; the latest Insider build read logs it as 0x2D;
+> **DELETE only when the object's own table is destroyed** (`RedoDeleteTable`: 0x0F; the third and fourth Insider builds log it as 0x2D;
 
 Also kept in: driver_register.md and redo_opcode_complete.md (the builds read).
 
@@ -6107,10 +6241,12 @@ Also kept in: the source the text names, where it names one.
 Was:
 
 > - 64-bit, issued above every live one; not reused after deletion on the volumes the Windows 11 (26100) and Insider
+>   drivers write (the exceptions, the Windows 10 1803 driver and a volume upgraded from 3.4, are below and in
 
 Now:
 
-> - 64-bit, issued above every live one; not reused after deletion on the volumes the Windows 11 24H2 and Insider
+> - 64-bit, issued above every live one; not reused after deletion on the volumes the Windows 11 24H2 drivers and the
+>   first three Insider builds write (the exceptions, the Windows 10 1803 driver and a volume upgraded from 3.4, are below and in
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6135,7 +6271,7 @@ Was:
 
 Now:
 
-> - **At mount**, the Windows 11 24H2 and Insider drivers reload the counter from the table's root data (below) and
+> - **At mount**, the Windows 11 24H2 drivers and the first three Insider builds reload the counter from the table's root data (below) and
 >   raise it to the table's largest key if that is higher (unless a volume state bit is set). The Windows 10 1803 driver stores nothing there and
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -6148,7 +6284,7 @@ Was:
 
 Now:
 
-> bytes). The Windows 11 24H2 and Insider drivers write the counter there at each checkpoint that follows a draw
+> bytes). The Windows 11 24H2 drivers and the first three Insider builds write the counter there at each checkpoint that follows a draw
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6172,7 +6308,7 @@ Was:
 
 Now:
 
-> - **OID density**: `present_OIDs / (max_OID - min_OID + 1)` -- fresh volumes are 100%; worked volumes show well under 100%
+> - **OID density**: `present_OIDs / (max_OID - min_OID + 1)` -- fresh volumes are 100%; worked volumes show between ~55 % and 80 % in our tests
 
 Kept only here.
 
@@ -6184,7 +6320,7 @@ Was:
 
 Now:
 
-> | Reused after deletion | Yes | **No** (the Windows 11 24H2 and Insider drivers; see OID Allocation for the Windows 10 1803 driver and the 3.4-upgrade case) |
+> | Reused after deletion | Yes | **No** (the Windows 11 24H2 drivers and the first three Insider builds; see OID Allocation for the Windows 10 1803 driver and the 3.4-upgrade case) |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6213,7 +6349,8 @@ Was:
 
 Now:
 
-> on every driver build with symbols (stored by the Windows 11 24H2 and Insider builds, not by Windows 10 1803) and on the test volumes
+> in Windows 10 1803, Windows 11 24H2 and the first three Insider builds (stored by Windows 11 24H2 and those Insider
+> builds, not by Windows 10 1803) and on the test volumes
 > (both copies; stored on every volume of 3.10 and later, zero on 3.4, 3.7 and 3.9); in the change journals measured, no
 > directory OID is issued twice. The 16-byte key, its high half 0, is measured on both copies of the same volumes, except one copy of one volume, whose
 > rows have another shape.
@@ -6326,10 +6463,12 @@ Also kept in: the source the text names, where it names one.
 Was:
 
 > The Windows 10 driver (build 17134) writes the 104-byte size as a constant and copies each root reference at that
+> size, whatever the digest length; no driver of ReFS 3.7 or 3.9 was read. The inner B+-tree rows on these volumes are
 
 Now:
 
 > The Windows 10 1803 driver writes the 104-byte size as a constant and copies each root reference at that
+> size, whatever the digest length; the Windows 11 21H2 and 22H2 drivers (formats 3.7 and 3.9) were not read for it. The inner B+-tree rows on these volumes are
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6419,8 +6558,8 @@ Was:
 
 Now:
 
-> more type 0x20 rows than names (seen on the volumes with moved records); elsewhere each row has a record beside it, except a few rows on damaged or
-> rebuilt volumes.
+> more type 0x20 rows than names (on two test volumes: 15 of 34 and 32 of 149 directories); elsewhere each row has a
+> record beside it, except 65 rows on two damaged or rebuilt test volumes.
 
 Kept only here.
 
@@ -6458,11 +6597,22 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> - An object created under an older format keeps its old id until it is opened on a volume of format 3.6 or later. The
+>   driver then moves its table to the current id: it rewrites the id, or re-keys the table's rows when the key format
+>   changed.
 > - So a volume upgraded from 3.4 to 3.14 holds both: on the upgraded volumes of the test corpus, 1,221 file records and
 >   199 directory own rows still carry an older id.
 
 Now:
 
+> - An object created under an older format keeps its old id until **a mount that is not write-protected** opens it on a
+>   volume of format 3.6 or later. The driver then moves its table to the current id: it rewrites the id, or re-keys the
+>   table's rows when the key format changed, and it writes no time (read on the Windows 11 24H2 driver; in our tests the converted directories kept their times and their rows'
+>   values byte for byte, and listing a directory converted that directory but not the directories listed in it). Only the new
+>   root page's checkpoint clock and, while the log holds it, the conversion's log record date it. In the driver's code
+>   (read on Windows 11 24H2 and the first Insider build; not tested on a write-protected device), a mount of a device
+>   that answers "write-protected" (a write blocker that does so, for example) converts nothing; by that reading a
+>   converted object's key form shows that a writable mount opened it after the upgrade, not that it was written to.
 > - So a volume upgraded from 3.4 to 3.14 holds both: on the upgraded volumes measured, file records and directory own
 >   rows still carry an older id.
 
@@ -6472,6 +6622,7 @@ Kept only here.
 
 Was:
 
+> - The roles: the mount's three slots (file, data stream, directory) set by format version in `RefsMountVolume`, on
 >   every driver build read (17134 to Insider 29683); the upgrade on open in `OpenRefsObjectForFcb` (26100.9444); 0x140 created for
 >   OID 0x530 by `RefsSecurityInitialize`, 0x150 / 0x160 by `InitializeVolumeInfoTable` / `InitializeReparseIndexTable` (26100.9444);
 >   0x110 / 0x120 / 0x170 used by 17134 only without the boot-sector flag 0x04.
@@ -6479,7 +6630,8 @@ Was:
 
 Now:
 
->   every driver build read (Windows 10 1803 to an Insider build); the upgrade on open in `OpenRefsObjectForFcb` (Windows 11 24H2); 0x140 created for
+> - The roles: the mount's three slots (file, data stream, directory) set by format version in `RefsMountVolume`, in
+>   Windows 10 1803, Windows 11 24H2 and the first Insider build; the upgrade on open in `OpenRefsObjectForFcb` (Windows 11 24H2); 0x140 created for
 >   OID 0x530 by `RefsSecurityInitialize`, 0x150 / 0x160 by `InitializeVolumeInfoTable` / `InitializeReparseIndexTable` (Windows 11 24H2);
 >   0x110 / 0x120 / 0x170 used by Windows 10 1803 only without the boot-sector flag 0x04.
 > - On disk: every record of the test volumes carries its format's id, the older ids
@@ -6593,7 +6745,7 @@ Was:
 
 Now:
 
-> `TrimPersistedEntries`, on every symbolled Windows 11 24H2 and Insider build held) and measured on every test volume of 3.10 and
+> `TrimPersistedEntries`, in Windows 11 24H2 and the first three Insider builds) and measured on every test volume of 3.10 and
 > later: schema 0xe130 at its root, two total rows per generation, the generation count in its root data, and 600-second
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -6624,7 +6776,7 @@ Was:
 
 Now:
 
-> Windows 11 driver, Windows 11 24H2 and Insider; the ReFS 3.4 driver reparents through another routine, whose
+> Windows 11 driver, Windows 11 24H2 and the first Insider build; the ReFS 3.4 driver reparents through another routine, whose
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6699,7 +6851,7 @@ Now:
 > rows on 4 KiB clusters, 27 on 64 KiB) and the byte-for-byte identical content are decoded from the disk: on every test
 > volume, both cluster sizes and both copies, the data rows concatenate to the same 65,536 entries; the count row reads
 > 65,536 wherever it was read. The pair's read order (OID 0x08 when both copies are good) was read on Windows 10 1803, Windows 11 24H2 and
-> Insider builds; on every volume measured both copies verify and hold equal rows.
+> the first Insider build; on every volume measured both copies verify and hold equal rows.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6709,11 +6861,17 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> **Source info.** refs.sys copies the flags from the handle into the record (`RefsMarkHandle` -> `RefsCommonWrite`
 > -> `RefsWriteUsnJournalChanges`, read on 26100.8115, 26100.9444 and Insider 29574). No corpus journal carries a
+> non-zero value, which shows that no process of the corpus set them, not that the field is unused.
 
 Now:
 
-> -> `RefsWriteUsnJournalChanges`, read on Windows 11 24H2 and an Insider build). No corpus journal carries a
+> **Source info.** In the driver's code, refs.sys copies the flags from the handle into the record (`RefsMarkHandle` ->
+> `RefsCommonWrite` -> `RefsWriteUsnJournalChanges`, read on Windows 11 24H2 and the first Insider build), and, as
+> Windows 11 24H2's code reads, a record keeps only the flags all its changes had. This reading is not confirmed on
+> disk: in our tests, writes through handles marked with `FSCTL_MARK_HANDLE` still left 0, and no journal we read
+> carries a non-zero value. So a 0 shows neither that no process marked its handle nor that the field is unused.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6759,11 +6917,30 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> A recreated journal is not proof of intent: the driver creates a journal through one control code only, 0x900E7
+> (`FSCTL_CREATE_USN_JOURNAL`, which `fsutil usn createjournal` sends), for any caller whose volume handle passes one
 > access check (`RefsCreateUsnJournal`, 26100.9444), so the recreation does not say which program asked. It does mean
+> **absence of a record in the journal is not evidence the operation did not happen**, and a
+> timeline built from it starts at the recreation, not at the volume's birth, apart from the earlier records that
+> survive (listed under the boundary statement).
 
 Now:
 
-> access check (`RefsCreateUsnJournal`, Windows 11 24H2), so the recreation does not say which program asked. It does mean
+> A restarted or re-created journal is not proof of intent: the driver creates a journal through one control code
+> only, 0x900E7 (`FSCTL_CREATE_USN_JOURNAL`, which `fsutil usn createjournal` sends), for any caller whose volume handle
+> passes one access check (`RefsCreateUsnJournal`, Windows 11 24H2), so the restart does not say which program asked,
+> and a restamp at a mount is the driver's own. It does mean **absence of a record in the journal is not evidence the
+> operation did not happen**, and a timeline built from it starts at the restart, not at the volume's birth, apart from
+> the earlier records that survive (listed under the boundary statement).
+>
+> ### Deleting the journal
+>
+> `fsutil usn deletejournal` deactivates the journal at once: each file's change not yet written to `$J` is dropped
+> without being written (read in the Windows 11 24H2 driver, not measured). The journal file is then deleted like any
+> file, or at its last close if it is still open. Nothing in that code clears its clusters, so its old records stay in
+> free space until the clusters are reused (not measured: one lab found nothing of a deleted journal). Windows also
+> deletes the journal by itself when its self-healing must destroy the journal's own file, and never creates a journal
+> again by itself.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6783,11 +6960,13 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+>   Object Table, but no directory holds a name for it, so it has no path either. On the same installation
 >   **about 4 % of the records**, under about a hundred such directories. Its remaining contents can still be read —
 
 Now:
 
->   **a small share of the records**, under about a hundred such directories. Its remaining contents can still be read —
+>   Object Table, but no directory holds a name for it, so it has no path either. On our one real installation
+>   **~4 % of the records**, under about a hundred such directories. Its remaining contents can still be read —
 
 Kept only here.
 
@@ -6893,6 +7072,8 @@ Now:
 > The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 > off these pages, in the project's records: `analysis/site_values.md` in the repository.
 >
+> <!-- findings: AP_CHJN_001, AP_CHJN_002, AP_CHJN_004, FS_OTBL_005, GN_ARCH_RA_002, MD_EFS_RA_001, MD_EFS_RA_002, MD_LK_RA_003, MD_LK_RA_004, MD_SF_RA_002, MD_SI_RA_013, MD_SI_RA_015, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_003, MD_USN_RA_004, MD_USN_RA_007, MD_USN_RA_008, MD_USN_RA_009, MD_USN_RA_010, MD_USN_SA_001, MD_USN_SA_003, MD_USN_SA_004, MD_USN_SA_005, MD_USN_SA_006, MD_USN_RA_011, MD_USN_RA_012 -->
+>
 
 Also kept in: the source the text names, where it names one.
 
@@ -6946,7 +7127,7 @@ Was:
 
 Now:
 
-> Windows 11 24H2 and Insider read it only when the flags at 0x2C carry 0x40, and use CRC64 otherwise; Windows 10 1803 never reads
+> Windows 11 24H2 and the first Insider build read it only when the flags at 0x2C carry 0x40, and use CRC64 otherwise; Windows 10 1803 never reads
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6970,7 +7151,7 @@ Was:
 
 Now:
 
-> | 6 | 0x40 | Native v3.10+ format: the drivers of Windows 11 24H2 read the checksum selector 0x2A only when it is set (Insider builds too) | v3.10 |
+> | 6 | 0x40 | Native v3.10+ format: the drivers of Windows 11 24H2 read the checksum selector 0x2A only when it is set (the first Insider build too) | v3.10 |
 
 Also kept in: master A.1c (flag 0x40).
 
@@ -7008,7 +7189,7 @@ Was:
 
 Now:
 
->   `InitializeVcbFromBootSector` (Windows 11 24H2 and Insider) does not read 0x2A and gives the volume CRC64; it also extracts
+>   `InitializeVcbFromBootSector` (Windows 11 24H2 and the first Insider build) does not read 0x2A and gives the volume CRC64; it also extracts
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -7021,7 +7202,7 @@ Was:
 
 Now:
 
-> - **Insider boot volume** (Insider builds are development builds): the Insider boot volume measured (the C: drive
+> - **Insider boot volume** (an Insider build is a development build): the Insider boot volume measured (the C: drive
 >   the machine booted from) also holds `00 00 00` at 0x00: the boot does not go through a jump in the VBR.
 
 Also kept in: master A.1 (row 0x00).
@@ -7117,7 +7298,12 @@ Was:
 
 Now:
 
->   (`RedoDeleteTable` — opcode 0x0f, and 0x2d on the latest Insider build read — shown `(object table destroyed)`). A row is a whole
+>   (`RedoDeleteTable` — opcode 0x0f, and 0x2d on the third and fourth Insider builds — shown `(object table destroyed)`)
+>   and the table is not rebuilt at its place in the same transaction. On a volume upgraded to ReFS 3.14, refs.sys
+>   rebuilds an old object's table with new keys and a new schema id when a mount that is not write-protected opens
+>   it: that payload is `TABLE_REKEYED` (`object table rebuilt in place, schema 0x190 → 0x1f0`), and the object is
+>   not deleted. Its time is the latest time of its other records, or none: the rebuild writes the object's data back
+>   with its earlier times, which do not date the row (a row left with no time is not on the timeline). A row is a whole
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -7170,7 +7356,7 @@ Was:
 
 Now:
 
-> | `HARDLINK_MACB_MISMATCH` | two names of one file disagree on Created ([above](#timestomp--timestamp-anomaly-detection)). Journal-independent; its absence means nothing | rare | **HIGH** |
+> | `HARDLINK_MACB_MISMATCH` | two names of one file disagree on Created ([above](#timestomp--timestamp-anomaly-detection)). Journal-independent; its absence means nothing | < 0.1 % (our tests) | **HIGH** |
 
 Kept only here.
 
@@ -7185,10 +7371,10 @@ Was:
 
 Now:
 
-> | `CHANGE_LATE` | change time post-dates create/modify | very common | MEDIUM **only without** `PRE_FORMAT` |
-> | `PRE_FORMAT` | created before this volume existed | very common | **INFO** (ambiguous — see below) |
-> | `CREATE_GT_MODIFY` | created after the last write | uncommon | **INFO** |
-> | `ROUND_TIMESTAMPS` | whole-second Created **and** Modified | rare | INFO alone; never lifts a tier |
+> | `CHANGE_LATE` | change time post-dates create/modify | ~1 % on lab volumes, ~90 % on the real installation (our tests) | MEDIUM **only without** `PRE_FORMAT` |
+> | `PRE_FORMAT` | created before this volume existed | ~1 % on lab volumes, ~45-93 % on the real installation (our tests) | **INFO** (ambiguous — see below) |
+> | `CREATE_GT_MODIFY` | created after the last write | ~1 % on lab volumes, ~5 % on the real installation (our tests) | **INFO** |
+> | `ROUND_TIMESTAMPS` | whole-second Created **and** Modified | ~0.1 % or less (our tests) | INFO alone; never lifts a tier |
 
 Kept only here.
 
@@ -7204,11 +7390,15 @@ Was:
 
 Now:
 
-> Measured: the two occur together on almost every file that carries `CHANGE_LATE`; `CHANGE_LATE` occurs **without**
-> `PRE_FORMAT` on a small fraction of the files carrying `CHANGE_LATE`, all on a real Windows installation. Read as
-> corroboration, the pair would flag about a fifth of the test files and nearly every file of that real Windows volume
-> at MEDIUM or above — a flag on almost every file of an installed system. Under these tiers that volume's reviewable
-> set is a few hundred HIGH and a few hundred MEDIUM rows, against more than a hundred thousand.
+> Measured: on the lab volumes the two always occur together. `CHANGE_LATE` occurs **without** `PRE_FORMAT` only on our
+> one real Windows installation: on its first capture on a few hundred files whose access control, name or hard links
+> changed after the installation (the journal records that operation for nearly all of them), on its second capture,
+> taken months later, on about half of the files, from one servicing operation over the component store whose journal
+> records were already overwritten. Read as corroboration, the pair would flag ~1 % of the lab volumes' files and
+> ~45-93 % of the real installation's at MEDIUM or above — a flag on most files of an installed system. Under these
+> tiers the first capture's reviewable set is a few hundred HIGH and a few hundred MEDIUM rows, against more than a
+> hundred thousand; on the second, that servicing operation puts about half of the files in MEDIUM, so a MEDIUM row
+> there is read with the other files changed in the same minutes.
 
 Kept only here.
 
@@ -7273,7 +7463,7 @@ Was:
 Now:
 
 > 4. **The checkpoint** (`checkpoint_select`): the driver's rule, read in Windows 10 1803, Windows 11 24H2
->    and Insider builds (`ReadLatestCheckpoint` with `ChooseCheckpointRecord`):
+>    and the first, second and third Insider builds (`ReadLatestCheckpoint` with `ChooseCheckpointRecord`):
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -7287,7 +7477,7 @@ Was:
 Now:
 
 >      tests apply (an offset plus a length is summed as each build sums it, `_chkp_sum`: wrapping at 32 bits in Windows 10 1803
->      and Windows 11 24H2; in 64 bits in Insider builds);
+>      and Windows 11 24H2; in 64 bits in the first Insider build);
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -7364,7 +7554,7 @@ Was:
 
 Now:
 
-> | the opcode tables | `PerformRedo`'s dispatch | Windows 10 1803, Windows 11 24H2, Insider builds |
+> | the opcode tables | `PerformRedo`'s dispatch | Windows 10 1803, Windows 11 24H2, the first to fourth Insider builds |
 > | `mlog_tail_check` | `MlLogOpenLog` (a log begun after another), the wrap of the data area | Windows 11 24H2 |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -7377,7 +7567,7 @@ Was:
 
 Now:
 
-> | Blocks without a record inside the volume's log are a finding; `mlog --stats` counts them | `mlog_interior_check`, `MLogSplit.own` | `mlog_tail_check` covers the newest record to the log end only: with most of its blocks zeroed below the newest record a log read clean |
+> | Blocks without a record inside the volume's log are a finding; `mlog --stats` counts them | `mlog_interior_check`, `MLogSplit.own` | `mlog_tail_check` covers the newest record to the log end only: with 4,096 of its 4,824 blocks zeroed below the newest record (a planted test) a log read clean |
 
 Kept only here.
 
@@ -7411,7 +7601,7 @@ Was:
 
 Now:
 
-> | `mlog --parse`, `mlog --csv`, `timeline` | An MLog row whose only time came from a record that rewrites part of a row (a file's inline bytes, its sizes), or from an inserted row that holds no record, has no time now, or the time of another of its records (a few rows, on few volumes) | Nothing, unless a script keyed on such a row's time |
+> | `mlog --parse`, `mlog --csv`, `timeline` | An MLog row whose only time came from a record that rewrites part of a row (a file's inline bytes, its sizes), or from an inserted row that holds no record, has no time now, or the time of another of its records (~0.03 % of ~900,000 rows in our tests, on five volumes) | Nothing, unless a script keyed on such a row's time |
 
 Kept only here.
 

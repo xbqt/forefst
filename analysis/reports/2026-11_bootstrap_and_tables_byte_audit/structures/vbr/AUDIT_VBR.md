@@ -20,7 +20,7 @@ changed**: the proposals below are for the review with the maintainer at the end
 New driver facts, each read twice (lead + independent) and measured where the corpus can:
 
 1. **+0x2A is one byte.** Master A.1 row `0x2A | 2 | Checksum algorithm selector | u16`. `InitializeVcbFromBootSector`
-   reads `*(byte *)(+0x2a)` (26100.9818 :61, Insider 29574 :61, 29683 :61); +0x2B has no reader or writer in the 21
+   reads `[+0x2a]` (u8; 26100.9818 :61, Insider 29574 :61, 29683 :61); +0x2B has no reader or writer in the 21
    functions; +0x2B = 0 on 124 of 124. Proposed: `0x2A | 1 | Checksum algorithm selector | u8` (status kept) and a row
    `0x2B | 1 | (not decoded) | u8 | 0 on 124 of 124; no reader or writer found | NOT_TESTED`. Static + disk; used at
    every mount whose flags carry 0x40.

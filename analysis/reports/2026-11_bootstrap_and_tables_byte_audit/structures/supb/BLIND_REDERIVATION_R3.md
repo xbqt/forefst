@@ -18,8 +18,8 @@ two levels of indirection that are themselves read out of the page:
    `CmsVolume::ComputeOrVerifySelfChecksumBlock` with:
    ```
    ComputeOrVerifySelfChecksumBlock(this, ctx, buf, page_size, &lcn_tuple,
-       *(ulong *)(buf + 0x78),      // blob OFFSET field, read from the page itself
-       *(ulong *)(buf + 0x7c),      // blob SIZE  field, read from the page itself
+       buf[+0x78] (u32),      // blob OFFSET field, read from the page itself
+       buf[+0x7c] (u32),      // blob SIZE  field, read from the page itself
        verify_flag)
    ```
    (`ReadSuperBlock` lines 235-238 of its file; `ValidateSuperBlock` lines 23-26 of
@@ -27,8 +27,8 @@ two levels of indirection that are themselves read out of the page:
    pair; the templated successor
    `ComputeOrVerifySelfChecksumBlock<struct_SmsSuperBlock>` (29574,
    `insider_67a922ae/winsider-refs.decomp.c:271635`, address `140118b94`) takes the
-   same two values packed into one 64-bit argument, `param_5 & 0xffffffff` =
-   offset, `param_5._4_4_` = size).
+   same two values packed into one 64-bit argument, `arg5 & 0xffffffff` =
+   offset, `arg5[+4] (u32)` = size).
 
    In every one of the 12 sampled copies, page bytes 0x78-0x7B = `d0 00 00 00` =
    **0xD0** — so the self-checksum blob's base (`_Dst`) is `page_base + 0xD0` on
@@ -36,12 +36,12 @@ two levels of indirection that are themselves read out of the page:
 
 2. Inside `ComputeOrVerifySelfChecksumBlock` (17134,
    `win10_e38fe4ac/refs_win10.decomp.c:53735`, address `1c002fa24`, line 60:
-   `p_Var1 = _Dst + 0x20;`; templated 29574 version, line 49/55:
+   `v1 = _Dst + 0x20;`; templated 29574 version, line 49/55:
    `_Dst + 0x20`), the blob's small header/control field sits at **blob+0x20**.
    `0xD0 + 0x20 = 0xF0` — this is exactly R3's start.
 
    The function reads this field as one 8-byte quantity
-   (`local_d8 = *(ulonglong *)p_Var1;`, 17134 line 81) spanning page bytes
+   (`tmp_d8 = [v1] (u64);`, 17134 line 81) spanning page bytes
    0xF0-0xF7, but only ever tests byte `blob+0x23` (page **0xF3**) and the dword
    `blob+0x24` (page **0xF4-0xF7**, a size, bounded `< 0x81` in the 17134 generic
    version / `<= 0x20` in the 29574 templated version). It never reads or tests
@@ -57,7 +57,7 @@ two levels of indirection that are themselves read out of the page:
    - 17134: `CmsCrc32<&Crc32C_Intrinsic,...,1>::InitChecksumBlob`
      (`win10_e38fe4ac/refs_win10.decomp.c:118179`, address `1c0066050`):
      ```
-     *(undefined4 *)param_3 = 0x8010000;
+     [arg3] (u32) = 0x8010000;
      ```
      This single instruction writes the 4 bytes `00 00 01 08` to blob+0x20..+0x23
      (page 0xF0-0xF3) as one hard-coded literal. The low 16 bits of that literal —
@@ -66,11 +66,11 @@ two levels of indirection that are themselves read out of the page:
    - 29574/29659/29683 (Insider): `CmsChecksum::InitSingleChecksumBlob`
      (`insider_67a922ae/winsider-refs.decomp.c:275888`, address `14011d6cc`):
      ```
-     *(undefined2 *)param_1 = 0;              // blob+0x20 (page 0xF0-0xF1) = 0   <- R3
-     *(CmsChecksum *)(param_1 + 2) = this[8];  // blob+0x22 (page 0xF2) = algorithm id
-     param_1[3] = (SmsChecksumBlob)0x8;        // blob+0x23 (page 0xF3) = 0x08
-     uVar1 = GetDigestSize(this);
-     *(ulong *)(param_1 + 4) = uVar1;          // blob+0x24 (page 0xF4-0xF7) = digest size
+     [arg1] (u16) = 0;              // blob+0x20 (page 0xF0-0xF1) = 0   <- R3
+     arg1[+2] = this[8];  // blob+0x22 (page 0xF2) = algorithm id
+     arg1[3] = 0x8;        // blob+0x23 (page 0xF3) = 0x08
+     v1 = GetDigestSize(this);
+     arg1[+4] (u32) = v1;          // blob+0x24 (page 0xF4-0xF7) = digest size
      ```
      Here the 2-byte zero-write at R3 is explicit and separate from its neighbours,
      rather than folded into one literal — the clearest statement in the code of

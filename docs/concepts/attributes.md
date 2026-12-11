@@ -83,7 +83,7 @@ code would sit.
 
 An attribute row's **key** tells a genuine row from noise, and it comes in two forms:
 
-- **The marker form**, written by a 3.7 or later driver: a 4-byte instance marker at `key+0x08`, the type code at
+- **The marker form**, written by a 3.7 to 3.14 driver: a 4-byte instance marker at `key+0x08`, the type code at
   `key+0x0C`.
   - `0x80000001`, **single-instance**: at most one per record.
   - `0x80000002`, **multi-instance**: zero or more per record.
@@ -219,8 +219,9 @@ The attribute copy cached in a name row that points to a backing (`value+0x40` o
 **incomplete, and occasionally divergent**:
 
 - it usually drops bits the backing carries, so it is a lower bound;
-- but not strictly: on a few dozen split names of the corpus it sets a bit the backing lacks, and that bit is
-  always the transient Archive bit 0x20.
+- but not strictly: on < 0.1 % of the split names in our tests it sets a bit the backing lacks, always the Archive
+  bit 0x20. The file's attributes were set through another of its names, which was then deleted; a name's copy is
+  refreshed only through the name a handle was opened by, so the remaining names kept the copy from before.
 
 A tool that reads the directory entry alone reports no extended attributes for some files that have them.
 
@@ -239,8 +240,8 @@ rest.
 A parser that reads only the node inside the value then finds nothing, and wrongly reports that the file has no
 attributes.
 
-Inside an embedded node, `key[0:8]` is the value's length as a little-endian u64, on nearly every row measured (a
-few hundred exceptions).
+Inside an embedded node, `key[0:8]` is the value's length as a little-endian u64, on every row the node lists in our
+tests. A slot past the node's row count is not a row and can hold anything.
 
 `key[8:]` repeating the start of the value (one buffer written once) is true **only of type 0x39 `$OBJ_LINK`**, on
 every 0x39 row counted. It does **not** hold for the other sub-record types, which are the majority: 0x80 `$DATA`,
@@ -281,7 +282,8 @@ parameters among them).
 - The sub-record types are a census of the embedded rows of the corpus. It is a lower bound: a set read in rows that
   moved to child pages can only add to it.
 - The driver's attribute-definition table (the one `RefsGetAttributeTypeCode` walks) was read from the binaries of
-  seven builds, Windows 10 1803 to an Insider build: the same table on all of them, except that Windows 10 1803 has no 0x39.
+  Windows 10 1803, Windows 11 24H2 and the first Insider build: the same table in each, except that Windows 10 1803 has
+  no 0x39.
 - The instance-marker scheme and the two key forms, the per-type value formats and the 12-byte prefix are decompiled
   (E2) and confirmed on disk (RD).
 - Type 0xF0 is created by `RefsSetupUsnJournal` (E2) and read on the volumes where the journal is active (RD).
@@ -291,9 +293,9 @@ parameters among them).
   registered findings. Two corpus volumes carry extended attributes on split records, both images of one real
   Windows installation: there the name rows' copy misses the bit for thousands of names. The only two bits that
   ever differ between the two copies are 0x40000 and the Archive bit 0x20, and 0x20 is the one that can go the other
-  way: set in the name row's copy while the backing lacks it, on a few size-matched split names.
-- The key rules: `key[0:8]` is the value length on nearly every embedded row; `key[8:]` is the start of the value on
-  every 0x39 row counted, and on no other type.
+  way: set in the name row's copy while the backing lacks it, on < 0.1 % of the size-matched split names in our tests.
+- The key rules: `key[0:8]` is the value length on every embedded row a node lists in our tests; `key[8:]` is the start of
+  the value on every 0x39 row counted, and on no other type.
 - No sub-record of type 0x50, 0x60, 0x70 or 0xA0 occurs in a user object: a census of every directory own row, file
   record and backing of the test volumes, in both key forms.
 - The multi-level embedded attribute tree and `$OBJECT_ID` not being supported are registered findings.

@@ -15,9 +15,9 @@ reason on the same line -- so every guess is visible and named, and a new one ca
 import io, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TOOLS = ["forefstdev/forefst.py", "forefstdev/refsanalysis.py"]
+TOOLS = ["forefstdev/forefst.py", "forefstdev/archive/refsanalysis-1.14.0/refsanalysis.py"]   # 1.14.3: archived
 if not os.path.isdir(os.path.join(ROOT, "forefstdev")):          # package / published layout
-    TOOLS = [t for t in ("forefst.py", "refsanalysis.py") if os.path.isfile(os.path.join(ROOT, t))]
+    TOOLS = [t for t in ("forefst.py", "archive/refsanalysis-1.14.0/refsanalysis.py") if os.path.isfile(os.path.join(ROOT, t))]
 
 PATTERNS = [
     (re.compile(r"\+\s*\w+\s*\*\s*(24|32)\b"),                   "index-form fixed stride (base + i * 24/32)"),

@@ -68,7 +68,7 @@ table before comparison. The `CmsKeyRules` class consults the Upcase Table for B
 comparisons in directory tables. At mount time, `CmsVolume::InitializeUpcaseTable` loads the table
 into memory from the failover pair (below): OID 0x08 when both copies are good. The driver reads the table in key
 order -- the name, the entry count, then the entries -- and builds a 65,536-entry array; on the Windows 11 24H2 driver
-any entry the table does not hold maps to itself. Insider builds (development builds; may change): the same.
+any entry the table does not hold maps to itself. The first Insider build (a development build): the same.
 
 ## Dual pair and shared schema
 
@@ -113,7 +113,7 @@ The logical-array shape (65,536 × 2-byte entries, 131,072 bytes, 973 non-identi
 rows on 4 KiB clusters, 27 on 64 KiB) and the byte-for-byte identical content are decoded from the disk: on every test
 volume, both cluster sizes and both copies, the data rows concatenate to the same 65,536 entries; the count row reads
 65,536 wherever it was read. The pair's read order (OID 0x08 when both copies are good) was read on Windows 10 1803, Windows 11 24H2 and
-Insider builds; on every volume measured both copies verify and hold equal rows.
+the first Insider build; on every volume measured both copies verify and hold equal rows.
 
 See [how this was verified](../methodology.md) to trace these statements to the exact images and measurements in
 `analysis/`; the case-sensitive directory statements are registered findings too.

@@ -1,68 +1,8 @@
-# refsanalysis win11refsmini.raw all   (refsanalysis.py 1.14.0; gen_corpus_samples.sh)
+# forefst win11refsmini.raw structure all   (forefst.py 1.14.3; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ==============================================================================
-  refsanalysis: summary
-==============================================================================
-
-==============================================================================
-ReFS Volume Summary
-==============================================================================
-  Image:              win11refsmini.raw
-  ReFS version:       3.14
-  Volume GUID:        d2f386c7-2a6c-491c-addf-8fd1c98ca1ce
-  Volume label:       minirefs
-  Volume size:        2080374784 bytes (1.9 GiB)
-  Cluster size:       4 KiB
-  Container size:     64 MiB
-  Checksum:           CRC64
-  Compression:        none
-
-------------------------------------------------------------------------------
-Checkpoint
-------------------------------------------------------------------------------
-  Virtual clock:      64
-  Copy in use:        LCN 0x13f8
-  Flags:              0x682
-  Containers mapped:  31
-
-------------------------------------------------------------------------------
-File System Content
-------------------------------------------------------------------------------
-  Directories:        11
-  Files:              9 (9 inline)
-  Names:              9 (one per file: no file is hard-linked)
-  Total file size:    254 bytes
-  Security descs:     12
-  Oldest timestamp:   2026-05-14T06:26:07.0499619Z
-  Newest timestamp:   2026-05-14T06:32:05.7353990Z
-
-------------------------------------------------------------------------------
-Global Root Tables
-------------------------------------------------------------------------------
-  Object ID Table                  24 rows
-  Medium Allocator                 15 rows
-  Container Allocator               2 rows
-  Schema Table                     29 rows
-  Parent-Child Table               12 rows
-  Object ID Table dup              24 rows
-  Block RefCount                    0 rows
-  Container Table                  31 rows
-  Container Table dup              31 rows
-  Schema Table dup                 29 rows
-  Container Index                   0 rows
-  Integrity State                   1 row
-  Small Allocator                   2 rows
-
-------------------------------------------------------------------------------
-MLog
-------------------------------------------------------------------------------
-  not read: `summary --mlog` or `summary -v` reads it (one pass over the log's data area);
-  `mlog` lists the log's records
-
-
-==============================================================================
-  refsanalysis: boot
+  structure boot
 ==============================================================================
 
 
@@ -81,7 +21,8 @@ Total sector count   0x18    00 00 3e 00 00 00 00 00                          40
 Bytes per sector     0x20    00 02 00 00                                      512                                                             
 Sectors per cluster  0x24    08 00 00 00                                      8 (cluster = 4 KiB)                                             
 Version              0x28    03 0e                                            3.14                                                            
-Checksum algorithm   0x2a    02 00                                            0x2 (CRC64)                                                     
+Checksum algorithm   0x2a    02                                               0x2 (CRC64)                                                     
+Not decoded          0x2b    00                                                                                                               
 Volume flags         0x2c    66 00 00 00                                      0x66 (WritableMount|HardLinksSupported|ChecksumSelectorRead|0x4)
 Reserved             0x30    00 00 00 00 00 00 00 00                                                                                          
 Volume serial        0x38    04 88 8b 4a a6 8b 4a 50                          0x504a8ba64a8b8804                                              
@@ -91,7 +32,7 @@ Reserved (trailing)  0x58    424 bytes                                        al
 
 
 ==============================================================================
-  refsanalysis: supb
+  structure supb
 ==============================================================================
 
 
@@ -104,7 +45,7 @@ Signature               0x0     53 55 50 42                                     
 Page header             0x0     53 55 50 42 02 00 00 00 00 00 00 00 cf ff c1 84 ...                                      
 Volume GUID             0x50    c7 86 f3 d2 6c 2a 1c 49 ad df 8f d1 c9 8c a1 ce      d2f386c7-2a6c-491c-addf-8fd1c98ca1ce
 GUID XOR (vol sig)         -                                                         0x84c1ffcf                          
-Superblock version      0x68    01 00 00 00 00 00 00 00                              1                                   
+Generation              0x68    01 00 00 00 00 00 00 00                              1                                   
 Checkpoint refs offset  0x70    c0 00 00 00                                          SUPB+0xc0                           
 Checkpoint refs count   0x74    02 00 00 00                                          2                                   
 Self-desc offset        0x78    d0 00 00 00                                          SUPB+0xd0                           
@@ -116,7 +57,7 @@ Self-desc length        0x7c    30 00 00 00                                     
 
 
 ==============================================================================
-  refsanalysis: chkp
+  structure chkp
 ==============================================================================
 
 
@@ -126,7 +67,8 @@ SHA-256: bc3fa8d545f2d38a7512f06b925e7f412ee54b6e087d1de8af8e54620a9a64aa (1 clu
 Field                       Offset  Raw bytes                            Interpreted                
 --------------------------  ------  -----------------------------------  ---------------------------
 Signature                   0x0     43 48 4b 50                          CHKP                       
-Page hdr version            0x4     02 00 00 00                          0x2                        
+Page hdr version            0x4     02                                   0x2                        
+Reserved                    0x5     00 00 00                                                        
 Volume signature            0xc     cf ff c1 84                          0x84c1ffcf                 
 Page header clock           0x10    40 00 00 00 00 00 00 00              64                         
 Self-block LCN              0x20    f8 13 00 00 00 00 00 00              0x13f8                     
@@ -162,133 +104,18 @@ Rollback-protection length  0xa0    00 00 00 00                          0 bytes
   2   Container Allocator          0x20      0x5aa00      0x22a00   MSB+ translated
   3   Schema Table                  0x1      0x50014       0x8014   MSB+ translated
   4   Parent-Child Table            0x3      0x11400       0x1400   MSB+ translated
-  5   Object ID Table dup           0x4      0x13400       0x3400   MSB+ translated
+  5   Object ID Table copy 2        0x4      0x13400       0x3400   MSB+ translated
   6   Block RefCount                0x5      0x5800c      0x2000c   MSB+ translated
   7   Container Table               0xb       0x4800       0x4800   MSB+ real (bootstrap)
-  8   Container Table dup           0xc       0x7c00       0x7c00   MSB+ real (bootstrap)
-  9   Schema Table dup              0x6      0x50018       0x8018   MSB+ translated
+  8   Container Table copy 2        0xc       0x7c00       0x7c00   MSB+ real (bootstrap)
+  9   Schema Table copy 2           0x6      0x50018       0x8018   MSB+ translated
   10  Container Index               0xe      0x50004       0x8004   MSB+ translated
   11  Integrity State               0xf      0x58008      0x20008   MSB+ translated
   12  Small Allocator              0x22       0x6200       0x6200   MSB+ real (bootstrap)
 
 
 ==============================================================================
-  refsanalysis: schema
-==============================================================================
-
-
-ReFS Schema Table
-
-------------------------------------------------------------------------------
-System table schemas (13 entries)
-------------------------------------------------------------------------------
-  TypeID   Name                                           u32[8]   SelfID
-  -----------------------------------------------------------------------
-  0xe010   Allocator Table                                 57360   0xe010
-  0xe030   Object ID Table                                     0   0xe030
-  0xe040   Parent-Child Table                                  0   0xe040
-  0xe060   Schema Table                                        0   0xe060
-  0xe080   Integrity State Table                               0   0xe080
-  0xe090   Upcase / Logfile Info Table                         0   0xe090
-  0xe0b0   Block RefCount Table                                0   0xe0b0
-  0xe0c0   Container Table                                     0   0xe0c0
-  0xe0d0   Trash Table                                         0   0xe0d0
-  0xe100   Container Index Table                               0   0xe100
-  0xe110   Read Cache Metadata                                 0   0xe110
-  0xe120   Candidate Table (Dirty Ranges)                      0   0xe120
-  0xe130   Heat Engine Persistence                             0   0xe130
-
-------------------------------------------------------------------------------
-Attribute table schemas (16 entries)
-------------------------------------------------------------------------------
-  TypeID   Name                                           u32[8]   SelfID
-  -----------------------------------------------------------------------
-  0x110    Directory Entry List                                1    0x110
-  0x120    File Stream                                         1    0x120
-  0x130    $FILE_NAME (dir entry)                              1    0x130
-  0x140    $FILE_NAME (long)                                   1    0x140
-  0x150    Volume Information                                  1    0x150
-  0x160    Reparse Index                                       1    0x160
-  0x170    Reparse Point                                       1    0x170
-  0x180    $DATA                                               1    0x180
-  0x190    schema of type 0x90                                 1    0x190
-  0x1a0    schema of type 0xa0                                 1    0x1a0
-  0x1b0    Stream Snapshot ($SNAPSHOT) (ReFS 3.7+)             1    0x1b0
-  0x1c0    $REPARSE_POINT (ReFS 3.7+)                          1    0x1c0
-  0x1d0    $EA_INFORMATION (ReFS 3.7+)                         1    0x1d0
-  0x1e0    $EA (ReFS 3.14+)                                    1    0x1e0
-  0x1f0    $UsnJrnl:$Max (ReFS 3.14+)                          1    0x1f0
-  0x200    $LOGGED_UTILITY_STREAM ($EFS) (ReFS 3.14+)          1    0x200
-
-==============================================================================
-  refsanalysis: objects
-==============================================================================
-
-
-ReFS Object ID Table
-
-Total objects: 24
-
-  OID      Name                             Root LCN
-  --------------------------------------------------
-  0x7      Upcase Table                      0x50020
-  0x8      Upcase Table                      0x5001c
-  0x9      Logfile Information Table         0x50078
-  0xa      Logfile Information Table         0x50074
-  0xd      Trash Table                       0x5007c
-  0x30     Session Activity Table            0x13a00
-  0x500    Volume Information                0x13800
-  0x501    Volume Information                0x10c04
-  0x520    FS Metadata                       0x12e00
-  0x530    Security Descriptor Stream        0x13c00
-  0x540    Reparse Point Index               0x12804
-  0x541    Reparse Point Index               0x10c00
-  0x600    Root Directory                    0x10804
-  0x701    Directory/File (0x701)            0x12a00
-  0x702    Directory/File (0x702)            0x10e00
-  0x703    Directory/File (0x703)            0x12e04
-  0x704    Directory/File (0x704)            0x12808
-  0x705    Directory/File (0x705)            0x10204
-  0x706    Directory/File (0x706)            0x10600
-  0x707    Directory/File (0x707)            0x10800
-  0x708    Directory/File (0x708)            0x12c00
-  0x709    Directory/File (0x709)            0x10a04
-  0x70a    Directory/File (0x70a)            0x11e00
-  0x70b    Directory/File (0x70b)            0x11800
-
-==============================================================================
-  refsanalysis: parentchild
-==============================================================================
-
-
-ReFS Parent-Child Table
-
-------------------------------------------------------------------------------
-Parent-Child Relationships
-------------------------------------------------------------------------------
-  Total entries:      12
-  Unique parents:     4
-  Unique children:    12
-  Unique OIDs:        13
-  Tree roots:         0x600
-
-  Parent         → Child            Parent Name               → Child Name
-  ----------------------------------------------------------------------------
-  0x600          → 0x520            Root Directory            → FS Metadata
-  0x600          → 0x701            Root Directory            → Dir/File (0x701)
-  0x600          → 0x702            Root Directory            → Dir/File (0x702)
-  0x600          → 0x703            Root Directory            → Dir/File (0x703)
-  0x600          → 0x70b            Root Directory            → Dir/File (0x70b)
-  0x702          → 0x705            Dir/File (0x702)          → Dir/File (0x705)
-  0x702          → 0x706            Dir/File (0x702)          → Dir/File (0x706)
-  0x702          → 0x707            Dir/File (0x702)          → Dir/File (0x707)
-  0x703          → 0x704            Dir/File (0x703)          → Dir/File (0x704)
-  0x707          → 0x708            Dir/File (0x707)          → Dir/File (0x708)
-  0x707          → 0x709            Dir/File (0x707)          → Dir/File (0x709)
-  0x707          → 0x70a            Dir/File (0x707)          → Dir/File (0x70a)
-
-==============================================================================
-  refsanalysis: containers
+  structure containers
 ==============================================================================
 
 ==============================================================================
@@ -325,42 +152,179 @@ Compression Configuration (from Container Table header)
 
 
 ==============================================================================
-  refsanalysis: files
+  structure objects
 ==============================================================================
 
-==============================================================================
-ReFS Directory Tree
-==============================================================================
-  Image:           win11refsmini.raw
-  ReFS version:    3.14
-  Cluster size:    4 KiB
-  Objects:         24
-  Start OID:       0x600
-  Start name:      Root Directory
 
-  Total entries:   20 (11 directories, 9 file names)
-  Files:           9 (9 inline)
-  Names:           9 (one per file: no file is hard-linked)
+ReFS Object ID Table
 
-  Type  ObjectRef  Data            Path
-  ------------------------------------------------------------
-  DIR   0x703:0x0                  $RECYCLE.BIN
-  DIR   0x704:0x0                  $RECYCLE.BIN/S-1-5-21-3829591975-2821165226-2477612932-1001
-  FILE  0x704:0x2  inline          $RECYCLE.BIN/S-1-5-21-3829591975-2821165226-2477612932-1001/desktop.ini
-  DIR   0x70b:0x0                  plusrienneva
-  FILE  0x70b:0x3  inline          plusrienneva/bat.txt
-  FILE  0x70b:0x5  inline          plusrienneva/hoho.txt
-  FILE  0x70b:0x2  inline          plusrienneva/xbpt.txt
-  DIR   0x701:0x0                  System Volume Information
-  FILE  0x701:0x19 inline          System Volume Information/FVE2.{8252fd17-a486-4ad4-b1ca-f4fe64d23218}
-  FILE  0x701:0x18 inline          System Volume Information/IndexerVolumeGuid
-  FILE  0x701:0x2  inline          System Volume Information/WPSettings.dat
-  DIR   0x702:0x0                  test
-  FILE  0x702:0x2  inline          test/ok.txt
-  DIR   0x705:0x0                  test/t1
-  DIR   0x706:0x0                  test/t2
-  DIR   0x707:0x0                  test/t3
-  DIR   0x708:0x0                  test/t3/ta
-  DIR   0x709:0x0                  test/t3/tb
-  DIR   0x70a:0x0                  test/t3/tc
-  FILE  0x70a:0x2  inline          test/t3/tc/hello.txt
+Total objects: 24
+
+  OID      Name                             Root LCN
+  --------------------------------------------------
+  0x7      Upcase Table                      0x50020
+  0x8      Upcase Table                      0x5001c
+  0x9      Logfile Information Table         0x50078
+  0xa      Logfile Information Table         0x50074
+  0xd      Trash Table                       0x5007c
+  0x30     Heat Engine Table                 0x13a00
+  0x500    Volume Information                0x13800
+  0x501    Volume Information                0x10c04
+  0x520    FS Metadata                       0x12e00
+  0x530    Security Descriptor Stream        0x13c00
+  0x540    Reparse Point Index               0x12804
+  0x541    Reparse Point Index               0x10c00
+  0x600    Root Directory                    0x10804
+  0x701    Directory (0x701)                 0x12a00
+  0x702    Directory (0x702)                 0x10e00
+  0x703    Directory (0x703)                 0x12e04
+  0x704    Directory (0x704)                 0x12808
+  0x705    Directory (0x705)                 0x10204
+  0x706    Directory (0x706)                 0x10600
+  0x707    Directory (0x707)                 0x10800
+  0x708    Directory (0x708)                 0x12c00
+  0x709    Directory (0x709)                 0x10a04
+  0x70a    Directory (0x70a)                 0x11e00
+  0x70b    Directory (0x70b)                 0x11800
+
+==============================================================================
+  structure schema
+==============================================================================
+
+
+ReFS Schema Table
+
+------------------------------------------------------------------------------
+System table schemas (13 entries)
+------------------------------------------------------------------------------
+  TypeID   Name                                           u32[8]   SelfID
+  -----------------------------------------------------------------------
+  0xe010   Allocator Table                                 57360   0xe010
+  0xe030   Object ID Table                                     0   0xe030
+  0xe040   Parent-Child Table                                  0   0xe040
+  0xe060   Schema Table                                        0   0xe060
+  0xe080   Integrity State Table                               0   0xe080
+  0xe090   Upcase / Logfile Info Table                         0   0xe090
+  0xe0b0   Block RefCount Table                                0   0xe0b0
+  0xe0c0   Container Table                                     0   0xe0c0
+  0xe0d0   Trash Table                                         0   0xe0d0
+  0xe100   Container Index Table                               0   0xe100
+  0xe110   Read Cache Metadata                                 0   0xe110
+  0xe120   Candidate Table (Dirty Ranges)                      0   0xe120
+  0xe130   Heat Engine Table                                   0   0xe130
+
+------------------------------------------------------------------------------
+Object and table schemas (16 entries)
+------------------------------------------------------------------------------
+  TypeID   Name                                           u32[8]   SelfID
+  -----------------------------------------------------------------------
+  0x110    File record table, older set (17134)                1    0x110
+  0x120    Data stream table, older set (17134)                1    0x120
+  0x130    Directory (the B+-tree of its names)                1    0x130
+  0x140    Security-descriptor table                           1    0x140
+  0x150    Volume-information table                            1    0x150
+  0x160    Reparse index                                       1    0x160
+  0x170    Directory own-row table, older set (17134)          1    0x170
+  0x180    File record table (format < 3.6)                    1    0x180
+  0x190    Directory own-row table (format < 3.6)              1    0x190
+  0x1a0    Data stream table (format < 3.11)                   1    0x1a0
+  0x1b0    Role not read (file-record shape)                   1    0x1b0
+  0x1c0    File record table (format 3.6-3.10)                 1    0x1c0
+  0x1d0    Directory own-row table (format 3.6-3.10)           1    0x1d0
+  0x1e0    File record table (format 3.11+)                    1    0x1e0
+  0x1f0    Directory own-row table (format 3.11+)              1    0x1f0
+  0x200    Data stream table (format 3.11+)                    1    0x200
+
+==============================================================================
+  structure parentchild
+==============================================================================
+
+
+ReFS Parent-Child Table
+
+------------------------------------------------------------------------------
+Parent-Child Relationships
+------------------------------------------------------------------------------
+  Total entries:      12
+  Unique parents:     4
+  Unique children:    12
+  Unique OIDs:        13
+  Tree roots:         0x600
+
+  Parent         → Child            Parent Name               → Child Name
+  ----------------------------------------------------------------------------
+  0x600          → 0x520            Root Directory            → FS Metadata
+  0x600          → 0x701            Root Directory            → Dir/File (0x701)
+  0x600          → 0x702            Root Directory            → Dir/File (0x702)
+  0x600          → 0x703            Root Directory            → Dir/File (0x703)
+  0x600          → 0x70b            Root Directory            → Dir/File (0x70b)
+  0x702          → 0x705            Dir/File (0x702)          → Dir/File (0x705)
+  0x702          → 0x706            Dir/File (0x702)          → Dir/File (0x706)
+  0x702          → 0x707            Dir/File (0x702)          → Dir/File (0x707)
+  0x703          → 0x704            Dir/File (0x703)          → Dir/File (0x704)
+  0x707          → 0x708            Dir/File (0x707)          → Dir/File (0x708)
+  0x707          → 0x709            Dir/File (0x707)          → Dir/File (0x709)
+  0x707          → 0x70a            Dir/File (0x707)          → Dir/File (0x70a)
+
+==============================================================================
+  structure allocators
+==============================================================================
+
+── Allocator Tables (schema 0xe010) — win11refsmini.raw ──
+  ReFS 3.14, cluster 4096 bytes, volume 507904 clusters (1.9 GiB)
+
+  Medium tier (root 1, table 0x21, pages via virtual LCNs; rows keyed by physical cluster)
+    rows: 15  (9 bitmap, 6 compact)
+    from rows:    span 507904 clusters   allocated 114952 (449.0 MiB)   not allocated 392952 (1.5 GiB)
+    from summary: span 507904 clusters   not allocated 392952 (1.5 GiB)   [agrees]
+
+  Container tier (root 2, table 0x20, pages via virtual LCNs; rows keyed by physical cluster)
+    rows: 2  (2 bitmap, 0 compact)
+    from rows:    span 32768 clusters   allocated 24 (96 KiB)   not allocated 32744 (127.9 MiB)
+    from summary: span 32768 clusters   not allocated 32744 (127.9 MiB)   [agrees]
+
+  Small tier (root 12, table 0x22, pages via real LCNs; rows keyed by physical cluster)
+    rows: 2  (2 bitmap, 0 compact)
+    from rows:    span 16396 clusters   allocated 12 (48 KiB)   not allocated 16384 (64 MiB)
+    from summary: span 16396 clusters   not allocated 16384 (64 MiB)   [agrees]
+
+  Volume capacity (from the Medium tier's persisted summary):
+    used 449.0 MiB of 1.9 GiB (22.6%), 1.5 GiB not allocated
+    (not Windows' free figure: Windows keeps part of it in reserve, which the volume does not record)
+
+==============================================================================
+  structure upcase
+==============================================================================
+
+
+ReFS Upcase Table
+
+------------------------------------------------------------------------------
+Upcase Table Summary
+------------------------------------------------------------------------------
+  Table name:              "Upcase Table"
+  Declared total entries:  65536
+  Data rows:               385
+  Total leaf rows:         387
+  Total data bytes:        131072 (128 KiB)
+  Row value sizes:         384 × 341 bytes + 1 × 128 bytes
+  Actual mapped entries:   65536
+  Coverage:                U+0000 to U+FFFF
+  Non-identity mappings:   973
+  Identity mappings:       64563
+
+
+==============================================================================
+  structure heat
+==============================================================================
+
+
+==============================================================================
+Image: win11refsmini.raw  (ReFS 3.14, 24 objects)
+==============================================================================
+  OID 0x30: PRESENT at VLCN 0x13a00 / PLCN 0x3a00
+  Total rows: 4
+  Generations: 1  (10-minute periods in which the volume had I/O)
+
+  Generation: 2026-05-14T06:33:00.3996066Z
+    Key +0x8: 0x0, 0x1, 0x14, 0x15

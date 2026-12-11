@@ -14,6 +14,9 @@ glossary.md), the sentences that carry one:
   build         a driver build number (17134, 22000, 22621, 26100 with or without its revision, the Insider 29574 /
                 29659 / 29683): the site names the Windows release
 
+1.14.3 (P8, the maintainer 2026-12-07): a share or count of the test corpus may stand on the site when its sentence says
+it is one -- "in our tests", "our test volumes", "on two test volumes", "our one real ... installation", "a planted
+test": the reader is told it is the project's tests, not a general rule (`SCOPED`; counts, not image names or builds).
 A sentence may stay when `site_values_allow.tsv` names it: page, kind, a fragment of the sentence, the reason (a row
 that matches nothing is itself a failure: a stale exemption). Matching joins hard wraps (the sentence splitter of
 check_retired_claims). Exit 1 on any unexplained sentence or stale row.
@@ -77,7 +80,7 @@ def kinds():
                                     r"streams|directories|names|backings|references|objects|keys|OIDs|transactions|updates|"
                                     r"extents|descriptors)\b", re.I)),
         ("image_name", re.compile(r"(?<![\w/.-])(?:" + "|".join(names) + r")(?![\w-])")),
-        ("build", re.compile(r"(?<![\w.])(?:17134|22000|22621|26100|29574|29659|29683)(?:\.\d{1,4})?(?![\w])")),
+        ("build", re.compile(r"(?<![\w.])(?:17134|22000|22621|26100|29574|29659|29683|29716)(?:\.\d{1,4})?(?![\w])")),
     ]
 
 
@@ -97,6 +100,12 @@ def load_allow():
     return rows
 
 
+# P8 (1.14.3): the words that scope a corpus value to the project's tests
+SCOPED = re.compile(r"\bin our tests\b|\bour (?:ReFS [0-9.]+ )?test (?:volumes?|logs?|files|images?)\b|\btest volumes?\b|"
+                    r"\btest images?\b|\bour one real\b|\bplanted test\b|\(our tests\)", re.I)
+SCOPABLE = ("n_of_m", "corpus_count", "census_count")
+
+
 def norm(s):
     return " ".join(s.split())
 
@@ -106,6 +115,7 @@ def scan():
     used = set()
     out = []
     ks = kinds()
+    scan.scoped = 0
     for path in pages():
         rel = os.path.relpath(path, DOCS)
         text = open(path, encoding="utf-8", errors="replace").read()
@@ -120,6 +130,9 @@ def scan():
                 if hit is not None:
                     used.add(hit)
                     continue
+                if kind in SCOPABLE and SCOPED.search(sent):
+                    scan.scoped += 1             # P8: the sentence says the value is our tests'
+                    continue
                 out.append((rel, ln, kind, norm(sent)))
     stale = [a for i, a in enumerate(allow) if i not in used]
     return out, stale
@@ -133,6 +146,9 @@ def self_test():
     clean = ["The key is the value's first 16 bytes.", "SHA-256 volumes use a 32-byte digest.",
              "[A first examination](first_examination.md), 3 of 6 · next", "On `win11refstestmftecmd` (a public sample) it reads 2."]
     bad = [k for k, t in plant.items() if not any(rx.search(t) for kk, rx in ks if kk == k)]
+    # P8: a scoped count is allowed by SCOPED, an unscoped one is not
+    if not SCOPED.search("The bit is set on 12 of 124 volumes in our tests.") or SCOPED.search(plant["n_of_m"]):
+        bad.append("SCOPED")
     bad += ["clean flagged: %r" % c for c in clean if any(rx.search(c) for _k, rx in ks)]
     print("site values self-test: %s" % ("PASS -- 4 planted kinds flagged, 4 controls clean" if not bad else "FAIL " + repr(bad)))
     return 1 if bad else 0
@@ -153,7 +169,8 @@ def main():
             print("   stale: %s %s %r" % (a["page"], a["kind"], a["fragment"][:80]))
         return 1
     print("site values: PASS -- every site page states its rules without corpus counts, image names or build lists "
-          "(%d allow-listed sentence(s), each with its reason)" % len(load_allow()))
+          "(%d allow-listed sentence(s), each with its reason; %d value(s) scoped \"in our tests\")"
+          % (len(load_allow()), scan.scoped))
     return 0
 
 

@@ -25,12 +25,12 @@ All 8 rows: key offset 0x10, key length 0x10, flags 0, **value offset 0x10**, va
 The value is a byte image of a region of the driver's in-memory container object (`SmsContainer`), which is how most of the code reaches it:
 
 - 26100.x / Insider: entry = `SmsContainer + 0x250`.
-  - `PersistNewContainer` inserts the row with key = value = `param_2 + 0x250` and value length `(this+0x18c + param_2+0x29c + 5) * 0x10`
+  - `PersistNewContainer` inserts the row with key = value = `arg2 + 0x250` and value length `(this+0x18c + arg2+0x29c + 5) * 0x10`
     (`X/PersistNewContainer/26100.9818.c:33,41`; the same in 8115/8521/8972/9444/9549/9711 and 29574/29659/29683).
-  - `PersistContainerCacheWorker` rewrites it the same way, `pSStack_a8 = local_d0 + 0x250` / `UpdateFailoverTableRow` (D9818:41853-41857).
-  - `CreateContainerForCache` loads it back with `memmove(pSVar10 + 0x250, pvVar12, (N+5)*0x10 + count*0x10)` (D9818:41093).
+  - `PersistContainerCacheWorker` rewrites it the same way, `pSStack_a8 = tmp_d0 + 0x250` / `UpdateFailoverTableRow` (D9818:41853-41857).
+  - `CreateContainerForCache` loads it back with `memmove(v10 + 0x250, v12, (N+5)*0x10 + count*0x10)` (D9818:41093).
   - So on these builds value+0x14 = `SmsContainer+0x264` and value+0x18 = `SmsContainer+0x268`.
-- 17134: entry = `SmsContainer + 0x90` (`local_b0 = local_res20 + 0x90`, length `N*16 + (+0xdc + 5)*0x10`, D17:31804-31807). So value+0x14 =
+- 17134: entry = `SmsContainer + 0x90` (`tmp_b0 = tmp_res20 + 0x90`, length `N*16 + (+0xdc + 5)*0x10`, D17:31804-31807). So value+0x14 =
   `+0xa4` and value+0x18 = `+0xa8`.
 - Cross-check on the bytes: value+0x4C (row 0x5C) = 1 in all 8 rows (the range count, `+0x29c` / `+0xdc`). With the value length
   `(N + 1 + 5) * 16`, N = 4 for 0xA0 and N = 8 for 0xE0. That puts the one range at value+0x50+N*16 = value+0x90 / +0xD0 (row 0xA0 / 0xE0),
@@ -51,29 +51,29 @@ The value is a byte image of a region of the driver's in-memory container object
 
 ### (a) Width and type
 
-R1 is a **u32 bit set**. Every access found is `*(uint *)(x + 0x264)` (26100.x, Insider) or `*(uint *)(x + 0xa4)` (17134), read-modify-written with
-`|`, `&`, or recomputed and stored whole. It is also read straight off the entry: `*(uint *)(param_2 + 0x14)` in `GetNumAllocatedForContainerEntry`
-(`X/GetNumAllocatedForContainerEntry/26100.9818.c:23`, the same in all 11 builds there), `*(uint *)(param_3 + 0x14)` in `UpsertHeatForUntrackedContainer`
-(D9818:248831), and `*(uint *)((longlong)pvStack_120 + 0x14)` on the raw row in `CreateContainerForCache` (D9818:~41049). A new in-memory container
+R1 is a **u32 bit set**. Every access found is `x[+0x264] (u32)` (26100.x, Insider) or `x[+0xa4] (u32)` (17134), read-modify-written with
+`|`, `&`, or recomputed and stored whole. It is also read straight off the entry: `arg2[+0x14] (u32)` in `GetNumAllocatedForContainerEntry`
+(`X/GetNumAllocatedForContainerEntry/26100.9818.c:23`, the same in all 11 builds there), `arg3[+0x14] (u32)` in `UpsertHeatForUntrackedContainer`
+(D9818:248831), and `tmp_120[+0x14] (u32)` on the raw row in `CreateContainerForCache` (D9818:~41049). A new in-memory container
 starts at 0: `SmsContainer::SmsContainer` does `memset(this + 0x250, 0, 0x58)` (D9818:152217); 17134 `RealRangeToContainerRange` does
-`memset(_Dst, 0, uVar6)` before building the row (D17:32183).
+`memset(_Dst, 0, v6)` before building the row (D17:32183).
 
 ### (b) Writers and readers, one bit at a time (only the bits seen in the 8 rows: 0, 9, 13, 14)
 
 **Bit 0 (0x1)**: seen in rows 2, 6 and 8.
-- Writer `CmsVolumeContainer::SetContainerStationary`. Only if bit 3 is clear: `if ((*(uint *)(local_28[0] + 0x264) & 8) == 0)`
-  (`X/SetContainerStationary/26100.9818.c:24`). Then `*(uint *)(local_28[0] + 0x264) = *(uint *)(local_28[0] + 0x264) | 1;` (:35) and the
+- Writer `CmsVolumeContainer::SetContainerStationary`. Only if bit 3 is clear: `if (([tmp_28[0] + 0x264] (u32) & 8) == 0)`
+  (`X/SetContainerStationary/26100.9818.c:24`). Then `[tmp_28[0] + 0x264] (u32) = [tmp_28[0] + 0x264] (u32) | 1;` (:35) and the
   dirty bit `[0x18] |= 1` (:36). Before that it passes the container's range to `CmsVolumeAnalyzer::UpdateStationaryContainersBitmap` (:31-32).
   With bit 3 set it returns -0x3fffff45 (0xC00000BB) (:40). The same body is in 17134 (`X/.../17134.c:27,39-41`, on +0xa4), all 26100 builds
   (identity group B) and 29574/29659/29683 (`X/.../29574.c:24,34-35`).
   - Unsafe variant, same test and same write: 17134 `SetContainerStationaryUnsafe` (D17:210145), 29574 (D29574:298687).
   - Inlined in undo replay: 26100.9818 `CommitUndoRecords` case 0x22, record type 1 (D9818:14656 bit-3 test, 14671-14672
-    `*(uint *)(local_res8 + 0x264) = *(uint *)(local_res8 + 0x264) | 1;`). 17134 `CommitUndoRecords` case 0x25, type 1, calls
+    `tmp_res8[+0x264] (u32) = tmp_res8[+0x264] (u32) | 1;`). 17134 `CommitUndoRecords` case 0x25, type 1, calls
     `SetContainerStationaryUnsafe` (D17:34750-34753).
-- Condition at the caller: `CmsVolume::PrePopulateSystemAllocator` walks the ranges of a system allocator (`param_2`) and, per container id, calls
-  `if (param_2[0x1ec] == (CmsAllocator)0x2) SetContainerStationary(...) else SetContainerHasGlobalTableData(...)` (D9818:209633-209637).
-  When it is asked to log instead, it writes an undo record 0x22 whose type field is `(param_2[0x1ec] == 2)` (D9818:209620-209629), which
-  replays to bit 0 for 1 and to bit 9 for 0. The same holds in 29574 (D29574:210126-210143, undo 0x23). In 17134 it branches on `param_3 == '\0'`
+- Condition at the caller: `CmsVolume::PrePopulateSystemAllocator` walks the ranges of a system allocator (`arg2`) and, per container id, calls
+  `if (arg2[0x1ec] == 0x2) SetContainerStationary(...) else SetContainerHasGlobalTableData(...)` (D9818:209633-209637).
+  When it is asked to log instead, it writes an undo record 0x22 whose type field is `(arg2[0x1ec] == 2)` (D9818:209620-209629), which
+  replays to bit 0 for 1 and to bit 9 for 0. The same holds in 29574 (D29574:210126-210143, undo 0x23). In 17134 it branches on `arg3 == '\0'`
   for bit 0 (D17:182664-182668). The two 26100.9818 callers pass the allocator at `CmsVolume+0xca0` (`PrePopulateCAA`, D9818:209415) and at
   `+0xca8` (`PrePopulateSAA`, D9818:209475). Which of the two carries byte `+0x1ec` == 2 was not traced (the byte is copied from the first byte of
   `SmsNewAllocatorParameters` in `CmsAllocator::CmsAllocator`, D9818:261880).
@@ -85,27 +85,27 @@ starts at 0: `SmsContainer::SmsContainer` does `memset(this + 0x250, 0, 0x58)` (
 
 **Bit 9 (0x200)**: seen in row 4.
 - Writer `CmsVolumeContainer::SetContainerHasGlobalTableData`. The structure matches bit 0's: requires bit 3 clear (`X/SetContainerHasGlobalTableData/26100.9818.c:24`),
-  calls `UpdateStationaryContainersBitmap` (:31-32), then `*(uint *)(local_28[0] + 0x264) = *(uint *)(local_28[0] + 0x264) | 0x200;` (:35);
-  0xC00000BB if bit 3 is set (:40). Present in 17134 (`X/.../17134.c:27,41-42`, `uVar4 | 0x200` on +0xa4), all 26100 builds and 29574-29683.
+  calls `UpdateStationaryContainersBitmap` (:31-32), then `[tmp_28[0] + 0x264] (u32) = [tmp_28[0] + 0x264] (u32) | 0x200;` (:35);
+  0xC00000BB if bit 3 is set (:40). Present in 17134 (`X/.../17134.c:27,41-42`, `v4 | 0x200` on +0xa4), all 26100 builds and 29574-29683.
   - Unsafe variant: 17134 D17:209955, 29574 D29574:298516.
   - Undo replay: 26100.9818 `CommitUndoRecords` case 0x22, type 0 (D9818:14628, 14643-14644); 17134 case 0x25, type 0 (D17:34745-34748).
 - Condition at the caller: the `else` branch of the same `PrePopulateSystemAllocator` test (allocator byte `+0x1ec` != 2 on 26100.9818/29574;
-  `param_3 != 0` on 17134).
+  `arg3 != 0` on 17134).
 - Clearer: none found.
 - Readers: the same set as bit 0 (each of the cited conditions tests `(x >> 9 & 1)` next to `(x & 1)`).
 
 **Bit 13 (0x2000)**: seen in rows 3, 5 and 7.
 - Writers (26100.x, Insider). Each one sets the bit **iff the container's allocated-cluster count is 0**:
-  - `CreateNewBaseContainerForCache`, only when `(*(uint *)(this + 0x78) & 8) != 0` (CmsVolumeContainer):
-    `uVar7 = ~-(uint)(_Var11 != 0) & 0x2000 | *(uint *)(pSVar10 + 0x264) & 0xffffdfff;` with `_Var11 = GetTotalAllocated(region)`
+  - `CreateNewBaseContainerForCache`, only when `(this[+0x78] (u32) & 8) != 0` (CmsVolumeContainer):
+    `v7 = ~-(v11 != 0) & 0x2000 | v10[+0x264] (u32) & 0xffffdfff;` with `v11 = GetTotalAllocated(region)`
     (D9818:274388-274391; D29574:337972-337974). In the other branch (bit 8 of +0x78 clear) R1 is not touched and value+0x20 receives the
     allocated count instead (D9818:274383-274386, 274397).
-  - `RefreshContainerAllocationStatusInContainerEntry`: `uVar4 = uVar2 & 0xffff9fff | ~-(uint)(local_res18[0] != 0) & 0x2000 | uVar4;`
+  - `RefreshContainerAllocationStatusInContainerEntry`: `v4 = v2 & 0xffff9fff | ~-(tmp_res18[0] != 0) & 0x2000 | v4;`
     (`X/RefreshContainerAllocationStatusInContainerEntry/26100.9818.c:50-51`). The count comes from an allocator walk when bit 3 is clear and
     `this+0x78 & 8` is set (:30), otherwise from value+0x20 (`+0x270`, :43). The same code is in all 11 builds of the export (8115-9974, 29574-29683).
-  - `PersistContainerCacheWorker`: `if (local_e8 == 0) uVar21 = 0x2000;` ... `*(uint *)(pSVar25 + 0x264) = uVar22;` (D9818:41632-41640, under
+  - `PersistContainerCacheWorker`: `if (tmp_e8 == 0) v21 = 0x2000;` ... `v25[+0x264] (u32) = v22;` (D9818:41632-41640, under
     `[0x19] & 0x10`; D29574:95744-95752).
-  - `CmsAllocator::MigrateNumAllocatedToMAA`: `uVar4 = ~-(uint)(_Var2 != 0) & 0x2000 | *(uint *)(param_4 + 0x14) & 0xffffdfff;` on the
+  - `CmsAllocator::MigrateNumAllocatedToMAA`: `v4 = ~-(v2 != 0) & 0x2000 | arg4[+0x14] (u32) & 0xffffdfff;` on the
     entry itself, from the allocator region's `GetTotalAllocated` (D9818:265355-265356). It is called per row by
     `MigrateNumAllocatedToAllocationStatusFlags` for rows with bit 3 clear (D9818:228424-228437), which at the end sets `this+0x78 |= 8`
     (D9818:228448). That routine runs from `PostRedoProcessing` when `(volume+0xd34 & 2) == 0`, the 16-bit value of bytes `volume+0x844:+0x845` is
@@ -113,19 +113,19 @@ starts at 0: `SmsContainer::SmsContainer` does `memset(this + 0x250, 0, 0x58)` (
 - Clearer: `MarkContainerFullyAllocatedIfNeeded` clears it when it sets bit 14 (`& 0xffffdfff`, `X/MarkContainerFullyAllocatedIfNeeded/26100.9818.c:41`;
   the same in all 26100 builds and in 29574/29659/29683).
 - 17134: **no writer and no reader found**. No access to +0xa4 with 0x2000, `>> 0xd`, or 0xffffdfff/0xffff9fff, and its
-  `MarkContainerFullyAllocatedIfNeeded` reports emptiness from value+0x20 instead (`*(bool *)param_6 = lVar2 == 0;`, `X/.../17134.c:34-36`).
-- Readers (26100.9818): `MarkContainerFullyAllocatedIfNeeded` returns it as `*param_6` (:50). `RotateContainers` refreshes, then refuses when bit 13
+  `MarkContainerFullyAllocatedIfNeeded` reports emptiness from value+0x20 instead (`[arg6] (u8) = v2 == 0;`, `X/.../17134.c:34-36`).
+- Readers (26100.9818): `MarkContainerFullyAllocatedIfNeeded` returns it as `*arg6` (:50). `RotateContainers` refreshes, then refuses when bit 13
   is set and `IsRegionDurablyFree` is false (D9818:230375-230380). `GenerateHeatKeyAndData` and `UpsertHeatForUntrackedContainer` skip a container
   with bit 13 (D9818:246409, 248831). `PersistContainerCacheWorker` sets bit 8 when bit 13 is set and the range area is not all zero (D9818:41756-41763).
 
 **Bit 14 (0x4000)**: seen in rows 4, 6 and 8.
 - Writers (26100.x, Insider). Each one sets the bit **iff allocated count == R2, or free count == 0**:
-  - `CreateNewBaseContainerForCache` (same `+0x78 & 8` branch): `= ~-(uint)(_Var11 != 0) & 0x4000 | uVar7 & 0xffffbfff;` with
-    `_Var11 = GetTotalFree(region)` (D9818:274392-274393; D29574:337975-337976).
-  - `RefreshContainerAllocationStatusInContainerEntry`: `if (local_res18[0] == *(int *)(param_2 + 0x268)) uVar4 = 0x4000;`
+  - `CreateNewBaseContainerForCache` (same `+0x78 & 8` branch): `= ~-(v11 != 0) & 0x4000 | v7 & 0xffffbfff;` with
+    `v11 = GetTotalFree(region)` (D9818:274392-274393; D29574:337975-337976).
+  - `RefreshContainerAllocationStatusInContainerEntry`: `if (tmp_res18[0] == arg2[+0x268] (u32)) v4 = 0x4000;`
     (`X/.../26100.9818.c:47-48`, all 11 builds).
-  - `PersistContainerCacheWorker`: `if (local_e8 == *(int *)(pSVar25 + 0x268)) uVar22 = 0x4000;` (D9818:41636-41637; D29574:95748).
-  - `MigrateNumAllocatedToMAA`: `if (_Var2 == *(__uint64 *)(pSVar5 + 8)) uVar3 = 0x4000;`, which compares the region's allocated count with region+8
+  - `PersistContainerCacheWorker`: `if (tmp_e8 == v25[+0x268] (u32)) v22 = 0x4000;` (D9818:41636-41637; D29574:95748).
+  - `MigrateNumAllocatedToMAA`: `if (v2 == v5[+8] (u64)) v3 = 0x4000;`, which compares the region's allocated count with region+8
     (D9818:265357-265361).
   - `MarkContainerFullyAllocatedIfNeeded` sets it unconditionally once its early exits are passed: `| 0x4000` (`X/.../26100.9818.c:40`). The early
     exits are bit 13 set with `[0x19] & 0x10` clear in allocator mode (:35), or value+0x20 == 0 in count mode (:28-29). In count mode it first stores
@@ -161,7 +161,7 @@ Conclusion: R1 (value 0x14..0x17) is a u32 set of per-container flags, read and 
 29574/29659/29683; whole-program search only on 17134, 26100.9818 and 29574). Of the bits seen:
 - **Bit 0 (0x1)** and **bit 9 (0x200)** are set once each (no clearer found) by `SetContainerStationary` and `SetContainerHasGlobalTableData` (or
   their undo replays and Unsafe variants), only while bit 3 is clear. Each also marks the container's range in the volume analyzer's stationary-containers
-  bitmap. Which bit is set depends on the system allocator being pre-populated (byte `+0x1ec` == 2 gives bit 0 on 26100.9818/29574; `param_3 == 0`
+  bitmap. Which bit is set depends on the system allocator being pre-populated (byte `+0x1ec` == 2 gives bit 0 on 26100.9818/29574; `arg3 == 0`
   gives bit 0 on 17134). Both bits exclude the container from rotation, compaction, heat tracking and reservation.
 - **Bit 13 (0x2000)** = the container's allocated-cluster count is 0, and **bit 14 (0x4000)** = the allocated count equals R2 (free count 0). Both are
   computed by `CreateNewBaseContainerForCache`, Refresh, `PersistContainerCacheWorker` and `MigrateNumAllocatedToMAA`; `MarkContainerFullyAllocatedIfNeeded`
@@ -177,43 +177,43 @@ The 8 rows fit this reading: 6 rows in allocator mode with exactly one of 13/14,
 
 ### (a) Width and type
 
-- **26100.x and Insider: u32.** Written `*(undefined4 *)(pSVar10 + 0x268)` and read `*(uint *)` / `*(int *)(x + 0x268)` or `*(uint *)(param_3 + 0x18)`
+- **26100.x and Insider: u32.** Written `v10[+0x268] (u32)` and read `*` / `x[+0x268] (u32)` or `arg3[+0x18] (u32)`
   on the entry. No access to value+0x1C..0x1F (`+0x26c`) was found in any container function of 26100.9818 or 29574 (the `+0x26c` hits are other
   structures). The constructor zeroes it (D9818:152217 memset of +0x250..+0x2A7), and a reload copies whatever the disk holds.
-- **17134: u64 over value 0x18..0x1F.** Written `_Dst[3] = uVar11;` with `_Dst` a `__uint64 *` (D17:32199). Read
-  `lVar2 = *(longlong *)(local_res8 + 0xa8);` (D17:34363).
+- **17134: u64 over value 0x18..0x1F.** Written `_Dst[3] = v11;` with `_Dst` a `__uint64 *` (D17:32199). Read
+  `v2 = tmp_res8[+0xa8] (u64);` (D17:34363).
 - The 8 rows have value+0x1C..0x1F = 0, so both widths give the same numbers here.
 
 ### (b) Writers and readers
 
 Writers:
-- 26100.9818 `CreateNewBaseContainerForCache`: `*(undefined4 *)(pSVar10 + 0x268) = *(undefined4 *)(*(longlong *)(this + 8) + 0x54);` (D9818:274401).
-  The value is copied to `+0x28c` on the SMR path (D9818:274407). 29574 is the same: `uVar10 = *(undefined4 *)(*(longlong *)(this + 8) + 0x54);` ...
-  `*(undefined4 *)(pSVar11 + 0x268) = uVar10;` (D29574:337983, 337986). No other writer of +0x268 was found in either build, apart from the
+- 26100.9818 `CreateNewBaseContainerForCache`: `v10[+0x268] (u32) = [this[+8] (u64) + 0x54] (u32);` (D9818:274401).
+  The value is copied to `+0x28c` on the SMR path (D9818:274407). 29574 is the same: `v10 = [this[+8] (u64) + 0x54] (u32);` ...
+  `v11[+0x268] (u32) = v10;` (D29574:337983, 337986). No other writer of +0x268 was found in either build, apart from the
   whole-value reload `memmove` (D9818:41093).
-- The source `CmsVolume+0x54` is set only by `CmsVolume::SetClustersPerContainer(param_1)`: `*(int *)(this + 0x50) = iVar1;` (the count of trailing zero
-  bits of param_1) and `*(ulong *)(this + 0x54) = param_1;` (D9818:212541-212542; D29574:281676).
-  - `UpdateContainerSizeIfNeeded` calls it when +0x54 is still 0, with `uVar1 = 0x4000000` unless volume flag `+0xd34 & 0x800000` is set (then the
-    passed size): `SetClustersPerContainer(this,(ulong)(uVar1 / *(uint *)(this + 0x44)))` (D9818:132709-132714; D29574:188494-188498).
-  - `CmsVolume+0x44 = 1 << param_2` and `+0x40 = param_2` (constructor, D9818:202335-202336). +0x40 is the shift the code uses to turn an LCN
+- The source `CmsVolume+0x54` is set only by `CmsVolume::SetClustersPerContainer(arg1)`: `this[+0x50] (u32) = v1;` (the count of trailing zero
+  bits of arg1) and `this[+0x54] (u32) = arg1;` (D9818:212541-212542; D29574:281676).
+  - `UpdateContainerSizeIfNeeded` calls it when +0x54 is still 0, with `v1 = 0x4000000` unless volume flag `+0xd34 & 0x800000` is set (then the
+    passed size): `SetClustersPerContainer(this,(v1 / this[+0x44] (u32)))` (D9818:132709-132714; D29574:188494-188498).
+  - `CmsVolume+0x44 = 1 << arg2` and `+0x40 = arg2` (constructor, D9818:202335-202336). +0x40 is the shift the code uses to turn an LCN
     into bytes (e.g. D9818:248836), so +0x44 is bytes per cluster.
   - Other callers: `InitializeStorageTier`, from the SMR band size (D9818:207096), and `MsInitializeVolume`, from a passed size (D9818:196430).
-- 17134 `CmsVolumeContainer::RealRangeToContainerRange`, when it creates a container row: `_Dst[3] = uVar11` (D17:32199). Here `uVar11` is
-  `(ulonglong)uVar12` with `uVar12 = *(uint *)(volume + 0x50)` when no id is passed (D17:32162-32163). If an id is passed, `uVar11 = param_3[1]`, the
+- 17134 `CmsVolumeContainer::RealRangeToContainerRange`, when it creates a container row: `_Dst[3] = v11` (D17:32199). Here `v11` is
+  `v12` with `v12 = volume[+0x50] (u32)` when no id is passed (D17:32162-32163). If an id is passed, `v11 = arg3[1]`, the
   requested range length (D17:32175). In both cases the same value is the length of the range written at value+0x50+N*16 (D17:32201-32207). The 17134
   `SetClustersPerContainer` stores the count at +0x50 (D17:55038-55039). Its `UpdateContainerSizeIfNeeded` passes `0x4000000` (`0x10000000` when
   `+0xb5c & 0x800000`) divided by +0x44 (D17:46399-46402).
 
 Readers (each one uses R2 as the container's capacity in clusters):
-- `RefreshContainerAllocationStatusInContainerEntry` sets bit 14 iff the allocated count `== *(int *)(param_2 + 0x268)` (`X/.../26100.9818.c:47`; all 11 builds).
-  `PersistContainerCacheWorker` does the same (D9818:41636; D29574:95748), and so does its split-off tail `FUN_1401c5f26` (D9818:374288).
-- `PinContainerRange`: `uVar2 = *(uint *)(pSVar13 + 0x268);` with `lVar6 = container_id << (+0x50 + 1)`, then
-  `if (lVar6 + uVar2 < end) param_5[1] = (lVar6 - start) + uVar2;`. It clips a range to the container's span (D9818:14983-14992; D29574:93302-93311).
+- `RefreshContainerAllocationStatusInContainerEntry` sets bit 14 iff the allocated count `== arg2[+0x268] (u32)` (`X/.../26100.9818.c:47`; all 11 builds).
+  `PersistContainerCacheWorker` does the same (D9818:41636; D29574:95748), and so does its split-off tail `func@1401c5f26` (D9818:374288).
+- `PinContainerRange`: `v2 = v13[+0x268] (u32);` with `v6 = container_id << (+0x50 + 1)`, then
+  `if (v6 + v2 < end) arg5[1] = (v6 - start) + v2;`. It clips a range to the container's span (D9818:14983-14992; D29574:93302-93311).
   17134 does the same with the u64 (D17:34363-34372).
-- `GenerateHeatKeyAndData`: `(uint)(iVar3 * 100) / *(uint *)(lVar5 + 0x268)` (D9818:246455; D29574:313519). `UpsertHeatForUntrackedContainer`:
-  `(local_res8[0] * 100) / *(uint *)(param_3 + 0x18)`, where `local_res8[0]` is the allocated count from `GetNumAllocatedForContainerEntry` (D9818:248827-248839).
+- `GenerateHeatKeyAndData`: `(v3 * 100) / v5[+0x268] (u32)` (D9818:246455; D29574:313519). `UpsertHeatForUntrackedContainer`:
+  `(tmp_res8[0] * 100) / arg3[+0x18] (u32)`, where `tmp_res8[0]` is the allocated count from `GetNumAllocatedForContainerEntry` (D9818:248827-248839).
   Both compute a percentage of R2.
-- `CanCompactCompressContainer`: compaction is allowed only if `(int)allocated != *(int *)(lVar1 + 0x268)` (or other conditions), i.e. not full (D9818:273503; D29574:337277).
+- `CanCompactCompressContainer`: compaction is allowed only if `allocated != v1[+0x268] (u32)` (or other conditions), i.e. not full (D9818:273503; D29574:337277).
 
 ### (c) The 8 rows against this reading
 
@@ -224,7 +224,7 @@ Readers (each one uses R2 as the container's capacity in clusters):
   places, and `GetContainerRangesCountFromContainerEntry`'s sum of range lengths (`X/GetContainerRangesCountFromContainerEntry/26100.9818.c:18-25`), which
   for one range equals R2.
 - Each range start is a multiple of R2 on 8/8 rows (0x70000 = 0x1C*0x4000, 0x18000 = 6*0x4000, 0x64000 = 0x19*0x4000, 0x20000 = 8*0x4000,
-  0xE8CC00 = 0x3A33*0x400, 0x4000 = 0x10*0x400). This fits a container size that is a power of two: 17134 aligns the start with `(int)-uVar12 & *param_3`, D17:32164.
+  0xE8CC00 = 0x3A33*0x400, 0x4000 = 0x10*0x400). This fits a container size that is a power of two: 17134 aligns the start with `-v12 & *arg3`, D17:32164.
 - R2 does not change with the fill state: it is the same in empty (bit 13 / count 0) and full (bit 14 / count 0x4000) rows. On count-mode row 2 the stored
   allocated count (value+0x20 = 0x4000) equals R2, which is the full condition of Refresh's test.
 

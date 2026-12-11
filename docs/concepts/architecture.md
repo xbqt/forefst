@@ -133,7 +133,7 @@ transactions, and checkpoint commits. Tier 3 *is* the lower (Minstore) layer; ti
 
 A single `CreateFile` makes all three tiers visible at once, and shows the upper layer building the rows
 that the lower layer ultimately stores and commits. The tree is read from the Windows 11 driver `refs.sys`
-Windows 11 24H2 (the latest build read with Microsoft's symbols): each line is a call that the function above it
+Windows 11 24H2 (the update named at the top of each tree): each line is a call that the function above it
 makes in that build's code. The calls are not shown in the order they run, and only those that matter here are shown.
 
 ```text
@@ -252,13 +252,13 @@ the two metrics measure different things and must not be confused. The
 
 ## Evidence
 
-- **PDB symbols and decompilation** across the v3.4, v3.14 and Insider builds confirm the two-layer model, the
+- **PDB symbols and decompilation** of Windows 10 1803 (v3.4), Windows 11 24H2 (v3.14) and the first Insider build confirm the two-layer model, the
   namespace partition, the Minstore API method ownership and the three-tier dispatch path.
 - **The file-creation and file-move call trees** are read on Windows 11 24H2, every line a call that build's decompiled
   code makes (Microsoft's symbols); the create's entry, `RefsFsdCreate` calling `RefsCommonCreate`, is the same on
   an Insider build.
 - **Catalog-verified** class and method ownership: `FindRow`/`InsertRow`/`DeleteRow`/`UpdateRow` belong to `CmsTable`
-  (no `ModifyRow` in any build), checkpoint ops live on `CmsVolume` with no `CmsVolumeCheckpoint`, and log I/O is
+  (no `ModifyRow` in Windows 10 1803, Windows 11 24H2 or the first to fourth Insider builds), checkpoint ops live on `CmsVolume` with no `CmsVolumeCheckpoint`, and log I/O is
   `CmsLogRedoQueue`/`CmsTxMemLog` with no `CmsLogFile`.
 - **On disk:** the B+-tree storage model and container translation are confirmed across the corpus.
 - **The object-table schema growth** (12 → 16, 18 distinct) is confirmed both in the driver and on disk — the driver's

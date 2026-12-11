@@ -10,7 +10,7 @@ A deleted object is reparented into this table for deferred background cleanup o
   5,000 rows together.
 
 Otherwise `RefsDeleteAllMinstoreStreams` and `RefsDeleteObject` delete it in place, in the same transaction (the
-Windows 11 driver, Windows 11 24H2 and Insider; the ReFS 3.4 driver reparents through another routine, whose
+Windows 11 driver, Windows 11 24H2 and the first Insider build; the ReFS 3.4 driver reparents through another routine, whose
 condition is not read).
 
 On a lab volume that deleted six objects together -- a 1 MiB file, a 100 B file, a file with three small named
@@ -23,8 +23,8 @@ While a row is there, the object's data and metadata are still in place.
 
 The key is the deleted object's own **reference**, the 16 bytes the driver keeps for it and reports, packed, as its
 Windows file id: `CmsTrashTable::AddFileTable` reparents the object's table under the Trash table with this key, and
-the file and directory delete paths build it from the same two words of the object (the Windows 11 driver and Insider,
-read twice). For a **file** it is {u64 ordinal, u64 directory}, its FileRef; for a **directory** it is {0, its own
+the file and directory delete paths build it from the same two words of the object (the Windows 11 driver and the first Insider
+build, read twice). For a **file** it is {u64 ordinal, u64 directory}, its FileRef; for a **directory** it is {0, its own
 OID}, the form by which the driver itself tells a directory from a file. In the `ObjectRef` form the tool uses, the
 key reads `<+0x08>:<+0x00>`: `0x70b:0x2` for a file, `0x705:0x0` for a directory. The value carries the object's
 record as its directory held it: on the removed rows the corpus holds (three files, below), the file's record, with

@@ -16,7 +16,7 @@ import test_1132_red_mlog_chkp as MC                     # noqa: E402
 import forefst as F                                      # noqa: E402
 
 SAMPLE = "step5/win11refstestmftecmd.raw"
-REFSANALYSIS = os.path.join(REPO, "refsanalysis.py")
+REFSANALYSIS = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")
 
 
 def _copies(p):

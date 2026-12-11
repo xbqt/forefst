@@ -46,6 +46,12 @@ The census scripts read the project's test images. 39 of those images are publis
 ([10.5281/zenodo.24747110](https://doi.org/10.5281/zenodo.24747110)); the list is in
 [`../../test_images.md`](../../test_images.md). The census outputs are not included.
 
+Where a record quotes the driver, the quote is in the project's notation, not the decompiler's: an offset as
+`X[+0x10]` with its width, an argument as `arg2`, a local as `v9`; the line or function cited is the reference.
+Two of the auditor's reports in `auditor/` (`forefst-1.14.2-byte-audit-review.md`, `forefst-1.14.2-answers-check.md`)
+are the versions the auditor revised for publication on 2026-12-04, each with a dated line saying so; a hash that another
+record gives for them is the hash of the copy first sent.
+
 The records keep the paths of the working folder they were written in (`analysis/reports/v1.14.2/` of the project's
 workspace). A path such as `../census/...`, `../consolidation/...`, `../driver_export/...`, `../auditor/review_1142/...`,
 `landing/...` or `analysis/reports/v1.14.2/...` names a working record, which is not part of the repository, even

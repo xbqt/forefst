@@ -11,8 +11,6 @@ difference is what makes them useful to a forensic analyst.
 - The boot sector carries only a weak 16-bit self-checksum and no ordering value, so its backup can drift out of
   sync with the primary and preserve the volume's *original* state.
 
-> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
-
 This page explains how each redundant copy is located, validated, and selected, and what each one lets an analyst
 recover.
 
@@ -35,7 +33,7 @@ forensic consequence below follows from this difference.
 
 ## Boot sector: which copy is read
 
-`RefsReadBootSector` (`ReadBootSectorForMount` on Insider) reads sector 0, and the backup only when that
+`RefsReadBootSector` (`ReadBootSectorForMount` on the first Insider build) reads sector 0, and the backup only when that
 read fails. The fallback loop breaks on the **first successful READ**, so the backup is consulted **only when
 the primary read physically fails** (an I/O error) — *not* when the primary reads successfully but is
 semantically wrong. Whichever copy is read is then handed to `RefsIsBootSectorOurs`, which validates it
@@ -84,21 +82,21 @@ fails that copy's checksum, the copy is dropped, and mount overwrites it with th
 
 `CmsVolume::ReadLatestCheckpoint` reads the two checkpoint slots (whose LCNs come from the superblock's
 `+0x70` list) the same way, validating with `ValidateCheckpointRecordCallback` and choosing in its own slot loop
-(Windows 10 1803 calls `ChooseCheckpointRecord` there; the Windows 11 24H2 and Insider builds compare inline). Each slot carries the
+(Windows 10 1803 calls `ChooseCheckpointRecord` there; Windows 11 24H2 and the first Insider build compare inline). Each slot carries the
 **same cluster-size-dependent self-checksum** as the superblock. The rule:
 
 - the slots are read in the order of the superblock's list, and a copy whose self-checksum fails is skipped;
 - a later copy replaces the one kept only when its virtual clock at `+0x60` is **strictly greater**, so a tie
   between two valid copies keeps slot 0 and an invalid higher-clock slot is skipped in favour of the valid one;
-- on Windows 11 24H2 a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify (Insider
-  Insider builds: only a read error rejects; Windows 10 1803 makes no root check); only when neither copy passes does
+- on Windows 11 24H2 a first pass also rejects a copy whose root 0xC, 7 or 8 fails to read or verify (the
+  first, second and third Insider builds: only a read error rejects; Windows 10 1803 makes no root check); only when neither copy passes does
   a second pass run without the root check;
 - a copy a build rejects for its record is not read: the root count (`+0x90`: more than 4, at most a quarter of the
   record size), the indirect offset table (flag 0x200 at `+0x78`: `+0x94` / `+0x98` inside the record, at least 4
   bytes per root; ReFS 3.11 and later), a root descriptor, or the area at `+0x88` / `+0x8C`;
 - if **both** slots fail, mount fails with a disk-corrupt status (`0xC0000032`).
 
-The copy choice is read in Windows 10 1803, Windows 11 24H2 and Insider builds.
+The copy choice is read in Windows 10 1803, Windows 11 24H2 and the first, second and third Insider builds.
 
 The alternation is what makes the checkpoint useful to an examiner. Every flush writes the **other**
 slot with `clock+1`, so the just-superseded slot is left intact carrying the **previous consistent
@@ -163,11 +161,12 @@ the superblock copies (located, self-checksum-verified, and their payloads compa
 copy's own LCN and self-checksum left out: two copies that both pass and differ are a redundancy finding, exit 2,
 naming both and the differing bytes).
 
-## Repairing a corrupt copy — `refsanalysis bootedit repair`
+## Repairing a corrupt copy — `bootedit repair` (archived refsanalysis)
 
 Because each copy can be checked on its own, a copy that fails can be **restored from a copy that
 passes** — for the superblock this is what the driver itself does when it reads the volume, done here
-offline, on a copy of the image. `refsanalysis.py <image> bootedit repair` checks every redundant copy of
+offline, on a copy of the image. forefst does not write to an image; the repair is in the archived refsanalysis
+1.14.0 ([its page](../tools/refsanalysis.md)). `refsanalysis.py <image> bootedit repair` checks every redundant copy of
 the bootstrap and plans one restore per failing boot-sector or superblock copy:
 
 - **Boot sector.** A copy is one whole sector — the boot sector's bytes per sector, 4096 on a 4Kn disk,

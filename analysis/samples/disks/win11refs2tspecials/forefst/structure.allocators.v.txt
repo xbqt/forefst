@@ -1,0 +1,57 @@
+# forefst win11refs2tspecials.raw structure allocators -v
+# ----------------------------------------------------------------------------
+── Allocator Tables (schema 0xe010) — win11refs2tspecials.raw ──
+  ReFS 3.14, cluster 4096 bytes, volume 536854528 clusters (2.0 TiB)
+
+  Medium tier (root 1, table 0x21, pages via virtual LCNs; rows keyed by physical cluster)
+    rows: 20  (13 bitmap, 7 compact)
+    from rows:    span 536854528 clusters   allocated 3125341 (11.9 GiB)   not allocated 533729187 (2.0 TiB)
+    from summary: span 536854528 clusters   not allocated 533729187 (2.0 TiB)   [agrees]
+      bitmap  start      16449536  len     16384  alloc         0  unalloc     16384  flags 0x9  fmt 2
+      compact start      16465920  len  37502976  alloc         0  unalloc  37502976  flags 0x2  fmt 2
+      bitmap  start      53968896  len     16384  alloc     16375  unalloc         9  flags 0x1  fmt 2
+      bitmap  start      53985280  len     16384  alloc     10063  unalloc      6321  flags 0x1  fmt 2
+      bitmap  start      54001664  len     16384  alloc     13850  unalloc      2534  flags 0x1  fmt 2
+      bitmap  start      54018048  len     16384  alloc      3569  unalloc     12815  flags 0x1  fmt 2
+      compact start      54034432  len  10387456  alloc         0  unalloc  10387456  flags 0x2  fmt 2
+      bitmap  start      64421888  len     16384  alloc         4  unalloc     16380  flags 0x1  fmt 2
+      compact start      64438272  len 472399872  alloc         0  unalloc 472399872  flags 0x2  fmt 2
+      bitmap  start     536838144  len     16384  alloc         4  unalloc     16380  flags 0x1  fmt 2
+      bitmap  start             0  len     16384  alloc      1280  unalloc     15104  flags 0x1  fmt 2
+      compact start         16384  len   3080192  alloc   3080192  unalloc         0  flags 0x2  fmt 2
+      ... 8 more (use -vv)
+
+  Container tier (root 2, table 0x20, pages via virtual LCNs; rows keyed by physical cluster)
+    rows: 165  (165 bitmap, 0 compact)
+    from rows:    span 2703360 clusters   allocated 268 (1.0 MiB)   not allocated 2703092 (10.3 GiB)
+    from summary: span 2703360 clusters   not allocated 2703092 (10.3 GiB)   [agrees]
+      bitmap  start       2998272  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       3014656  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       3031040  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       3047424  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       3063808  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       3080192  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       2949120  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       2965504  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       2981888  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       2899968  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       2916352  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start       2932736  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      ... 153 more (use -vv)
+
+  Small tier (root 12, table 0x22, pages via real LCNs; rows keyed by physical cluster)
+    rows: 8  (8 bitmap, 0 compact)
+    from rows:    span 114700 clusters   allocated 3012 (11.8 MiB)   not allocated 111688 (436.3 MiB)
+    from summary: span 114700 clusters   not allocated 111688 (436.3 MiB)   [agrees]
+      bitmap  start            36  len        12  alloc         0  unalloc        12  flags 0x1  fmt 1
+      bitmap  start         16384  len     16384  alloc      3012  unalloc     13372  flags 0x1  fmt 1
+      bitmap  start        294912  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start        311296  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start        327680  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start        344064  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start        360448  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+      bitmap  start        376832  len     16384  alloc         0  unalloc     16384  flags 0x1  fmt 1
+
+  Volume capacity (from the Medium tier's persisted summary):
+    used 11.9 GiB of 2.0 TiB (0.6%), 2.0 TiB not allocated
+    (not Windows' free figure: Windows keeps part of it in reserve, which the volume does not record)

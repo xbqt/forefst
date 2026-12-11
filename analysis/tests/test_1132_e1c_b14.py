@@ -39,7 +39,7 @@ import test_1132_red_a_bootstrap as AB                   # noqa: E402  (the synt
 import test_1132_red_b2_refsanalysis as R                # noqa: E402  (the native / upgraded volume builders)
 import test_1132_red_b2_journal as BJ                    # noqa: E402  (data ranges, the hole-keeping carve)
 
-RA = os.path.join(REPO, "refsanalysis.py")
+RA = os.path.join(REPO, "archive", "refsanalysis-1.14.0", "refsanalysis.py")
 FF = os.path.join(REPO, "forefst.py")
 _SYN = ["--partition-start", "0"]
 _4KN = "step6/lab314_4kn.raw"

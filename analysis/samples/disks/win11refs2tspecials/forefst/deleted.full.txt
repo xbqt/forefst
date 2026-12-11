@@ -37,7 +37,7 @@ ReFS Deleted File Finder
                                     bytes in  carve     metadata  directory  empty  total
                                     the row   possible  only
     DELETED                               0         2         2         23      0     27
-    DELETED, OR RENAMED                   0        65       126          0      8    199
+    DELETED, OR RENAMED                   0        64       127          0      8    199
     RENAMED                               0         0        72         52     19    143
     SAME FILE, OTHER CREATION TIME        0         0        12          0      0     12
     STILL PRESENT (the file is live)      2*        0       552        105    299    958
@@ -134,7 +134,6 @@ ReFS Deleted File Finder
     carve          2026-05-16T16:41:26.9085043Z  xbpt_quebec_log_715153.log                       test
     carve          2026-05-16T16:41:29.3204581Z  xbpt_record_mike_276675.tmp                      test/elvis_dir_victor_783323
     carve          2026-05-16T16:41:28.2464019Z  xbpt_temp_foxtrot_215860.tmp                     test/elvis_dir_papa_805353/elvis_dir_november_478580
-    carve          2026-05-16T16:41:30.0992448Z  xbpt_uniform_cache_833806.bak                    test/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778/elvis_dir_record_901264
     carve          2026-05-16T16:41:26.2062050Z  xbpt_whiskey_temp_629029.cfg                     test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_config_541148
     carve          2026-05-16T16:41:30.0197227Z  xbpt_zulu_trace_481495.md                        test/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778/elvis_dir_record_901264
     carve          2026-05-16T16:41:30.0931786Z  xbpt_zulu_whiskey_391283.tmp                     test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398
@@ -221,6 +220,7 @@ ReFS Deleted File Finder
     metadata only  2026-05-16T16:41:27.8143385Z  xbpt_tango_archive_240492.tmp                    test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016
     metadata only  2026-05-16T16:41:32.7678096Z  xbpt_temp_kilo_142924.dat                        test/elvis_dir_papa_805353/elvis_dir_november_478580
     metadata only  2026-05-16T16:41:32.0132915Z  xbpt_temp_mike_134457.bak                        test/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778
+    metadata only  2026-05-16T16:41:30.0992448Z  xbpt_uniform_cache_833806.bak                    test/elvis_dir_record_449015/elvis_dir_lima_252141/elvis_dir_oscar_306778/elvis_dir_record_901264
     metadata only  2026-05-16T16:41:27.0013155Z  xbpt_uniform_lima_991753.md                      test
     metadata only  2026-05-16T16:41:27.9949342Z  xbpt_yankee_alpha_567882.json                    test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_config_541148
     metadata only  2026-05-16T16:41:29.6739963Z  xbpt_yankee_output_781405.csv                    test/elvis_dir_victor_783323
@@ -1396,7 +1396,7 @@ ReFS Deleted File Finder
         current content. FOUND IN is the directory whose page held the row (its path today), not necessarily
         where the file was deleted from. One line stands for every copy of a row.
   -v: each entry's locator, both times, the copies found, and why it cannot be carved
-  To recover: `export deleted DIR --full` carves the 67 whose extent map survives (best effort).
+  To recover: `export deleted DIR --full` carves the 66 whose extent map survives (best effort).
 ── Recovery methods ──
   Mode: full.  Ran: Trash table (0xd), checkpoint diff, B+-tree node-slack scan (live + orphan pages).
   This was `--full` (complete): live + whole-volume orphan-page slack. A view carves nothing:

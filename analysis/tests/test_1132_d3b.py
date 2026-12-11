@@ -280,7 +280,7 @@ def test_n468_d3b_a_directory_is_decided_by_its_creation_record(monkeypatch, rec
 
 @pytest.mark.parametrize("kw,words", [
     ({"gaps": ["4,096 zero byte(s) inside the written span where records were"]}, "not whole inside its written span"),
-    ({"recreated": True}, "was re-created (its numbering restarted)"),
+    ({"recreated": True}, "numbering restarted, so the history of a name before the restart may be incomplete"),
     ({"missing": [{"seq": 0}]}, "files point past the change journal's last record")],
     ids=["span-gap", "recreated", "missing-tail"])
 def test_n468_d3b_a_journal_with_a_break_in_its_history_is_not_used(monkeypatch, kw, words):
@@ -425,8 +425,8 @@ def test_n468_d3b_image_a_recreated_journal_is_not_used_and_said():
     value, the line says why on stderr, and the exit code is the listing's own."""
     rc, rows, err = _files("labJjournal.raw")
     assert rc == 0 and not any("(change journal)" in r["IsMoved"] for r in rows), err[-2000:]
-    assert "IsMoved: the metadata's values; the change journal was re-created (files carry an earlier journal's " \
-           "id), so the changes made between its instances are not recorded" in err, err[-2000:]
+    assert "IsMoved: the metadata's values; files carry an earlier change journal's id, so the history of a name " \
+           "before the current journal may be incomplete" in err, err[-2000:]           # J.2 (1.14.3): by the bytes
 
 
 def test_n468_d3b_image_a_volume_without_a_journal_keeps_the_metadata_values():

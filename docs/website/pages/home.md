@@ -7,7 +7,8 @@ This site is **a structural and forensic reference for Microsoft's Resilient Fil
 through 3.14.** It decodes what ReFS actually writes to disk, byte by byte, and comes with two open-source
 [tools](https://github.com/xbqt/forefst) that read a raw disk or partition image with no dependencies. The format is
 read from two sources, wherever both can be read: the ReFS driver's own code and real volumes.
-The newest driver builds read are {{< latest-driver >}}.
+The driver builds read include {{< latest-driver >}}; the full list is on
+[Driver builds analysed](/verification/driver_builds/).
 
 ## How this site is organised
 
@@ -16,8 +17,9 @@ The newest driver builds read are {{< latest-driver >}}.
 - **[Structures](/structures/)** — the byte layout of each on-disk structure, from the boot sector to the journals.
 - **[Attributes](/attributes/)** — what a file's or a directory's record holds: `$STANDARD_INFORMATION`, `$DATA`,
   reparse points, extended attributes and the rest.
-- **[Tools](/tools/)** — the two tools:
-  - the [forefst.py help](forefst.md), its [internals](internals.md), and the [refsanalysis.py](refsanalysis.md) page;
+- **[Tools](/tools/)** — the tool:
+  - the [forefst.py help](forefst.md), its [internals](internals.md), and the page of [refsanalysis.py](refsanalysis.md),
+    the tool built during the thesis to analyse the structures (archived);
   - [migrating between releases](migration.md), the [known issues](known_issues.md) of this release, and the list of
     [releases](releases.md);
   - worked examples, from [a first examination](first_examination.md) to [decoding a boot sector by hand](decode_vbr_by_hand.md).
@@ -57,7 +59,7 @@ Eight ideas explain most of what ReFS writes to disk.
   See: [Copy-on-Write](copy_on_write.md)
 
 - **Objects and the Object Table.** Directories and system tables are objects; files are not.
-  - An object has a **64-bit Object ID that only moves forward** where the 26100 and Insider drivers write the volume (they keep its counter on it): the
+  - An object has a **64-bit Object ID that only moves forward** where Windows 11 24H2 and the first three Insider builds write the volume (they keep its counter on it): the
     closest thing ReFS has to an inode.
   - A file lives as rows inside its directory's tree and is identified by a **File ID**: its home directory's Object
     ID plus a per-directory birth ordinal, **fixed at creation**, so it stays the same when the file is renamed or
@@ -154,20 +156,15 @@ It is the ReFS counterpart of MFTECmd: it reads an image directly and prints out
     **`$RECYCLE.BIN`** items.
   - **Integrity-stream checksums**, verified.
 
+- **Decode the on-disk structures**, one at a time and field by field: `structure` shows the boot sector, the
+  superblock, the checkpoint, the Container Table, the global tables, Upcase and the heat engine table.
+
 Every capability is a subcommand: `forefst.py --list` shows them all.
 
 The fields it prints are documented against a graded-evidence claim register, which separates what rests on
 inference from what was confirmed in the decompiled driver, on disk, or both — so that a printed field can be
 traced to its evidence.
 
-### [refsanalysis.py](refsanalysis.md) — the structure analyser
-
-forefst reports what happened on the volume; refsanalysis shows what one on-disk structure contains, field by
-field.
-
-- It decodes one on-disk structure at a time: the boot sector, superblock and checkpoint, the object / schema /
-  container / parent-child tables, the upcase table, and more.
-- It includes a boot-sector inspect and repair mode.
-- It is the companion for learning the format. It imports its parsing layer from `forefst.py`, so it is not an
-  independent check of it.
-- 1.14.0 is its last release, and it runs only with forefst 1.14.0 (see [its status](refsanalysis.md)).
+[refsanalysis.py](refsanalysis.md), the tool built during the thesis to analyse the structures, is archived at
+1.14.0. Most of its features are now part of forefst, as `structure`, for the deep analysis of a targeted structure. Its
+editing and repair of a boot-sector or superblock copy is not in forefst; it could be added in a future version.

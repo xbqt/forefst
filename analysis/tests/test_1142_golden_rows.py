@@ -18,9 +18,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_1132_red_waveb_harness as WB                 # noqa: E402  (the fake tool and the golden runner)
 
 IMG = WB._ALL_EMITTERS_IMG
-STRUCTURE = ("boot -vv", "supb -vv", "chkp -vv", "containers", "boot --verify", "supb --verify", "chkp --verify")
-RA_KEPT = ("summary --json", "objects", "schema", "parentchild", "upcase", "oid30", "files", "attributes", "allocators",
-           "bootedit repair --dry-run")
+STRUCTURE = ("boot -vv", "supb -vv", "chkp -vv", "containers", "boot --verify", "supb --verify", "chkp --verify",
+             # 1.14.3: the six table views, ported (refsanalysis's `oid30` is `heat`); their refsanalysis rows are gone
+             "objects", "schema", "parentchild", "allocators", "upcase", "heat")
+RA_KEPT = ("summary --json", "files", "attributes", "bootedit repair --dry-run")
 ID_FORMS = ("usn --id", "mlog --parse --id", "timeline --id", "details", "extract")   # the label's command; the id follows
 
 

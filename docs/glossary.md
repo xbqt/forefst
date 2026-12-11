@@ -143,7 +143,7 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
   a modern ReFS volume.
 
 **$EA** (Extended Attributes)
-: NTFS-style name/value pairs attached to a file; their packed size is written to `$SI+0x50` by a 3.10 or later
+: NTFS-style name/value pairs attached to a file; their packed size is written to `$SI+0x50` by a 3.10 or 3.14
   driver. WSL stores POSIX metadata in EAs — `$LXUID` / `$LXGID` / `$LXMOD` and `$LXDEV`.
 
   See [$EA_INFORMATION and $EA](attributes/EA_INFORMATION.md).
@@ -188,17 +188,24 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 **FCB** (File Control Block)
 : Per-file driver state in kernel memory. Not an on-disk structure.
 
-**FileId / FileRef** (128-bit file reference)
-: The identity of a file, which has no OID of its own. `FileRef = (HomeOID, FileID)`:
+**FileRef** (the 128-bit identity of a file or a directory)
+: The identity of an object in the directory tree, written `HomeOID:FileID`:
 
-  - the upper 64 bits are the **HomeOID** — the OID of the directory the file was *created in*;
-  - the lower 64 bits are the **FileID** ordinal (a per-directory counter).
+  - for a **file**, the upper 64 bits are the **HomeOID**, the [OID](concepts/object_ids.md) of the directory the file
+    was *created in*, and the lower 64 bits its **FileID**, the ordinal that directory gave it at birth. A file has no
+    OID of its own, and neither half alone identifies it;
+  - for a **directory**, the FileRef is its own OID with FileID 0: `OID:0x0`.
 
-  It is the 16-byte reference carried in USN V3 records and is **fixed for the life of the object**: a rename or a
-  move to another directory changes the file's name and parent, never its FileRef (on a volume without hard-link
-  support the moved record carries it at `$SI+0x68` / `+0x60`).
+  FileRef is the name forefst and these pages give to a value that is Windows' own: the 128-bit file ID Windows
+  reports (`fsutil file queryfileid`) and the change journal's `FileReferenceNumber` (the 16-byte reference of a USN V3
+  record). It is **fixed for the life of the object**: a rename, a move to
+  another directory or an added hard-link name changes the names and parents, never the FileRef (on a volume without
+  hard-link support the moved record carries it at `$SI+0x68` / `+0x60`). Every name of a hard-linked file carries the
+  same FileRef; a copy is a new object with a new one.
 
-  `forefst.py` surfaces it as the `ObjectRef` column (`HomeOID:FileID`) and the `HomeOID` / `FileID` columns.
+  `forefst.py` prints it in the `ObjectRef` column, with a file's halves in the `HomeOID` / `FileID` columns, and takes
+  it with `--id`. An OID printed beside a row (`ParentOID`, or the directory a timeline or log row is filed under) names
+  a container of the row, not the object.
 
   See [File IDs](concepts/file_ids.md).
 
@@ -346,13 +353,13 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
   See [Object Table](structures/object_table.md).
 
 **ObjectRef** (the identity column)
-: One column carrying whichever identity the object has:
+: The column that prints an object's [FileRef](concepts/file_ids.md):
 
-  - a **directory** has an [OID](concepts/object_ids.md) of its own and shows it as `OID:0x0` (its OID in the home
-    half, FileID 0), which is how the change journal names a directory;
-  - a **file** has none and shows its [FileRef](concepts/file_ids.md) as `HomeOID:FileID`.
+  - a **file** shows `HomeOID:FileID` (it has no OID of its own);
+  - a **directory** shows `OID:0x0`, its [OID](concepts/object_ids.md) with FileID 0, which is how Windows and the
+    change journal name a directory.
 
-  Both address the same object through `details --id`.
+  Both address the object through `details --id`.
 
 **OID** (Object Identifier)
 : A 64-bit, monotonically increasing, never-reused identifier for every directory and system object on the volume
@@ -429,9 +436,9 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 : The operation type in an MLog redo record (offset 0x04, u32). The dispatched ranges are contiguous:
 
   - v3.4 (Windows 10 1803) dispatches 29 values (0x00–0x1C);
-  - v3.14 (Windows 11 24H2) dispatches 44 values (0x00–0x2B), and the Insider builds read dispatch 45 or 46.
+  - v3.14 (Windows 11 24H2) dispatches 44 values (0x00–0x2B), the first and second Insider builds 45 and the third and fourth 46.
 
-  0x12 and 0x15 call no handler; on Windows 11 24H2 and the Insider builds 0x17 returns the explicit unhandled-opcode error.
+  0x12 and 0x15 call no handler; on Windows 11 24H2 and the first to fourth Insider builds 0x17 returns the explicit unhandled-opcode error.
 
   See [MLog](structures/mlog.md).
 
@@ -488,7 +495,7 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 : The primary metadata attribute — timestamps, file attributes, security reference, and USN.
 
   Its layout differs between v3.4 (116 bytes) and v3.14 (124 bytes); the 124-byte layout starts at format 3.7, and
-  the meaning of `+0x50` depends on the driver that wrote the row (3.10 and later: the packed EA size).
+  the meaning of `+0x50` depends on the driver that wrote the row (the 3.10 and 3.14 drivers: the packed EA size).
 
   See [$STANDARD_INFORMATION](attributes/STANDARD_INFORMATION.md).
 
@@ -532,8 +539,8 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 : Falsifying a file's `$SI` timestamps to hide activity. ReFS-specific detection compares:
 
   - a hard-linked file's names, on their Created times;
-  - the metadata-change time (`$SI+0x10`), which the common APIs cannot set — the call moves it to the moment of the
-    call — though a native-API call can;
+  - the metadata-change time (`$SI+0x10`): in our tests, back-dating the other times through PowerShell's time properties or .NET's `Set…TimeUtc` calls
+    left it at the moment of the call, though a call that passes a change time sets it;
   - the USN journal;
   - the volume creation time (a floor for a file created on the volume, not for a copied or restored one).
 
@@ -559,15 +566,20 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 
 **USN** (Update Sequence Number)
 : A 64-bit virtual byte offset in the `$J` data stream (the journal is an in-place ring, so a USN can exceed the
-  stream's size), monotonically increasing **within one journal instance**. Each journal record is written at the
-  current USN, which then advances by the record size.
+  stream's size), monotonically increasing **within one numbering of the journal**. Each journal record is written
+  at the current USN, which then advances by the record size.
 
-  It is **not** unique for the life of the volume:
+  It is **not** unique for the life of the volume. On Windows 11 24H2 the numbering restarts at 0 in three cases, so
+  a USN from before the restart can name a different record afterwards:
 
-  - `fsutil usn createjournal` over an existing journal restarts numbering at 0 while the UsnJournalId stays the
-    same, so a USN from before the restart can name a different record afterwards;
-  - `deletejournal` followed by `createjournal` also restarts at 0, under a new UsnJournalId (the new journal's
-    creation time).
+  - `fsutil usn createjournal` over an existing journal: the UsnJournalId stays the same (on the drivers of
+    Windows 10 version 1803 and Windows 11 21H2, 22H2 and 23H2, `createjournal` over an active journal keeps the
+    numbering: read in the driver, not measured);
+  - `deletejournal` followed by `createjournal`: a new UsnJournalId (the new journal's creation time);
+  - a mount whose checkpoint carries no journal position (the driver **restamps** the journal): a new UsnJournalId
+    (the mount's time), the journal file kept.
+
+  See [USN journal](structures/usn_journal.md#why-the-numbering-restarts-or-the-id-changes).
 
 **USN_RECORD_V3**
 : The record format ReFS uses for journal entries. It differs from NTFS's V2 by using 128-bit file IDs: the OID of the

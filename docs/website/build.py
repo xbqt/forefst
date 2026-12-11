@@ -148,7 +148,7 @@ SECTION_DESCRIPTIONS = {
     "concepts":   "How ReFS works: copy-on-write, virtual addressing, the object model, deletion recovery, and timestomp detection — the mechanisms behind the on-disk format.",
     "structures": "Byte-level on-disk layouts of every ReFS metadata structure — VBR, superblock, checkpoint, B+-tree pages, the 13 system tables, and the journals.",
     "attributes": "The ReFS attribute set decoded — $STANDARD_INFORMATION, $DATA, $EA (WSL $LX*), $REPARSE_POINT, $EFS, and more.",
-    "tools":      "forefst.py and refsanalysis.py — open-source, pure-Python forensic and structural analysis for ReFS volumes.",
+    "tools":      "forefst.py — open-source, pure-Python forensic and structural analysis for ReFS volumes.",
 }
 
 def grouping_for(basename, groups, fallback=None):
@@ -169,7 +169,6 @@ DIAGRAMS = {
     "btree_node.md":          [("btree-traversal.svg",      "A Minstore B+-tree: a lookup descends from the root through internal nodes to the leaf rows."),
                                ("btree-node.svg",           "Inside one node: header, sorted index of offsets, key/value rows, and free space (where deleted rows persist).")],
     "virtual_addressing.md":  [("virtual-addressing.svg",   "Virtual-to-physical cluster translation through the Container Table.")],
-    "version_evolution.md":   [("version-timeline.svg",     "ReFS on-disk versions, 3.4 → 3.14 (with the two-stage 3.10→3.14 transition).")],
     "architecture.md":        [("volume-overview.svg",      "Structural overview of a ReFS 3.14 volume: how the metadata structures reference each other."),
                                ("two-layer.svg",            "The two layers of ReFS: the Minstore B+-tree engine below, the object/file layer above.")],
     "ntfs_comparison.md":     [("ntfs-allocation.svg",      "The NTFS model for contrast: a directory entry points to an MFT record holding metadata and data runs.")],

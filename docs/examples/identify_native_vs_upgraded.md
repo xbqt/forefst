@@ -1,11 +1,9 @@
 # Identify a Native vs Upgraded ReFS Volume
 
-**Goal:** Decide whether a v3.14 ReFS volume was *freshly formatted* as 3.14 (Windows 11 24H2 or later) or
+**Goal:** Decide whether a v3.14 ReFS volume was *freshly formatted* as 3.14 (as Windows 11 24H2 formats a new volume) or
 *upgraded* from an older v3.4 volume. Both report version 3.14, so the answer comes from the checkpoint flags and the
 VBR fields an upgrade leaves unchanged — not the version number. `forefst.py <image> summary` states it in one line
 (`Volume state:`); the steps below show what that line rests on and what it cannot tell.
-
-> **refsanalysis.** The `refsanalysis.py` commands on this page run only with forefst 1.14.0: take both tools from the 1.14.0 release (tag `v1.14`); with a later forefst, refsanalysis exits 1 ([refsanalysis](../tools/refsanalysis.md)).
 
 `forefst summary` gives the answer in one line, `Volume state:`. This page shows that line first, then the fields it
 rests on, read by hand.
@@ -58,32 +56,33 @@ What the line rests on, and what it cannot tell:
 
 ## Going deeper: the evidence, read by hand
 
-The steps below read the same evidence with `refsanalysis`, and the boot-sector fields `summary` does not use for the
+The steps below read the same evidence with `fastsummary`, and the boot-sector fields `summary` does not use for the
 verdict (0x2A, 0x48 and the format bits of 0x2C), which confirm it.
 
-### Step 1 — Extended summary of the NATIVE volume
+### Step 1 — Fast summary of the NATIVE volume
 
 The output, trimmed to the discriminating sections:
 
 ```text
-$ refsanalysis.py win11refsmini.raw summary++
+$ forefst.py win11refsmini.raw fastsummary
 [...]
-  Image:              win11refsmini.raw
   ReFS version:       3.14
   Volume GUID:        d2f386c7-2a6c-491c-addf-8fd1c98ca1ce
+  Volume serial:      0x504a8ba64a8b8804
   Volume label:       minirefs
   Volume size:        2080374784 bytes (1.9 GiB)
   Cluster size:       4 KiB
   Container size:     64 MiB
   Checksum:           CRC64
 [...]
-------------------------------------------------------------------------------
 Checkpoint
 ------------------------------------------------------------------------------
   Virtual clock:      64
-  Copy in use:        LCN 0x13f8
   Flags:              0x682
-  Containers mapped:  31
+                        · 0x2 = always-set
+                        · 0x80 = native-Win11-format (ReFS 3.10+)
+                        · 0x200 = indirect-root-list
+                        · 0x400 = rollback-protection fields (+0x9c offset / +0xa0 length; ReFS 3.13+)
 [...]
 ```
 
@@ -97,29 +96,30 @@ The checkpoint **Flags: 0x682** carries the native-format marker bit `0x0080`:
 The summary reports CRC64 because the volume was formatted as 3.14: its boot sector's flags carry 0x40, so refs.sys
 reads the selector at 0x2A, which is 0x02.
 
-### Step 2 — Extended summary of the UPGRADED volume
+### Step 2 — Fast summary of the UPGRADED volume
 
 The same sections:
 
 ```text
-$ refsanalysis.py win10to11refs4g.raw summary++
+$ forefst.py win10to11refs4g.raw fastsummary
 [...]
-  Image:              win10to11refs4g.raw
   ReFS version:       3.14
   Volume GUID:        9161b91f-82af-4478-8e87-58643b488005
+  Volume serial:      0x4e1e15491e152b89
   Volume label:       win10to11refs4g
   Volume size:        4227858432 bytes (3.9 GiB)
   Cluster size:       4 KiB
   Container size:     64 MiB
-  Checksum:           CRC64 (the boot sector's checksum selector, +0x2a = 0x0, is not read: its flags, +0x2c = 0x6, lack 0x40, so refs.sys 26100 and Insider 29574 use CRC64)
+  Checksum:           CRC64 (the boot sector's checksum selector, +0x2a = 0x0, is not read: its
+                      flags, +0x2c = 0x6, lack 0x40, so refs.sys 26100 and Insider 29574 use CRC64)
 [...]
-------------------------------------------------------------------------------
 Checkpoint
 ------------------------------------------------------------------------------
   Virtual clock:      68
-  Copy in use:        LCN 0x2874
   Flags:              0x602
-  Containers mapped:  63
+                        · 0x2 = always-set
+                        · 0x200 = indirect-root-list
+                        · 0x400 = rollback-protection fields (+0x9c offset / +0xa0 length; ReFS 3.13+)
 [...]
 ```
 

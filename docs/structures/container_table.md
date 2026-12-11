@@ -46,21 +46,21 @@ this counts the container's allocated clusters, not free ones.
 
 - After an upgrade to v3.14 the rows keep their v3.4 counts and stop following the allocator (they differ from it by
   a few dozen clusters on the upgraded volume measured).
-- **All-ones is a sentinel, not a count.** It reads that way on nearly every row measured: every row of every
+- **All-ones is a sentinel, not a count.** It reads that way on ~95 % of the rows in our tests: every row of every
   v3.14 volume (except a volume upgraded from v3.4, whose rows keep real v3.4 counts) and every row on the v3.7, v3.9
   and v3.10 volumes. On the native v3.4 volumes it is never the sentinel. Check for the sentinel before treating
   this as a number.
-- `+0x20` and `+0x28` are allocation counts. Their widths are read in the driver, not measured on the disk: u32 from the
-  Windows 11 22H2 driver on (24H2 included), u64 on the Windows 10 and Windows 11 21H2 drivers -- so on a row written by
+- `+0x20` and `+0x28` are allocation counts. Their widths are read in the driver, not measured on the disk: u32 in the
+  Windows 11 22H2, 23H2 and 24H2 drivers, u64 in the Windows 10 and Windows 11 21H2 drivers -- so on a row written by
   a driver that writes 3.4 or 3.7, `+0x2C` is the high half of `+0x28`; on rows written after the counts moved to the
   allocator they hold all ones. On the u32 drivers `+0x24` is a word of its own (one reading: a compacted length). The
-  Insider builds read (development builds; this may change) use u32 counts, as Windows 11 24H2 does.
+  first Insider build (a development build; this may change) uses u32 counts, as Windows 11 24H2 does.
 
 **`+0x28`.** On v3.4 this and `+0x20` are **not the same number**: they agree on nearly every row and differ on a
-few, and the differing rows are large enough to move volume totals (by a few percent over the v3.4 volumes measured).
+few, and the differing rows are large enough to move volume totals (by ~5 % over the v3.4 volumes in our tests).
 
 Its high dword, +0x2C to +0x2F, is the high half of a u64 `+0x28` on a row a 3.4 or 3.7 driver wrote (all ones in the
-8 bytes at 0x28 on the rows of a 3.7 volume); the later drivers do not touch it.
+8 bytes at 0x28 on the rows of a 3.7 volume); the Windows 11 22H2, 23H2 and 24H2 drivers do not touch it.
 
 ## Value — 224-byte row (64 KiB clusters or SHA-256)
 
@@ -84,7 +84,7 @@ derived from them. The position-independent rule is:
 
 ## How the tools read the table
 
-`forefst` and `refsanalysis` read the table through one reader and check each row the way refs.sys reads it. A row
+`forefst` reads the table through one reader and checks each row the way refs.sys reads it. A row
 is translated only when it maps its container linearly: a version byte of 1 (or a row of at least 0x58 bytes), a
 whole `k` equal to the volume's, one mapping range, and none of the flags 0x2
 (compressed), 0x8 (compacted) or 0x800 (a Container Index row the container needs was not found: refs.sys refuses
@@ -150,7 +150,7 @@ Or equivalently, once the container's physical start is known:
 physical_LCN = container_phys_start + (vlcn & (CPC - 1))
 ```
 
-The driver holds `log2(CPC)` in its volume structure — at +0x50 on the Windows 11 24H2 and Insider builds, +0x4C on Windows 10 1803 —
+The driver holds `log2(CPC)` in its volume structure — at +0x50 on Windows 11 24H2 and the first Insider build, +0x4C on Windows 10 1803 —
 and adds 1 before shifting (`GetContainerIdFromRealRange`), which equals `CPC.bit_length()` for powers of two.
 
 The mask `CPC - 1` is correct despite the wider shift because `IsValidContainerLcn` confirms bit `log2(CPC)` (bit 14
@@ -187,8 +187,7 @@ volume measured) do not decide which copy is read.
 The two copies normally hold the same rows; on some volumes (an upgraded one among them) they were measured to
 differ in rows' flags word (+0x14: bits 0x2000 and 0x4000, set in root #7 only).
 
-`summary`, `fastsummary`, `integrity` and `refsanalysis summary` (refsanalysis runs only with forefst 1.14.0)
-compare the two copies row by row:
+`summary`, `fastsummary` and `integrity` compare the two copies row by row:
 
 - a difference only in the flags word is a note (the exit code does not change);
 - any other difference is a redundancy finding (exit 2 there) and a note in every other command.
@@ -211,8 +210,9 @@ The volume **compression policy** is stored in the Container Table **root page**
 80-byte page header and the 40-byte index-root descriptor (page+0x50 to +0x77). It sits outside every row, so it is
 invisible to normal row / B+-tree walking.
 
-The offsets below hold when the Container Table root is a single leaf page, as on every volume measured except a few
-large volumes whose root is an inner node; where the record lives on those is not established.
+The offsets below hold on every Container Table root page read, a leaf or an inner node: the root data always follows
+the 40-byte descriptor, at page+0x78 (it is the container manager's state from `CmsVolumeContainer+0x50`, written at a
+checkpoint).
 
 **Policy** (part of the root page's root data):
 
@@ -220,9 +220,21 @@ large volumes whose root is an inner node; where the record lives on those is no
 |--------|------|-------|--------|
 | 0x98 | 4 | reserved compaction containers | the root data's `+0x20`: the number of containers reserved for compaction |
 | 0xA0 | 4 | flags word | `0x07` on a v3.4-format volume, `0x0F` from v3.7 on — version-keyed, not constant (its bits below) |
-| 0xA4 | 2 | format | ReFS 3.14 (Windows 11 24H2 and Insider): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX |
+| 0xA4 | 2 | format | ReFS 3.14 (Windows 11 24H2): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX. **Windows Insider:** the 3.14 values |
 | 0xA6 | 2 | level (i16) | signed |
 | 0xA8 | 4 | Chunk size | bytes (power of two) |
+| 0xD0 | 4 | heat-engine settings word | set to 1 at a writable mount; the heat engine is started only when it is at most 1 |
+| 0xD4 | 4 | compress threshold | a percentage of the volume's compression pass ([Compression](../concepts/compression.md)) |
+| 0xD8 | 4 | decompress threshold | a percentage |
+| 0xDC | 4 | recompress threshold | a percentage |
+| 0xE0 | 4 | compression flags | bit 0: the chunk size was left to the volume's default; bit 1: compression is disabled |
+| 0xF0 | 4 | heat-engine history window | seconds (432,000 by default) |
+| 0xF4 | 4 | heat-engine records per container | 20 by default |
+| 0xF8 | 4 | heat-engine generation length | seconds (600 by default) |
+
+The rest of the root data is zero. The heat engine's three settings are written at a mount that is not
+write-protected by the Windows 11 23H2 and 24H2 drivers (each set to its default when 0), so they are 0 on a volume
+only an older driver mounted writable; the volume's I/O-metrics control code can change them.
 
 The flags word is the root data's `+0x28`. Its bits as the driver sets them (one reading):
 
@@ -232,7 +244,7 @@ The flags word is the root data's `+0x28`. Its bits as the driver sets them (one
 - 0x8: the allocation-status mode, where the allocated counts live in the allocator (so from v3.7 on the rows'
   `+0x20` holds the sentinel).
 
-Measured over every volume in the corpus whose Container Table root is a leaf: the flags word is `0x07` on every
+Measured over every volume in the corpus whose Container Table root page verifies: the flags word is `0x07` on every
 v3.4 page and `0x0F` on every v3.7-and-later one, at either cluster size and under either checksum algorithm.
 
 Where compression is actually configured, `format` reads 1 (LZ4) or 2 (ZSTD), `level` 1–15, and `chunk_size` 4, 32,
@@ -299,4 +311,4 @@ See [how this was verified](../methodology.md) for the method.
 
 <!-- findings: AP_REDO_037, CT_CTBL_001, CT_CTBL_002, CT_CTBL_003, CT_CTBL_004, CT_CTBL_005, CT_CTBL_006,
                CT_CTBL_007, CT_CTBL_008, CT_CTBL_009, CT_CTBL_010, CT_CTBL_011, CT_CTBL_RA_003,
-               CT_CTBL_RA_004, FS_CHKP_016, FS_CHKP_017, FS_CHKP_019, GN_ARCH_003, GN_ARCH_RA_001 -->
+               CT_CTBL_RA_004, CT_CTBL_RA_008, FS_CHKP_016, FS_CHKP_017, FS_CHKP_019, GN_ARCH_003, GN_ARCH_RA_001 -->

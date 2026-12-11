@@ -484,7 +484,7 @@ Example (`winsider`, a long row; value at row +0x10):
   meaning is undetermined"; register CT_BKRC_RA_003 "a 4-byte field at 0x81C..0x81F".
 - **Proposed.** "(not written) | the 4 bytes after the 1,024 entries of a stack buffer no line writes on 26100 / Insider
   (17134 zero-fills them); no reader; 0 on 2,500 of 2,724, else 0xFFFFxxxx values -- stack contents (inferred)".
-- **Why.** Two readings (`PersistCacheEntry` refs.decomp.c :235103 `ushort local_84c[1026]`, `Get` writes 0x800 bytes
+- **Why.** Two readings (`PersistCacheEntry` refs.decomp.c :235103 `u16 tmp_84c[1026]`, `Get` writes 0x800 bytes
   :234175 / :234178) and the blind reader (no reader in 17134, 26100.9818, 29574; 0xFFFF9000 cannot be a count).
 - **Impact.** Master one row; docs one row and one sentence; CT_BKRC_RA_003, and CT_BKRC_RA_001's description ("+ 4B
   trailing"). No tool change (no tool reads it).
@@ -494,7 +494,7 @@ Example (`winsider`, a long row; value at row +0x10):
 
 ### B2 +0x11..+0x13 (block D)
 
-+0x10 is a one-byte local (`undefined1 local_858;` refs.decomp.c :235101); the three bytes after it are written by no line: master :745 and
++0x10 is a one-byte local (`tmp_858;` refs.decomp.c :235101); the three bytes after it are written by no line: master :745 and
 docs `block_refcount.md` :28 "the other three bytes vary" gain the reason. 0 on 1,390 rows. **Recommendation.** Accept;
 addition.
 

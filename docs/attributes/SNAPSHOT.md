@@ -1,7 +1,7 @@
 # $SNAPSHOT
 <!-- site: description "Stream snapshots: a file's earlier content, frozen under a new stream id so that later writes leave it recoverable." -->
 
-`$SNAPSHOT` is the per-stream snapshot metadata for file versioning (embedded type 0xB0; in the Windows 11 24H2 and later drivers).
+`$SNAPSHOT` is the per-stream snapshot metadata for file versioning (embedded type 0xB0; in Windows 11 24H2 and the first Insider build).
 
 - A snapshot keeps a stream's current content under a new sub-stream id (0x1001, 0x1002, …), so the prior bytes
   survive later writes to the file.
@@ -18,7 +18,7 @@
 | Instances | multi-instance (marker 0x80000002) |
 | Where it lives | the file's record; on every snapshot entry measured, the embedded name row's value |
 | Size | 116 bytes, fixed |
-| Added in | not known: the code is in the Windows 11 24H2 and Insider drivers read and not in the 3.4 driver (Windows 10 1803); no 3.7 to 3.10 driver is held. Snapshot entries are seen only on 3.14 volumes in the corpus |
+| Added in | not known: the code is in the Windows 11 24H2 drivers and the first Insider build and not in the 3.4 driver (Windows 10 1803); the 3.7 to 3.10 drivers are held but were not read for snapshots. Snapshot entries are seen only on 3.14 volumes in the corpus |
 
 ## Value layout
 
@@ -45,17 +45,19 @@ The value (the type-0xB0 value header, shared with ADS; a snapshot value is alwa
 | 0x38 | 2 | Checksum type | the table's checksum type, as for [$DATA](DATA.md#checksum-fields) (not a residency flag) |
 | 0x3A | 2 | Integrity algorithm | as for [$DATA](DATA.md#checksum-fields) |
 
-The 116-byte form continues beyond 0x3C on snapshot entries and on extent-backed ADS (where `+0x44` reads 0x1000); an
-inline ADS holds its content there instead.
+The 116-byte form (a snapshot, or a named-stream reference: an extent-backed ADS, where `+0x44` reads 0x1000)
+continues from 0x3C as below; a small ADS kept in its row (flags 0) holds its bytes from `+0x3C` instead.
 
-**Beyond 0x3C** (the tail of the 116-byte form):
+**From 0x3C** (the tail of the 116-byte form):
 
 <!-- site: hexfig-rows "attr_snapshot_win11refs2tsnapshots" "more" -->
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x44 | 4 | Stream index (`data_sub_id`) | links to the `$DATA` sub-record holding the extents this version owns (blocks unchanged since an older snapshot are in that snapshot's record) — 0x1001, 0x1002, … per version (the live version is 0x1000) |
-| 0x4C | 8 | Snapshot timestamp | FILETIME of snapshot creation — distinct from the file's `$SI` timestamps |
+| 0x3C | 4 | Stream-set id | a named stream's stream-set id (0xF000 for the file's first named stream stored in extents, then + 1; the file's `$SI`+0x74 holds the highest given); 0 on a snapshot of the default stream |
+| 0x44 | 8 | Stream index (`data_sub_id`) | a u64 (its high half, +0x48, is 0): links to the `$DATA` sub-record holding the extents this version owns (blocks unchanged since an older snapshot are in that snapshot's record) — 0x1001, 0x1002, … per version (the live version is 0x1000); 0x1000 on a named-stream reference |
+| 0x4C | 8 | Snapshot timestamp | **On a snapshot row only**: the system time when the snapshot was made (when a snapshot is itself snapshotted, the source snapshot's own time) — distinct from the file's `$SI` timestamps. **0 on a named-stream reference**: a named stream carries no time of its own here |
+| 0x54 | 32 | Zero | the builder clears the content |
 
 ## Content recovery — the extent chain
 
@@ -137,8 +139,8 @@ The page is documented against the project's claim register. See [how this was v
 
 The measurements behind the text:
 
-- Every snapshot entry measured is in an embedded record's name-row value, with `val[0x02] = 0x1C00`; no other 0xB0
-  row carries bit 0x0400. Bit 0x1000 is also on extent-backed ADS rows, nearly all on files with no snapshot entry.
+- Every snapshot entry in our tests (> 100) is in an embedded record's name-row value, with `val[0x02] = 0x1C00`; no other 0xB0
+  row carries bit 0x0400. Bit 0x1000 is also on extent-backed ADS rows, ~99 % of them on files with no snapshot entry.
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 off these pages, in the project's records: `analysis/site_values.md` in the repository.

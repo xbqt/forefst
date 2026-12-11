@@ -1,7 +1,7 @@
 <!-- Generated from the project's working errata, which are not in this repository. Do not edit this copy by hand: every change is made in the working errata. -->
 # Post-Thesis Errata
 
-These are the corrections made to this project's ReFS reference, numbered E1 to E216. The first ones
+These are the corrections made to this project's ReFS reference, numbered E1 to E239. The first ones
 correct the master's thesis the project started from; the later ones correct the reference pages, the
 claim register (`reference_table.csv`, next to this file) and the tools. An erratum wins over the text it
 corrects, and a later erratum over an earlier one it supersedes.
@@ -261,7 +261,7 @@ Batches: E1-E8 verified 2026-06-02, E9-E12 verified 2026-06-03, E13-E17 verified
 | **Thesis claim** | $SI+0x48 = HardLinkCount (u32), $SI+0x4C = ReparseTag (u32). Win11 extension $SI+0x50 = SnapshotId (u64), $SI+0x70 = ClassId (u32). |
 | **Correct** | **ReparseTag is at $SI+0x54** (not 0x4C). **HardLinkCount is at $SI+0x70** (not 0x48). $SI+0x48 is a conditional u64 (usually 0). $SI+0x50 is a u16-derived u32 (not lower half of SnapshotId). $SI+0x50 and $SI+0x54 are separate u32 fields, NOT one u64 "SnapshotId". |
 | **Thesis locations** | Table 4.28 ($SI layout), Appendix C.7 |
-| **Evidence** | **Decompilation** (E2): RefsComputeStandardInformationFromFcb writes `*(u32*)(SI+0x54) = *(u32*)(FCB+0x9c)` (ReparseTag) and `*(u32*)(SI+0x70) = *(u32*)(FCB+0xb4)` (used by RefsConvertToStandardInfoLinkCount). **Raw disk** (RD): $SI+0x54 = 0xa000000c for all 367+ symlinks across 3 images; $SI+0x48 = 0; $SI+0x4C = high 32 bits of the u64 UsnJournalId@0x48 (see UPDATE). |
+| **Evidence** | **Decompilation** : RefsComputeStandardInformationFromFcb writes `SI[+0x54] = FCB[+0x9c] ` and `SI[+0x70] = FCB[+0xb4] ` (used by RefsConvertToStandardInfoLinkCount). **Raw disk** : $SI+0x54 = 0xa000000c for all 367+ symlinks across 3 images; $SI+0x48 = 0; $SI+0x4C = high 32 bits of the u64 UsnJournalId@0x48 (see UPDATE). |
 | **UPDATE (2026-06-16, disk re-verification)** | Two claims above were imprecise. **(1) $SI+0x4C is NOT "0 for all entries"** — it is the high dword of the u64 UsnJournalId@0x48: 0 when the journal is inactive, but **non-zero when active** (`== hi32(UsnJournalId)` on 4674/4674 objects; **602 non-zero** on journal-active volumes, e.g. win11refs2gtargeted). It is still not a separate ReparseTag. **(2) the "$SI+0x70 = 1/2/3 (link counts)" reading was the pre-E33 artifact** — $SI+0x70 is **≤ 1** (0 or 1, never > 1: 0/4674 objects with HLC>1); the "1/2/3" multi-name values were the retracted parser artifact. See **E33 / #292 / #340**. **E161 (2026-11-17):** the 4,674 objects were embedded records; in a type-0x40 backing $SI+0x70 is the link count. |
 | **Docs affected** | structure_reference.md C.7 (common + Win11 extension), standard_information.md, findings_register |
 
@@ -272,7 +272,7 @@ Batches: E1-E8 verified 2026-06-02, E9-E12 verified 2026-06-03, E13-E17 verified
 |---|---|
 | **E21 description** | $SI+0x50 described as "u16-derived u32 counter" of unknown purpose. |
 | **Correct** | **v3.4 through v3.9**: field = `ReparseTag & 0xFFFF` (low 16 bits of the reparse tag from the same FCB source). **v3.10+**: field = `PackedEaSize` (u16 from FCB+0xa0, Extended Attribute packed size). Transition occurs at the Win11 23H2 driver (v3.10). |
-| **Evidence** | **Decompilation** (E2): Win10 `RefsUpdateStandardInformation` writes `local_38 = *(uint*)(FCB+0xa4) & 0xffff` (reparse low bits). Win11 24H2 `RefsComputeStandardInformationFromFcb` writes `*(uint*)(SI+0x50) = (uint)*(ushort*)(FCB+0xa0)` (PackedEaSize). `RefsReplaceFileEas` and `RefsUpdateFcbInfoFromDisk` (attribute 0xD0) confirm FCB+0xa0 is PackedEaSize. **Raw disk** (RD): v3.4-v3.9: counter=12 on all 284 SYMLINK entries (12 = 0x0C = low16 of 0xa000000C). v3.10: counter=0 on 115 SYMLINK entries (PackedEaSize=0, no EAs). Winsider v3.14: 3,852 entries with EA sizes 19-209 bytes. |
+| **Evidence** | **Decompilation** (E2): Win10 `RefsUpdateStandardInformation` writes `tmp_38 = FCB[+0xa4] (u32) & 0xffff` (reparse low bits). Win11 24H2 `RefsComputeStandardInformationFromFcb` writes `SI[+0x50] (u32) = FCB[+0xa0] (u16)` (PackedEaSize). `RefsReplaceFileEas` and `RefsUpdateFcbInfoFromDisk` (attribute 0xD0) confirm FCB+0xa0 is PackedEaSize. **Raw disk** (RD): v3.4-v3.9: counter=12 on all 284 SYMLINK entries (12 = 0x0C = low16 of 0xa000000C). v3.10: counter=0 on 115 SYMLINK entries (PackedEaSize=0, no EAs). Winsider v3.14: 3,852 entries with EA sizes 19-209 bytes. |
 | **Docs affected** | structure_reference.md C.7, standard_information.md, open_questions.md |
 
 <a id="e23"></a>
@@ -282,7 +282,7 @@ Batches: E1-E8 verified 2026-06-02, E9-E12 verified 2026-06-03, E13-E17 verified
 |---|---|
 | **Previous** | Documented as two separate u32 fields: VersionRefCount ($SI+0x58) + VersionInfo ($SI+0x5C). |
 | **Correct** | Single u64 write at $SI+0x58 in all code paths (Branch A and Branch B). "VersionInfo" at $SI+0x5C is just the upper 32 bits, always 0. Max observed value: 110,001 (fits in 32 bits). |
-| **Evidence** | **Decompilation** (E2): `*(longlong*)(param_1 + 0x58) = lVar1` (Branch B), `*(undefined8*)(param_1 + 0x58) = ...` (Branch A) — both 8-byte stores. **Raw disk** (RD): 0 non-zero values at $SI+0x5C across 403,943 v3.7+ entries on 98 images. |
+| **Evidence** | **Decompilation** (E2): `arg1[+0x58] (u64) = v1` (Branch B), `arg1[+0x58] (u64) = ...` (Branch A) — both 8-byte stores. **Raw disk** (RD): 0 non-zero values at $SI+0x5C across 403,943 v3.7+ entries on 98 images. |
 | **Docs affected** | structure_reference.md C.7, standard_information.md |
 
 <a id="e24"></a>
@@ -341,6 +341,7 @@ Batches: E1-E8 verified 2026-06-02, E9-E12 verified 2026-06-03, E13-E17 verified
 | **Evidence** | **Decompilation** (E2): `RefsMoveFile` L192932 `*(+0x1b8)+=1`, `RefsCreateFileId2`, `RefsPersistNextFileId` (win11 192932-192961). Read path `RefsComputeStandardInformationFromFcb` reads dir SCB+0x1b8 via FCB+0x148 when version<0x30b/3.11 (L159529; insider L174127). Persist gate: `RefsPersistNextFileId` writes the 8 bytes to dir own-row $SI+0x58 ONLY when version<0x30b (`MsUpdateDataWithRoot ...,0x58`); on ALL versions it persists to the object-record payload (insider 263119/263135/263138). Fresh dir init=1 (win11 140176); self-heal `RefsGetNextFileIdFromObjectTable` reads max child. **Raw disk** (RD): file_resident 100% nonzero ALL versions (max 110001 native v3.14); dir_own/file_own 100% on v3.4-3.10 but 0% on native v3.14/3.15 (tracks the <0x30b persist gate). **Ground truth**: on v3.7/3.9/3.10, dir own-row value ≥ max(resident child ordinal), equal unless a higher child was deleted — 0 violations across 232 dirs; child ordinals near-contiguous from 2 (0/1 reserved). |
 | **Note** | Resolves the "VersionRefCount is always 1 on directories" confusion. Reads dir SCB+0x1b8/0x1a8 (NOT VCB+0xf8). On native v3.14 the dir own-row value is 0 because the persist target is the object-record payload, not $SI. |
 | **Docs affected** | standard_information.md, structure_reference.md C.7 (line ~841), errata E23 |
+| **Amended (2026-12-05, 1.14.3)** | By **E223**: the own-row value is the next id on a directory the 3.4 driver wrote, the highest id given on one a 3.7-3.10 driver wrote; the first id is 1 on 3.4, 2 later; on a file's record +0x58 is the file's id, and a moved file's +0x58 is not its identity. |
 
 <a id="e29"></a>
 ## E29 — InternalFlags bit5 (0x20) = symlink/junction redirection-trust level, not "HardLinkCount drops to 0"
@@ -495,7 +496,7 @@ Batches: E1-E8 verified 2026-06-02, E9-E12 verified 2026-06-03, E13-E17 verified
 |---|---|
 | **Previous** | MLog page+0x04 documented as **"CRC32 — control page checksum"** (mlog.md control-page table; forefst.py `parse_mlog_control_page` field `"crc32"`; thesis `analysis_application.tex:74` `0x04 & 4 & CRC32 & Control page checksum`; thesis register AP_LGFL_RA_004 lists "CRC" as a record-header field). |
 | **Correct** | **page+0x04 is a constant-per-volume format / log-instance magic word** — copied verbatim from the log handle (`handle+0x2fe8`) at record assembly and validated on read by **equality** (never recomputed). It is **identical for every control page AND every data record within a volume** and differs only between volumes (a content-derived CRC32 would differ per record). The **genuine per-record integrity value is an 8-byte XOR-fold (also not a CRC) stored at entry-header+0x08 = page+0x80**, which DOES vary per record. |
-| **Evidence** | **E2**: `LogCoreWriteDataRecord` writes `*(param_3+4) = *(handle+0x2fe8)` (no checksum applied); `LogValidateEntryHeader` checks `param_4[1] == *(handle+0x2fe8)` by equality; the real checksum is the XOR-fold loop stored at `record + [record+0x54] + 8`. Confirmed in v3.4/v3.14/Insider (`LogInitializeEntryHeader`: `param_1[1] = handle+0x2fe8`). **RD**: page+0x04 constant within each volume (win11 0x84c1ffcf ×all records, win10 0x998da6fd, win11refs2g 0xc86639e7 ×1328 records) while the entry+0x08 checksums vary per record. |
+| **Evidence** | **E2**: `LogCoreWriteDataRecord` writes `*(arg3+4) = *(handle+0x2fe8)` (no checksum applied); `LogValidateEntryHeader` checks `arg4[1] == *(handle+0x2fe8)` by equality; the real checksum is the XOR-fold loop stored at `record + [record+0x54] + 8`. Confirmed in v3.4/v3.14/Insider (`LogInitializeEntryHeader`: `arg1[1] = handle+0x2fe8`). **RD**: page+0x04 constant within each volume (win11 0x84c1ffcf ×all records, win10 0x998da6fd, win11refs2g 0xc86639e7 ×1328 records) while the entry+0x08 checksums vary per record. |
 | **Docs affected** | mlog.md (control-page + record-header tables), forefst.py `parse_mlog_control_page` (`crc32`→`format_magic`), structure_reference.md E.2, findings_register #320, THESIS_ERRATA.md, reference_table.csv AP_LGFL_RA_004 |
 
 > **CORROBORATION 2026-06-14 (#343 / AP_LGFL_RA_008):** A genuine ReFS **reformat** of the same partition gave page+0x04 = **0x6d790647** (original) → **0x5e524606** (reformatted copy), while ~90% of the control-page bytes were identical and the volume serial/GUID also changed — independently confirming a stored per-volume constant, not a content CRC. (The per-volume value differs from the 0x84c1ffcf/0x998da6fd/0xc86639e7 examples above and from the 0x6d6c6f07 quoted in an earlier step6 draft, because it is per-volume; the *mechanism* is invariant.)
@@ -592,7 +593,7 @@ Batches: E1-E8 verified 2026-06-02, E9-E12 verified 2026-06-03, E13-E17 verified
 |---|---|
 | **Context** | The registry's only `E3` (inference) claim, `FS_PCTB_RA_001`, hypothesised that Parent-Child Table schema 0xe040's `u32[7]==0x08` meant "bit 3 = value overlaps key." Attempting to upgrade it (E3→E2) refuted it. |
 | **Correct** | (1) **`u32[7]` (schema-def byte +0x1C) = the key-comparison-rules selector** — a small enum (disk: 1..0x11), indexing the driver's key-rules dispatch table; `0xe040 → 8 → CmsRulesPARENT_CHILD_LINK`. Not a bitfield; `8 == bit-3` is coincidence. (2) **value-overlaps-key is caller-side**, not schema-gated: `CmsObjectTable::AddParentChildLink` passes the same 32-byte buffer as key and value, and `CmsHashTable::InitializeIndexEntry` sets `value_offset=key_offset` on detecting the pointer overlap. |
-| **Evidence** | **Static (E2, win11)**: `RegisterSchema` @83852 (loads `u32[7]`, bounds-checks `<0x15`, indexes `DAT_1401cb370`); `GetKeyRulesInternal` @102170 (21-slot table); `.rdata` system-schema table reproduces disk `u32[7]` exactly (0xe040=8, 0xe0c0=10, 0xe130=17); slot 8 = `CmsRulesPARENT_CHILD_LINK::CompareKeys`; `AddParentChildLink` @232562 (key_ptr==value_ptr); `InitializeIndexEntry` @8710 (sets value_offset=key_offset on overlap). **Raw disk**: `u32[7]` ∈ {1,2,3,6,8,9,10,11,15,16,17} (varied int, not a bit pattern); value-overlaps-key on 238/238 PCT rows and **0** elsewhere; **schema 0x130 has `u32[7]=0x9` (bit 3 set) but its tables do NOT overlap** — decisively refuting "bit 3 = overlap". |
+| **Evidence** | **Static (E2, win11)**: `RegisterSchema` @83852 (loads `u32[7]`, bounds-checks `<0x15`, indexes `global@1401cb370`); `GetKeyRulesInternal` @102170 (21-slot table); `.rdata` system-schema table reproduces disk `u32[7]` exactly (0xe040=8, 0xe0c0=10, 0xe130=17); slot 8 = `CmsRulesPARENT_CHILD_LINK::CompareKeys`; `AddParentChildLink` @232562 (key_ptr==value_ptr); `InitializeIndexEntry` @8710 (sets value_offset=key_offset on overlap). **Raw disk**: `u32[7]` ∈ {1,2,3,6,8,9,10,11,15,16,17} (varied int, not a bit pattern); value-overlaps-key on 238/238 PCT rows and **0** elsewhere; **schema 0x130 has `u32[7]=0x9` (bit 3 set) but its tables do NOT overlap** — decisively refuting "bit 3 = overlap". |
 | **Corrects** | reference_table.csv `FS_PCTB_RA_001` (`E3` → `E2+RD`; description's bit-3 hypothesis replaced). structure_reference.md §B.4 (new "schema definition / `u32[7]` = key-rules selector") + §B.5 (value-overlaps-key mechanism). **The registry now has no `E3` row.** |
 | **Docs affected** | structure_reference.md §B.4, §B.5 |
 
@@ -615,7 +616,7 @@ Batches: E1-E8 verified 2026-06-02, E9-E12 verified 2026-06-03, E13-E17 verified
 |---|---|
 | **Context** | The §A.2 page-header row for `page+0x48` (TableIdLow, GN_PAGE_007/E46) carried a parenthetical "the numeric table OID the driver compares (==5 Object Table, ==6 Block Refcount, 1–4 system tables)". This was sourced from the 2026-06-18 GN_PAGE_007 analysis and propagated into the audit evidence (`batch1_claims.csv` GN_PAGE_007). |
 | **Correct** | The TableIdLow values are the **§A.4 CONFIRMED** TableIds: **Object ID Table = 0x02** (root 0), **Block Refcount = 0x05** (root 6), Schema=0x01, Parent-Child=0x03, ObjID-dup=0x04, Schema-dup=0x06, Container=0x0B/0x0C, …, Small Allocator=0x22; user objects ≥0x500. So `==5` selects **Block Refcount**, not "Object Table"; `==6` is the Schema-Table duplicate, not Block Refcount. The Object Table is `==2`. |
-| **Evidence** | **§A.4 (CONFIRMED, all-disk)** root→TableId table: 0=ObjID/0x02, 6=BlockRefcount/0x05. **RD**: the Object-ID-Table root's `page+0x48`=0x02 and Block-RefCount root=0x05 on the 137,444 MSB+ pages re-measured 2026-06-18 (and re-confirmed 2026-06-20 reading every CHKP root's `page+0x48` across the corpus). **Static**: win11 @27563 `if (*(*(p+0x48)+0x180) == 5) goto LAB_14001e5ce` is a Block-Refcount (TableId 5) special-case in `CmsBPlusTable` tree-collapse — consistent with 5=Block Refcount. The driver selects table roots by INDEX (`GetGlobalTableRoot(idx)`), not by this comparison. |
+| **Evidence** | **§A.4 (CONFIRMED, all-disk)** root→TableId table: 0=ObjID/0x02, 6=BlockRefcount/0x05. **RD**: the Object-ID-Table root's `page+0x48`=0x02 and Block-RefCount root=0x05 on the 137,444 MSB+ pages re-measured 2026-06-18 (and re-confirmed 2026-06-20 reading every CHKP root's `page+0x48` across the corpus). **Static**: win11 @27563 `if (*(*(p+0x48)+0x180) == 5) goto label@14001e5ce` is a Block-Refcount (TableId 5) special-case in `CmsBPlusTable` tree-collapse — consistent with 5=Block Refcount. The driver selects table roots by INDEX (`GetGlobalTableRoot(idx)`), not by this comparison. |
 | **Corrects** | structure_reference.md §A.2 (`page+0x48` row parenthetical); audit `batch1_claims.csv` / `proof_index` / `specs.jsonl` GN_PAGE_007 evidence text where it repeats "==5 Object Table/==6 Block Refcount". The MAIN claim (`page+0x48` = numeric TableIdLow, the value forefst reads, 16-byte OID with `page+0x40`) is unchanged and CONFIRMED. |
 | **Docs affected** | structure_reference.md §A.2; forefst/docs/audit GN_PAGE_007 machine-data |
 
@@ -692,7 +693,7 @@ Batches: E1-E8 verified 2026-06-02, E9-E12 verified 2026-06-03, E13-E17 verified
 | | |
 |---|---|
 | **Context** | Multiple docs + `findings_register.md #335` state that ReFS "keeps only one timestamp set per file" and therefore "the NTFS $SI-vs-$FILE_NAME timestomp cross-check does not exist on ReFS." That is correct for a single-named file, but **wrong/incomplete for hard-linked files**. |
-| **Correct** | On ReFS, `$SI` MACB is stored **per name entry (per hard link)**, not per inode as on NTFS (where all hard links share one `$STANDARD_INFORMATION`). Each of a file's names is an independent **type-0x30** row carrying its own four FILETIMEs at value **+0x10 (Created) / +0x18 (Modified) / +0x20 (Changed) / +0x28 (Accessed)**. A **name-scoped `SetFileTime`** (e.g. `Get-Item <one path>` then set `CreationTimeUtc`) rewrites **only the opened name's** row **and the shared type-0x40 backing** — sibling hard-link names keep the **true birth**. Comparing MACB **across a file's names** therefore localises a per-name timestomp, and the **latest** Created among the siblings is the authentic birth. This is a **journal-independent** cross-check (works when `$UsnJrnl:$J` is wrapped/absent) and is **stronger** than NTFS's `$SI`-vs-`$FN` (NTFS hard links cannot diverge — they share one `$SI`). The shared **type-0x40 backing** MACB (resident layout, value +0x28/+0x30/+0x38/+0x40) tracks the **stomped** value, so backing-vs-clean-sibling also diverges. |
+| **Correct** | On ReFS, `$SI` MACB is stored **per name entry (per hard link)**, not per inode as on NTFS (where all hard links share one `$STANDARD_INFORMATION`). Each of a file's names is an independent **type-0x30** row carrying its own four FILETIMEs at value **+0x10 (Created) / +0x18 (Modified) / +0x20 (Changed) / +0x28 (Accessed)**. A **time set through one name** (`Get-Item <one path>`, then its `CreationTimeUtc` and `LastWriteTimeUtc` set) rewrites **only the opened name's** row **and the shared type-0x40 backing** — sibling hard-link names keep the **true birth**. Comparing MACB **across a file's names** therefore localises a per-name timestomp, and the **latest** Created among the siblings is the authentic birth. This is a **journal-independent** cross-check (works when `$UsnJrnl:$J` is wrapped/absent) and is **stronger** than NTFS's `$SI`-vs-`$FN` (NTFS hard links cannot diverge — they share one `$SI`). The shared **type-0x40 backing** MACB (resident layout, value +0x28/+0x30/+0x38/+0x40) tracks the **stomped** value, so backing-vs-clean-sibling also diverges. |
 | **Evidence** | **RD 2026-07-03, `win11refs8g.raw` (step6), File ID 0x1e (home dir 0x746):** two hard-link names of one file — `f6.bin` and `f6_link.bin` (HardLinkCount 2, shared type-0x40 backing). After `Get-Item R:\blabla\f6.bin; $i.CreationTimeUtc='2011-01-01Z'; $i.LastWriteTimeUtc='2011-01-02Z'`, the on-disk type-0x30 rows read: `f6.bin` Created **0x01cba946d534c000 = 2011-01-01**, Modified 2011-01-02; `f6_link.bin` Created **0x01dd0b1d102d451c = 2026-07-03 18:52:14** (the true birth). The shared type-0x40 backing (value+0x28) = **2011-01-01** (matches the stomped name, not the clean sibling). USN journal corroborates (FILE_CREATE @ 2026-07-03 20:52:14 local); the divergence is decodable **without** the journal. Byte-level probe + adversarial re-verify, report `analysis/reports/f5f6_validation_2026-07-03.md`. forefst `timestomp` now emits a `HARDLINK_MACB_MISMATCH` signal (flags only the backdated name, never the clean sibling). |
 | **Corrects** | `findings_register.md #335` (scope: true for single-name files; a multi-name file has N independent name-entry MACB copies that can diverge); the "one timestamp set / no cross-check" prose in `concepts/timestomp_detection.md`, `concepts/ntfs_comparison.md`, `concepts/artifact_timeline.md`, `concepts/forensic_analysis_workflow.md`, `concepts/README.md`, `attributes/STANDARD_INFORMATION.md`; adds the per-name-MACB fact to `concepts/hard_links.md` and `examples/read_a_hard_link_group.md`. New reference finding `FN_LINK_003`. |
 | **Docs affected** | structure_reference.md §C.3 / §J; the 6 concept/attribute pages above; hard_links.md; read_a_hard_link_group.md |
@@ -1159,7 +1160,7 @@ that node looks like when it holds one row.
 | | |
 |---|---|
 | **Previous** | **E70 / `FS_MOVE_RA_001`** is titled *"A cross-directory MOVE forces the file NON-RESIDENT (one-way ratchet)"* and states that a move *"converts a resident file to NON-RESIDENT"*, that *"a cross-directory HARD LINK likewise forces the object non-resident"*, and that *"a move-back stays non-resident"*. **E77** (item 1) and **E82** later established the opposite reading — `key_flags` encodes **record placement**, not data residency — but **E70 itself was never corrected**, so the reference carried two contradictory statements about the same operation, with E70's title the more visible. The residency *decision rule* was documented only as a size "threshold table", never read from the driver. |
-| **Correct** | **Two independent properties were both being called "resident".** **A = record placement:** the file's record is either EMBEDDED in its type-0x30 name row (`key_flags 0x01`, §C.2 layout) or SPLIT into a type-0x40 backing record (`key_flags 0x02`, §C.3 layout, carrying the frozen home backref at `value+0x08`). **B = data residency:** the `$DATA` bytes are either INLINE in the record or in on-disk extents. **E70's observation is correct and stands in full for A — a cross-directory move and a hard link both force the SPLIT, one-way. E70 is wrong only where it names that outcome "non-resident": neither operation moves a single byte of file data.** Every consequence E70 draws for identity (frozen `(home, ordinal)` FileRef, monotonic non-reused ordinal, ExternalFileId untouched, rename/copy corollaries) depends solely on A and is **unaffected**. **The residency decision (B) is a volume-format gate, not a property of moving:** `RefsAddAllocationForResidentWrite` branches on the **volume format version** read from the VCB (`CONCAT11(vcb[0x318], vcb[0x319])`, compared against `0x30b` = 3.11 and `0x309` = 3.9) — *(a)* on format **< 3.11** a resident write larger than **`0x20000` (128 KiB)** raises **`0xC0000427` STATUS_FILE_SYSTEM_LIMITATION**, and the v3.4 driver reaches that branch through a function named **`RefsTelemetryUnsupportedADS`**, which identifies the 128 KiB limit as the **named-stream (ADS)** limit; *(b)* the residency branch proper is `if (format < 0x30b || size < 0x800) stay resident; else RefsConvertToNonResident()` — so **`0x800` = 2048 bytes is the inline ceiling on format ≥ 3.11**, and on format **< 3.11 an already-resident stream never converts at all** (consistent with `RefsConvertToNonResident` being **absent from the v3.4 driver**). Because main `$DATA` is never *created* resident before format 3.11, the net effect on ≤ 3.10 volumes is that **main `$DATA` is always extent-backed** while named streams are always resident up to a hard 128 KiB cap. **Three further triggers convert an already-inline stream to extents, independent of size:** taking a **stream snapshot**, enabling **integrity streams**, and the other callers of `RefsConvertToNonResident` (duplicate-extents/block-clone, encryption, remote/tiering, strictly-sequential, explicit set-allocation / set-EOF). **The gate reads the volume's format, so an upgrade changes future writes only — it converts nothing retroactively.** |
+| **Correct** | **Two independent properties were both being called "resident".** **A = record placement:** the file's record is either EMBEDDED in its type-0x30 name row (`key_flags 0x01`, §C.2 layout) or SPLIT into a type-0x40 backing record (`key_flags 0x02`, §C.3 layout, carrying the frozen home backref at `value+0x08`). **B = data residency:** the `$DATA` bytes are either INLINE in the record or in on-disk extents. **E70's observation is correct and stands in full for A — a cross-directory move and a hard link both force the SPLIT, one-way. E70 is wrong only where it names that outcome "non-resident": neither operation moves a single byte of file data.** Every consequence E70 draws for identity (frozen `(home, ordinal)` FileRef, monotonic non-reused ordinal, ExternalFileId untouched, rename/copy corollaries) depends solely on A and is **unaffected**. **The residency decision (B) is a volume-format gate, not a property of moving:** `RefsAddAllocationForResidentWrite` branches on the **volume format version** read from the VCB (`(vcb[0x318]: vcb[0x319])`, compared against `0x30b` = 3.11 and `0x309` = 3.9) — *(a)* on format **< 3.11** a resident write larger than **`0x20000` (128 KiB)** raises **`0xC0000427` STATUS_FILE_SYSTEM_LIMITATION**, and the v3.4 driver reaches that branch through a function named **`RefsTelemetryUnsupportedADS`**, which identifies the 128 KiB limit as the **named-stream (ADS)** limit; *(b)* the residency branch proper is `if (format < 0x30b || size < 0x800) stay resident; else RefsConvertToNonResident()` — so **`0x800` = 2048 bytes is the inline ceiling on format ≥ 3.11**, and on format **< 3.11 an already-resident stream never converts at all** (consistent with `RefsConvertToNonResident` being **absent from the v3.4 driver**). Because main `$DATA` is never *created* resident before format 3.11, the net effect on ≤ 3.10 volumes is that **main `$DATA` is always extent-backed** while named streams are always resident up to a hard 128 KiB cap. **Three further triggers convert an already-inline stream to extents, independent of size:** taking a **stream snapshot**, enabling **integrity streams**, and the other callers of `RefsConvertToNonResident` (duplicate-extents/block-clone, encryption, remote/tiering, strictly-sequential, explicit set-allocation / set-EOF). **The gate reads the volume's format, so an upgrade changes future writes only — it converts nothing retroactively.** |
 | **Evidence (disk, controlled)** | **Whole-volume before/after a move+hard-link session** (`win11refs8gtestmove_{before,after}move`, the very images E70 was written from): of **9,521 files present in both**, **2 changed A** (`hl.txt`, `haha2_10021.txt`: EMBEDDED→SPLIT) plus **3 relocated** to a new parent (`move.txt`, `haha2_10011.txt`, `haha2_10070.txt`, all EMBEDDED→SPLIT) — and **0 files changed B**. `move.txt`'s `$DATA` sub-record is **byte-identical** before and after (76 B, sha1 `ccb1c73861f55f14`), its inline payload `ff fe` + `hello\r\n` sitting at `value+0x3C` in both; before it is read out of the name row, after out of the type-0x40 backing `0x761:0x2`. **Hard link, independent image and file:** `forefst_test/hardlink_{target,alias}.txt` (300 B) on `win11refs8g` — both names A=SPLIT, both resolving to backing `0x74c:0x4`, both **B=INLINE**, payload sha1 `5958f030…` identical to the 300 bytes `extract` writes (`HARDLINKBODY_…`); size at `+0x20`, 8-byte-aligned allocation 304 at `+0x18`/`+0x30`. Ground truth for which files were hard-linked comes from the generator's own `fsactivity_baseline.json` (`CREATE_HARDLINK` actions), not from the tool. |
 | **Evidence (disk, corpus)** | Two-axis census over **corpus manifest r2** (`analysis/corpus_manifest.csv` + `corpus_manifest_notes.md`: 128 paths, each identified by SHA-256 over its **non-zero 64 KiB blocks with their offsets** — a value independent of how sparsely the host stores the image, verified identical on a dense copy). **Definition — one unit, stated once:** a row is one type-0x30 **file name row**, so a hard-linked object contributes one row per name; no row is excluded; the **eight** observed A×B states — EMBEDDED×{INLINE, EXTENT, EMPTY, SHARED, UNALLOCATED} and SPLIT×{INLINE, EXTENT, EMPTY} — partition the total exactly. Two denominators, both reported; the **deduplicated one is the citation target** because paths are not volumes: **79 distinct volumes / 507,433 rows** (primary) and **117 openable paths / 523,756 rows** (as measured) (deduplicated by content hash — 38 paths are byte-identical copies of another, including a 23-path chain that is a single volume, and `win11refs8gtestmove.raw` which is byte-identical to its own `_aftermove`). **Per path:** EMBEDDED×INLINE 394,004 · EMBEDDED×EXTENT 43,888 · EMBEDDED×EMPTY 2,370 · SPLIT×INLINE 14,666 · SPLIT×EXTENT 67,294 · SPLIT×EMPTY 1,525 · SHARED 7 · UNALLOCATED 2 = **523,756, sum closes**. **Deduplicated:** 384,578 / 38,818 / 2,268 / 14,647 / 65,596 / 1,517 / 7 / 2 = **507,433, sum closes**. All four quadrants are populated either way, so placement cannot determine residency. **Format ≤ 3.10: INLINE = 0 and EMPTY = 0** on 7,006 rows / 18 paths (5,419 rows / 14 distinct volumes; v3.4, 3.7, 3.9, 3.10), smallest extent-backed **5 B** in a whole 4 KiB cluster. **Format ≥ 3.11: largest inline 2,047 B, 0 of 408,670 inline rows reach 2,048** — the driver's `0x800`; measured on **4 KiB-cluster** volumes, while 64 KiB volumes contribute only **14** inline rows (max 1,685), too few to establish a ceiling there. **Upgrade is not retroactive** (win10to11refs4g: 0 of 262 pre-existing files changed; the one inline file is one of 3 created after the upgrade). **Integrity streams force extents** (setintegritystreams 0 vs 1, same base volume: the same 4 small files flip INLINE → EXTENT). **E82 re-measured, with the deciding definition stated next to the number.** Under the rule adopted here — *the `$DATA` descriptor's own form decides, for empty records too* — the split rows holding their data in the record are 14,666 INLINE + 1,525 **inline-form** empties = **16,191** of 83,485, on 26 paths: E82's own figure. The alternative reading, *count every 0-byte split record as inline* (the pre-E88 reader behaviour), gives 14,666 + all 2,253 split empties = **16,919**, which does **not** match. So E82's count already keyed on the descriptor form; its **conclusion stands and its arithmetic agrees with the adopted definition**, and the agreement is only meaningful with that definition attached. The **728** split empties whose descriptor is the *extent* form are counted in SPLIT×EXTENT, not here. E77's v3.14 counts came from a smaller corpus and are cited as history only. *(Provenance: the figures first written here — 436,078 rows / 112 images — came from a defective aggregation and a basename-keyed image set; superseded.)* |
 | **SHARED needs a positive witness** | "Extent form + `disk_alloc == 0` + `size > 0`" also describes a fully **sparse** file that owns no allocation because nothing was written. SHARED is therefore claimed only when a **snapshot sub-record for the same stream exists** (an MI `$DATA` row with sub-id > 0x1000). Of the 9 candidates, **7 have that witness** (`test.txt` carries sub-ids 0x1001–0x1004 alongside its live 0x1000) and **2 do not** — `bigsparse.dat` (1,234,567,891 B) and `sparse.dat` (423,456,789 B), which are now labelled **UNALLOCATED**. An earlier form of the test, without the witness and without the `size > 0` requirement, mislabelled **1,626** rows, 1,123 of them on pre-3.11 volumes that have no snapshots at all. |
@@ -1212,6 +1213,7 @@ that node looks like when it holds one row.
 | **Corrects** | Master §C.11 (the word *constant*). New register row **CT_COMP_RA_003**. |
 | **Docs affected** | `structures/container_table.md`. |
 | **Amendment (2026-11-12; RC1-docs G7 I039)** | The word at `+0xA0` is a flags word, the root data's `+0x28` (`CmsVolumeContainer+0x78` on 26100.x and Insider 29574, `+0x70` on 17134), and the word at `+0x98` (the "neighbouring u32" above) is the root data's `+0x20`, the number of containers reserved for compaction; the page offsets hold when the u16 at page+0x54 is 0x28 (`analysis/reports/v1.13.2/fixes/WAVEC_READING_tables.md` C1-C4, MR-2; RUNNING_LOG N234). The values and the scope above stand. Corrects: master §C.11 (the word "marker"). |
+| **Amendment (2026-12-05, 1.14.3)** | By **E225**: the four millionsofactions root pages do not verify (E90 read them unverified); on every root page that verifies the frame holds, inner roots of 29 volumes included. |
 
 <a id="e91"></a>
 ## E91 — E81 (reparse) and E83 (snapshot CoW sharing) were static-only; both are now raw-disk, and a pre-allocation hypothesis is refuted
@@ -1745,7 +1747,7 @@ Prade); increases monotonically; higher value selects"*. Prade's +0x60 was treat
 **What is true.** Both offsets carry the clock and they agree on every corpus volume measured, so the
 earlier reading of +0x10 was not a misread — but the **selection** the statement is about is performed
 on **+0x60**. `ChooseCheckpointRecord<0>` (win11 refs.sys 10.0.26100.8115, `1401051b0`) compares
-`*(unsigned long long *)(param_1 + 0x60)` against `*(unsigned long long *)(param_2 + 0x60)` and reads no
+`*(unsigned long long *)(arg1 + 0x60)` against `*(unsigned long long *)(arg2 + 0x60)` and reads no
 other field. It also returns a **distinct third value when the two are equal**, i.e. a tie is signalled
 rather than resolved by picking a side. Prade named the right field for the right purpose.
 
@@ -2064,7 +2066,7 @@ volume — has an **empty** table, which is by itself a counterexample to "popul
 descriptor's own length before reading anything:
 
 ```c
-if (*(int *)local_res8 - (uint)*(ushort *)(local_res8 + 4) < 0x1a0) { ... }
+if ([tmp_res8] - tmp_res8[+4] < 0x1a0) { ... }
 ```
 
 `0x1A0` is **416**, so the function requires 416 bytes available — `u64[52]`, four slots more than the
@@ -2123,16 +2125,16 @@ that the doc line was wrong — stands.
 **What was said.** `FN_LINK_003` (2026-07-03) read the `win11refs8g` pair as *"sibling names keep the
 true birth, so the LATEST Created among siblings is authentic and a backdated name is the stomp"*, and
 recorded the tool as *"flagging only the backdated name (f6_link.bin correctly NOT flagged)"*.
-`MD_TS_RA_008` (2026-09-07) then measured the opposite on `lab314_main`: a `SetFileTime` through one name
-of the T15 pair left **both** type-0x30 rows byte-identical across their whole 84-byte value. The
+`MD_TS_RA_008` (2026-09-07) then measured the opposite on `lab314_main`: a time set through one name
+(`(Get-Item <name>).CreationTime = …`) of the T15 pair left **both** type-0x30 rows byte-identical across their whole 84-byte value. The
 reconciliation stopped there — the register said the mechanism *"was never decompiled"* and ten live
 pages repeated it.
 
 **What is true.** Both measurements are correct; they observe **different layers**, and the driver
 (`RefsUpdateFileDupInfo`, S4) separates them:
 
-* The file's **own record** takes the new timestamp **immediately**. In that sense a name-scoped
-  `SetFileTime` updates every name at once — the file has one truth, which is what `MD_TS_RA_008`
+* The file's **own record** takes the new timestamp **immediately**. In that sense a time set
+  through one name updates every name at once — the file has one truth, which is what `MD_TS_RA_008`
   measured and what makes "the latest Created is authentic" unsupportable.
 * Each **name's index entry** is a **lazily refreshed cache** of it. The driver refreshes only the entry
   of the name that was **opened**; siblings stay stale until each is opened in turn. That is what
@@ -2260,6 +2262,21 @@ Windows reported used when the transcript was taken; it predates the content.
 (note), `FS_ALLOC_RA_002` (slot 2). Tool (1.13.1): K095 (AllocatedSize; and FileSize where a split record's backing header is stale),
 K006 (split attributes), K066 (`summary` prints "not allocated", not "free"). Docs: `directory_entries.md`, `tools/forefst.md`.
 
+**Amendment (2026-12-11; the 2026-12-08 labs, LAB-W D1f; `analysis/reports/v1.14.3/gate/after_gateF/INV_labW_D2_resident058.md`).**
+A lab witness of the cache, refs.sys 26100.10068, one volume: `held_open.txt`, created and extended to 6,000 bytes through
+a handle still open at the capture (`labW_D2_withoutdetach` = `labW_D2_withoutdetachbutpaused`, byte-identical), carries
++0x58 / +0x60 = 0 / 1,024 against its `$DATA` 6,000 / 16,384, in a listed row of the page both checkpoint copies
+reference, with the log's start = end = the checkpoint's +0x70. The driver logged that value itself: the three `$SI` writes
+for the file carry 0 / 1,024, its stream-summary record 6,000. So the copy was not refreshed by the extending write, a
+volume flush (`Write-VolumeCache`) or the checkpoints that followed; on the file's own handle the lab called `Flush()` with no argument after the write, not `Flush($true)`; what either call issues underneath was not measured. After
+the capture the next write of the copy (logged before the next file's creation; its trigger is inferred, most likely the
+cleanup of a handle the lab's `fsutil usn readdata` opened) gave 6,000 / 16,384, and, with the CLOSE at the shutdown (`labW_D2s`; the
+next record carries its USN), 6,000 / 8,192. Which call refreshes it on 26100.10068 was not read (E112's amendment names the cleanup path for
+the entry). `verify_claim`'s assertion counted it as its only counterexample in the 2026-12-11 re-run without the
+container leftovers (154 applicable v3.14 images; `analysis/reports/v1.14.3/gate/gateF_out/regress_wo_tmpcontainer_20261211.txt`);
+an image with stale rows below 0.5% passes that assertion, so this is not a corpus count. The assertion now tolerates, and
+prints, one stale-low row on an image too small for 0.5% to allow one.
+
 <a id="e115"></a>
 ## E115 (1.13.1 corpus-golden accounting) — the public sample holds 55,586 checksummed clusters, not 142
 
@@ -2321,6 +2338,15 @@ scope). Evidence: `LAB_J_EVENTLOG_CHECK_2026-10-02.md` §6.3; `analysis/reports/
 `.txt`. Corrects: the docs (`structures/mlog.md`'s control payload rows, the Known issues item: RC1-docs), register
 `FS_CHKP_007`, the tool (fixed in 1.14.0: "Log start" / "Log end", `LogStart` / `LogEnd`).
 
+**Amended 2026-12-09 (the 2026-12-08 labs, LAB-W W3 and LAB-O; `analysis/reports/v1.14.3/phaseF/labs1208/W2W3.md`, `O.md`, each verified):**
+the replay start is measured with its build and its event: on refs.sys 26100.10068 the first mount after the power-off
+of `labW_D3` (ReFS/Operational event 4 at 15:27:55.70Z, `LastShutdownWasDirty` 1) reports `LogRestartStartLsn` 8:0x105 =
+`labW_D3`'s in-use checkpoint +0x70 and `LogRestartLastLsn` 8:0x107 = that image's control-area log end (+0x20); there
+the event's last LSN is the log end the image holds. Start and end differ on two more log instances, both crash images (start / end):
+`labW_D3` (8:0x105 / 8:0x107) and `labWto20_poweroff` (14:0x13e / 14:0x146), where the start is the in-use checkpoint's
++0x70. After the replay the new log generation starts at the old +0x70 with previous LSN 0 (both mounts of
+`labWto20_poweroff`).
+
 <a id="e117"></a>
 ## E117 (1.13.2; N143; filed 2026-10-24 at wave C's close) — MLog control `+0x38` is a u32 log open count, not a write counter; each record's header `+0x20` carries it
 
@@ -2340,6 +2366,14 @@ session that wrote it. `+0x24` is 0 in every build.
 after four opens following the format, sessions 2-5 in the record headers without a gap (`LAB_J_RESULTS.md` §5).
 Not measured: a read-only mount, a failure after the open, a log re-created by the driver. Verdict and drafts:
 `DEEP_CHECK_VERDICT.md` §8.
+
+**Amended 2026-12-09 (LAB-V part 1, LAB-W W3; refs.sys 26100.10068; `analysis/reports/v1.14.3/phaseF/labs1208/V1_VERIFY.md`, `W2W3.md`, `O_VERIFY.md`):**
+a read-only mount, listed above as not measured, leaves `+0x38` unchanged: `labV1_after_step1a`, after a read-only mount
+of the 3.4 `win10refsmini`, is byte-identical to the original (open count 2); on `labW` the read-only mount of 15:40:05Z changed no byte (`labW_E1_mountedreadonly` = `labW_E1_mountedwithwrite`, open count
+10; READ); the read-only remount of 15:31:40Z added none (DERIVED: the count rose by one over it and the writable
+first mount after the power-off (15:27:55Z) together, and no image pair brackets it). `labV1`'s
+2 -> 6 -> 8 equals the 6 writable mounts its ReFS event log holds, and on every `labW` log block the LSN generation is the
+open count minus 1 (that log never wrapped). So the count is +1 per writable mount.
 
 <a id="e118"></a>
 ## E118 (1.13.2 F11; N141; filed 2026-10-24 at wave C's close; amends E102) — a checkpoint RECORD is one cluster on every geometry; only its ALLOCATION is a metadata page
@@ -2395,6 +2429,17 @@ primary fails (`win11refsmini_aftercorruption`, `_openedwith34`) refs.sys reads 
 `analysis/reports/v1.13.2/fixes/WAVEC_READING_bootstrap.md` (S1-S11, M1-M6), `WAVEC_PREP.md` §1,
 `DRIVER_BUILD_MATRIX.md`; per-build table: `driver_register.md` "Behaviour by build". Tool (1.13.2): `supb_validate`,
 `_supb_choose`.
+
+**Amended 2026-12-09 (LAB-O part O4, refs.sys 26100.10068; `analysis/reports/v1.14.3/phaseF/labs1208/O.md` sections 4 and 7, `O_VERIFY.md` steps 9 and 12):**
+the first disk witness of `MoveSuperBlock`'s +1: after an online extend (16 -> 20 GiB) the two new backups of
+`labWto20_O4` (LCN 0x4fbffd / 0x4fbffe) carry `+0x68` = 2, the primary 1 (the dev tool's `structure supb --verify`
+explains them as an extend); the next writable mount rewrote them from the primary, back to 1 and with header clocks 0 / 0
+(`labWto20_poweroff`): `ReadSuperBlock` re-formats each rewritten copy with `FormatSuperPageHeader` (26100.10068
+:211019-211023) before `ReadLatestCheckpoint` loads the volume's clock (:217326; `Start` :214259 / :214279), so a
+healed copy carries the clocks of that moment, 0, as E132 says (Ghidra text, one reading). The extend leaves the old backups inside the volume: the two old backup superblocks (LCN
+0x3fbffd / 0x3fbffe, `+0x68` = 1), the old backup boot sector at the old last cluster (LCN 0x3fbfff) and the disk's old
+backup GPT (disk offset 0x3fffffe00, its CRC valid). The driver reads backups only at the current N-2 / N-3, so these
+are leftovers (DERIVED); whether the allocators list those clusters as free was not checked.
 
 <a id="e120"></a>
 ## E120 (1.13.2 wave C, N264; filed 2026-10-24) — Container Table row `+0x20` counts ALLOCATED clusters, not free ones
@@ -2468,7 +2513,7 @@ tests. Tool (1.13.2): `boot_sector_failures`. Per-build table: `driver_register.
 ## E123 (1.13.2 wave C's close, N461; filed 2026-10-24) — redo opcodes 0x12 and 0x15 call no handler in `PerformRedo`; 0x12 is a tree-update record
 
 **What was said.** The master's §E.3 and `forclaude/intelligence/redo_opcode_complete.md`: 0x12, 0x14 and 0x15 all
-dispatch to `RedoMoveContainer` ("shared 0x12/0x14/0x15", citing `LAB_14012eebf` / `LAB_1c00e86c4`); "every value in
+dispatch to `RedoMoveContainer` ("shared 0x12/0x14/0x15", citing `label@14012eebf` / `label@1c00e86c4`); "every value in
 range dispatches to a handler except v3.14 0x17"; v3.4 "29 values, all handled". The tool names 0x12 and 0x15
 `RedoMoveContainer` and `mlog --parse` classes 0x12-0x15 as container-table changes (fixed at wave C's close, N461).
 
@@ -2690,7 +2735,7 @@ a per-name timestomp". E112 and the pages that took its wording: "Divergence bet
 Nothing routine produces it."
 
 **What is true.** Of a split record's names, the **Changed** time (value+0x20) diverges routinely -- between the names,
-and from the backing's (type-0x40 value+0x38) -- with no `SetFileTime`: what E112's two layers predict, a name's entry
+and from the backing's (type-0x40 value+0x38) -- with no call that set the times: what E112's two layers predict, a name's entry
 refreshed at its own moments (a new link's entry when the link is made: the example below). Measured over the corpus (121 images, 117 ReFS volumes; 109,688 split files, 226,624 names): 210,304
 names carry the backing's Changed, 14,660 an earlier one, 1,660 a later one (all but 4 on `winsider` / `winsiderv2`);
 12,170 files have a name whose Changed differs from the backing's or another name's. On the 36 volumes whose change
@@ -3317,6 +3362,8 @@ transcript order and `files.csv`. Corrects MD_USN_RA_009, MD_USN_RA_007, MD_ATTR
 master §C.13, E27, E58, `docs/structures/usn_journal.md` (the recreation table, the record length). The lab procedure
 `analysis/rawdisk/lab/T21_timestomp_lab_procedure.md:76` ("does not resize") is a dated lab document, left as written.
 
+**Amended (2026-12-05, 1.14.3) by E228:** the `createjournal` restart is scoped to Windows 11 24H2 (26100); on 17134 and 22621.378 `createjournal` over an active journal keeps the numbering (read, not measured); a mount also restamps the journal when its checkpoint carries no journal cursor.
+
 
 <a id="e158"></a>
 ## E158 (1.14.0, PLAN §10.1; filed 2026-11-12; KNOWLEDGE_INTAKE A152; amends E141) — checkpoint flag 0x400 marks a record that carries the rollback-protection fields: +0x9C and +0xA0 locate the blob, and are zero when there is none
@@ -3617,6 +3664,8 @@ paragraph), `docs/README.md`; master §B.4 (the entry counts: header, totals sen
 storage line; register FS_SCHM_RA_006 (description, notes), MD_ATTR_008 (description, notes), MD_ATTR_006 (notes), FS_SCHM_RA_010 (notes: 0x160 is on v3.4 too, 9 of 9 v3.4 corpus entries).
 A retired-claim row keeps the table form out.
 
+**Amended (2026-12-05, 1.14.3) by E218:** only a mount that is not write-protected converts an object it opens; a write-protected mount converts nothing.
+
 <a id="e168"></a>
 ## E168 (1.14.0, RC3a; filed 2026-11-21; N158; NOTES.md S1-S4, S11, S12, D2; `RC1D/rc3a/D6_D7_ANALYSIS.md` d6.1; supersedes E45's framing, corrects E26's name for $SI+0x38) — an object's record is an embedded B+-tree table: a 40-byte `_SmsIndexRoot` descriptor, the `$SI` as the table's root data, then the node of its attributes; on a file, `$SI+0x30` is the data size and `$SI+0x38` the allocated size
 
@@ -3725,6 +3774,8 @@ the earlier one). Counted against the current journal's records only, no record 
 corpus, +0x08 is the current journal's next USN as of the checkpoint. Corrects: register MD_USN_SA_002 (disk note),
 master §C.13 (the change journal's cursor), `structures/chkp.md`.
 
+**Amended (2026-12-05, 1.14.3) by E228:** the records at or past NextUsn belong to an earlier numbering of the journal (`createjournal` over the journal or a restamp at a mount), not to a re-created journal; the lab F volume was restamped at a mount.
+
 <a id="e171"></a>
 ## E171 (1.14.0, RC3a; filed 2026-11-21, amended the same day before any release (the second round: six builds, three answer keys, the copy case); RUNNING_LOG N645, N648; closes N178 and the D14 timestomp bundle's M4; `analysis/reports/v1.13.2/D14/critic/timeline.md` 7.1; `RC1D/rc3a/disk/{stomp_si_records,si_records,stomp_vs_key,stomp_vs_usn,si_transitions}.py` and their outputs under `RC1D/rc3a/disk/si/`; KNOWLEDGE_INTAKE A185, A186) — a call that sets a file's times is in the MLog as its own record, with the whole `$SI` it wrote
 
@@ -3766,7 +3817,7 @@ creation; on `win11refstestmftecmd` every copy of the generator (.NET `File.Copy
 back together (202 updates); the inventory of `lab314_main` shows the same for a copied drivers folder
 (`copydrivers\drivers\1394ohci.sys`: Created 17:07:50, Modified 2024-09-06 and Changed 2026-06-09, the source's).
 `robocopy /MOV` (T20) sets all four of the source's times on the destination, the change time included. So a record's
-change time is the moment of the call when the program leaves it to the driver, as SetFileTime and the .NET setters do;
+change time is the moment of the call when the program leaves it to the driver, (what the record held after the labs' .NET and PowerShell calls);
 after a plain copy or a robocopy copy it is the source's, older than the destination's own creation. A program that sets
 Created, Modified or Accessed and leaves the change time to the driver -- an installer extracting files, a script --
 leaves the same record as a stomp, whatever its purpose.
@@ -3779,8 +3830,9 @@ the comparison MD_TS_RA_009 describes still holds, and more generally a file's e
 them, hold the values they wrote: the log has no undo records, not no earlier values.
 
 **Scope.** Static: the six symbolled builds above. Disk: three volumes with answer keys (3.14 and 3.4) and one real
-Windows volume for the base rate. A caller that sets the change time itself through the native API was not tested on the disk;
-the driver stores the value given (above). The log is a ring: a record exists only until it is overwritten. **Corrects** register
+Windows volume for the base rate. The log record of a call that sets the change time itself has not been read (lab T21 made one such call,
+`SetFileInformationByHandle`; its report reads all four times back-dated); the driver stores the value given (above).
+(Wording of 2026-12-11, intake A314: the calls the labs made, no Windows API behaviour stated.) The log is a ring: a record exists only until it is overwritten. **Corrects** register
 MD_TS_RA_009 and the pages that repeat it; new rows MD_TS_RA_010 (the copy case) and MD_TS_RA_011 (the base rate). The
 tool's MLog row time takes the first FILETIME of each record, Created for a `$SI` value, so a stomp record's row is dated
 by the forged value (N646, a tool change).
@@ -4132,6 +4184,8 @@ FS_DEL_RA_005, master §I, `docs/examples/find_a_deleted_file.md`; the tool's pr
 form only (`z3_followup.py` reads values of 0x4C bytes or more): the 2,140 tagged entries are all 84-byte entries, 260
 of them on 3.10 volumes, not "2,140 84-byte and 260 72-byte"; the 72-byte form was not read. Master §C.3.
 
+**Amended (2026-12-09, 1.14.3) by E236:** the 84-byte entry's +0x48 / +0x4A are copies of the object's packed EA size and of the unpacked minus the packed size, written by `RefsAddFileNameIndexEntry` and refreshed by `RefsUpdateLink` for the name used; `ComposeDirIndexEntry` builds an entry image in memory only and is not their writer (its +0x44 sentence's writer was not re-read).
+
 <a id="e182"></a>
 ## E182 (1.14.1; filed 2026-11-27; RUNNING_LOG N682; `analysis/reports/v1.14.1/DATA50/FINDINGS.md`, `census_payload.py`, `census_payload.jsonl`, `census_summary.txt`, `witness_offsets.py`) — `$DATA` +0x50 is the stream's flags word: bit 31 sparse, bit 30 encrypted; its low bits are not a version count, and on 3.4 the word is at +0x28
 
@@ -4213,7 +4267,7 @@ version was not); register FS_SUPB_006 (`raw_analysis_notes`, `verified_on`, `fo
 cell `02 00 ... 0x0002 (CRC64)`. forefst read `le16(bs, 0x2A)` (`parse_vbr`, `volume_checksum_type`, the `structure
 boot` field table).
 
-**What is true.** The driver reads one byte: `InitializeVcbFromBootSector` `bVar6 = *(byte *)(param_3 + 0x2a)`
+**What is true.** The driver reads one byte: `InitializeVcbFromBootSector` `v6 = arg3[+0x2a] (u8)`
 (26100.9818 :61; Insider 29574 :61, 29683 :61), read twice on 26100.9818 and Insider 29574 (the lead; the independent
 reading), 29683 the lead's reading. No reader or writer of
 +0x2B was found in the 21 boot-sector functions (26100.9818, every function holding a `_REFS_BOOT_SECTOR *` in the
@@ -4271,7 +4325,7 @@ reserved); `docs/structures/page_header.md` :16; register GN_PAGE_002 (`descript
 (26100.9444, one reading; it runs only when a global flag is set)". `docs/structures/page_header.md` :70 "(read once on
 26100.9444); that check runs only when a global flag is set" -- which an examiner reads as "off by default".
 
-**What is true.** The flag is set at load: `MsInitializeLibrary` (26100.9818 refs.decomp.c :199631 `_DAT_14022ab45 =
+**What is true.** The flag is set at load: `MsInitializeLibrary` (26100.9818 refs.decomp.c :199631 `global@14022ab45 =
 0x101`; 26100.9444 :199278; Insider 29574 :270475), and `RefsUpdateDynamicRegistrySettings` clears its bit 0 only when
 the registry value `RefsEnableMetadataValidation` says so (26100.9818 :433045-433051; 26100.9444 :430626-430632; 29574
 :534771-534777). `CheckPage` returns at once when the bit is 0 (:51); otherwise it tests +0x00, the byte +0x04, +0x0C
@@ -4549,7 +4603,7 @@ meaning beyond the writer stays INFERRED.
 
 **What was said.** Master §B.1a: "6 | 0x0040 | Contains file data | INFERRED" (from co-occurrence; no driver constant tied).
 
-**What is true.** `SetContainerReserved` sets 0x0040 while the container is reserved, and 0x0400 too when its param_5 is
+**What is true.** `SetContainerReserved` sets 0x0040 while the container is reserved, and 0x0400 too when its arg5 is
 set (read twice). Nothing read ties the bit to file data. Status kept INFERRED (a meaning beyond the setter).
 
 **Scope.** Static: 26100.9818. **Corrects** master §B.1a's 0x0040 label (and adds the 0x0400 row); `docs/structures/
@@ -4582,7 +4636,7 @@ container_table.md` :112-117.
 +0x1C ... what the master says".
 
 **What is true.** 17134 writes and reads +0x18 as a u64 over +0x18..+0x1F (`RealRangeToContainerRange` :32199, the
-u64 store `_Dst[3] = uVar11`; `PinContainerRange` :34363), so +0x1C is the u64's high half on rows a 3.4 driver wrote;
+u64 store `_Dst[3] = v11`; `PinContainerRange` :34363), so +0x1C is the u64's high half on rows a 3.4 driver wrote;
 26100.9818 writes a u32 (`CreateNewBaseContainerForCache` :274401; the other builds not read for it). Read twice (the
 blind reader and the lead). The size is 64 MiB / the cluster size unless a volume flag selects another: 17134
 `UpdateContainerSizeIfNeeded` (:46399-46401) uses 256 MiB under `+0xB5C & 0x800000`. On disk 16,384 (4 KiB) or 1,024
@@ -4726,7 +4780,7 @@ rows, structured content on the rest", :37-38 "Their meaning is undetermined". R
 0x81C..0x81F"; CT_BKRC_RA_001 "+ 4B trailing".
 
 **What is true.** The long value is built in a stack buffer of 1,026 u16 (`PersistCacheEntry` refs.decomp.c :235103
-`ushort local_84c[1026]`), of which `Get` writes the 0x800 bytes of the 1,024 entries (:234175, :234178); the 4 bytes
+`u16 tmp_84c[1026]`), of which `Get` writes the 0x800 bytes of the 1,024 entries (:234175, :234178); the 4 bytes
 after them are written by no line on 26100 / Insider (17134 zero-fills them), and nothing reads them (17134, 26100.9818,
 Insider 29574): two readings and the blind reader, who also noted that 0xFFFF9000 cannot be a count. On disk 0 on 2,500 of
 the 2,724 long rows; the other 224 (9 volumes, all 3.14) hold one of 20 values with high half 0xFFFF -- what the stack
@@ -4920,3 +4974,626 @@ named, `docs/attributes/EA_INFORMATION.md` (the EA value's length), `docs/concep
 `docs/structures/directory_entries.md` (which rows open with the header; +0x08 / +0x0A),
 `docs/structures/system_oids.md` (root data size); `docs/attributes/OBJ_LINK.md` (the Windows 11 rows, the key's
 marker); register MD_ATTR_RA_009; **amends** E179 (its last point). The tools are unaffected (they read the reparse buffer by its own length and the EA chain to the value's end).
+
+<a id="e217"></a>
+## E217 (1.14.3; filed 2026-12-05; decision item C0.1: `analysis/reports/v1.14.3/decision_report/DECISIONS_1143.md` C0.1, `step1/C0_row_header/census_c0.py`, `step1/STEP1_CORPUS_RESULT.md` P-C0.1) — the row header's value length at +0x0C is a u32; there is no reserved u16 at +0x0E
+
+**What was said.** Master §C.0: `| 0x0C | 2 | Value length | u16 |` and `| 0x0E | 2 | Reserved | u16 | 0 on 3,963,248
+of 3,963,248 listed rows (E181) |`; the same two rows on `docs/structures/btree_node.md`, `docs/structures/
+directory_entries.md` and `docs/structures/parent_child_table.md`.
+
+**What is true.** The value length is one 4-byte field: every writer stores 4 bytes at +0x0C and `ToRow` reads 4
+(26100.9444 :79172; read twice). In the common form (row flag 0x40 clear; with it the row has the short-header form and
++0x0C begins its key, master §C.0) its high half (+0x0E) is 0 on 5,276,393 of 5,276,393 common-form rows of the 124
+corpus volumes (every listed row reached and the rows of the directory tables' embedded nodes), so no value reaches 64
+KiB and a u16 read gives the same value on every corpus row.
+
+**Scope.** Static: 26100.9444, read twice. Disk: the 124 corpus volumes (2026-12-04). **Corrects** master §C.0 (two rows
+merged), the three pages named. The tools are unaffected (same value on every row).
+
+<a id="e218"></a>
+## E218 (1.14.3; filed 2026-12-05; decision item C0b.1; **amends E167**: `DECISIONS_1143.md` C0b.1, `analysis/reports/v1.14.3/final_delta2_tests/T3_DRIVER.md` :25-27) — an upgraded volume's old object is converted only by a mount that is not write-protected
+
+**What was said.** E167 and master §F.2: "an object keeps its id until it is opened on a 3.6+ volume (the upgrade on
+open)"; `docs/structures/schema_table.md` ("keeps its old id until it is opened on a volume of format 3.6 or later");
+`docs/concepts/version_evolution.md`; `docs/attributes/I30_INDEX.md`: "An upgraded volume keeps the 3.4 form in
+directories created before the upgrade".
+
+**What is true.** `OpenRefsObjectForFcb` converts an object's embedded table when its schema id is below the volume's
+target (0x1E0 / 0x1F0 from format 3.11), the format is 3.6 or later, **and the VCB's write-protect flag (VCB +0x18 bit
+0x2000000) is clear**; the flag is set when the device answers STATUS_MEDIA_WRITE_PROTECTED, by the external-media
+mount policy (26100.9818) and by boot-sector flag 0x100 (Insider). The conversion has two branches,
+`MsUpdateEmbeddedTableSchema` (key type 0xF) and `MsRekeyEmbeddedTable` (otherwise); the re-key branch writes the root
+data back unchanged, so it writes no time (the other branch was not read for times). So only a mount that is not
+write-protected converts the old objects it opens; a write blocker that makes the device answer "write-protected"
+converts nothing, and the 3.4 form survives in the directories no such mount has opened since the upgrade.
+
+**Scope.** Static: the lead on 26100.8115, the second reader on 26100.9818 and Insider 29574 (`OpenRefsObjectForFcb`
+:67194-67221 on .9818; the flag's setters :480727, :428899); on 22000 / 22621 only the call's presence was seen. Disk:
+the re-keyed directories of the corpus's two upgraded families are consistent with it (not yet checked against each
+capture's lab log); LAB-V part 1 tests it on purpose. **Amends** E167 (its upgrade-on-open sentence); **corrects** master
+§F.2 (and a §C.0b cross-reference), the three pages named; register FS_SCHM_RA_012 to restate (1.14.4).
+
+**Amended 2026-12-09 (LAB-V part 1, refs.sys 26100.10068; `analysis/reports/v1.14.3/phaseF/labs1208/V1.md`, `V1_VERIFY.md`):**
+the conversion side is measured. The corpus's `win10refsmini` (3.4), attached to the lab VM: a read-only mount left it
+byte-identical (`labV1_after_step1a` = the original); the first writable mount upgraded it to 3.14 and converted the
+objects it opened: the root 0x600, 0x520, 0x701, its file WPSettings.dat (0x180 -> 0x1E0) and `test` (0x702); the next 1b mount
+converted IndexerVolumeGuid; the 1c mount `coucou` (0x704) (that Windows components opened the SVI files is INFERRED); the listed children `test\intest` (0x703) and `coucou\ciao` (0x705) kept the 3.4 form (schema 0x190,
+marker-less keys) through the 6 writable mounts of the ReFS event log. Each converted object's `$SI` root data and its
+embedded rows' values are byte-identical (only the keys and the schema id change: 0x190 -> 0x1F0, 0x180 -> 0x1E0), so
+no time is written; the conversion is dated only by the new root page's clock and the log's re-key payload. The
+write-protect clause was not tested: the read-only mount's volume stayed 3.4, so the format condition was already false.
+That mount's event carries VcbState 0x12014001, the writable mounts' 0x10014001: the difference is bit 0x2000000 (READ;
+that this event field is VCB +0x18 is INFERRED). The clause stays a driver reading (26100.8115, .9818, Insider 29574).
+The images after 1a were read through a decrypting view (BitLocker encrypted the disk at the first writable mount).
+Register FS_SCHM_RA_012 restated in 1.14.3 (decision A of 2026-12-07).
+
+<a id="e219"></a>
+## E219 (1.14.3; filed 2026-12-05; decision item C0b.2, from the blind reading; cites E193: `DECISIONS_1143.md` C0b.2, `analysis/reports/v1.14.3/auditor_brief_review/census/census_c0b2.py`) — the table descriptor's u16 +0x16 is the table's integrity-stream checksum type, not an integrity flag
+
+**What was said.** Master §C.0b row 0x16 "Integrity u16: 1 when a file's table carries integrity ..." and §A.2b row 0x14
+"integrity (u16 +0x16)", read as a flag; `docs/structures/directory_entries.md`, `docs/structures/btree_node.md` and
+`docs/concepts/integrity_streams.md` the same.
+
+**What is true.** +0x16 is the table's integrity-stream checksum type, 0 when the table has none:
+`CmsBPlusTable::SetIntegrityInformation` refuses algorithm 3 and anything above 4 (0xFFFF = unchanged) and stores the
+algorithm there; `GetIntegrityInformation` returns it as the checksum algorithm (26100.9818 :223400, :222229; the blind
+reader the same; 17134 fills it from the volume's current types). A stream's type on a CRC64 volume is 1 on 4 KiB
+clusters and 2 otherwise (`GetChecksumTypeForStreams` :69619). The disk separates the readings: on the table-root pages
++0x16 = 1 on 438 tables of 23 volumes with 4 KiB clusters, **2 on the one integrity table of a 64 KiB-cluster volume**
+(`win10refs5g64k`, object 0x520), 0 on the others (E193's counts; the 2026-12-05 census the same). The same call sets or
+clears the descriptor's +0x08 bit 0x2 from its caller's flag bit 0 (in Windows' integrity API, "checksum enforcement
+off"); set on no corpus table.
+
+**Scope.** Static: 26100.9818, read twice. Disk: the 124 corpus volumes' table-root pages; on file records the measure
+of N657 stands (1 on 4,034 of the 4,037 files with `$SI` bit 0x8000). **Corrects** master §C.0b rows 0x08 / 0x16 and
+§A.2b rows 0x08 / 0x14, the three pages named. The tools are unaffected.
+
+<a id="e220"></a>
+## E220 (1.14.3; filed 2026-12-05; decision item C1.1, from the blind reading: `DECISIONS_1143.md` C1.1, `step1/STEP1_CORPUS_RESULT.md` P-C1k) — a directory-entry key with flags 2 is a link: a file's record is in a type-0x40 backing, a directory's in its own row in its own table
+
+**What was said.** Master §C.1a, the row for flags 0x02 titled "file **or directory**": "the record lives in a type-0x40
+backing (§C.3a)"; and the paragraph below it: "0x02 = it was split out into a type-0x40 backing".
+
+**What is true.** Flags 2 marks a link: for a file, to its record in a type-0x40 backing; for a directory, to the
+directory's own row (type 0x10) in its own table, file id 0. `RefsInitializeFileName` writes the subtype its callers
+pass (26100.9818): 2 from `FileNameFromLinkAttribute`, `QueryOneFileName`, `RefsRemoveLink`, `RefsCreateLcb` and
+`RefsCreateRootFcb`, 1 from `RefsInitCmsKey` for a new name. Corpus (the 1.14.3 step-1 walk): flags 1 on 619,834 of
+619,834 name rows that hold the file's record; flags 2 on 311,625 of 311,625 link rows, **86,009 to directories** and
+225,616 to file records kept under a 0x40 key. The auditor's count on his 38 images: 3,316 of 3,316 links with file id 0
+name a directory table; 5,866 of 5,866 with a non-zero id find that record in the table the link names. The key's name
+has no terminator; the key length is 4 + the name's bytes.
+
+**Scope.** Static: 26100.9818 (the blind reader; the builders read by the lead). Disk: the corpus walk. **Corrects**
+master §C.1a (the row and the paragraph; the key's terminator rule added to §C.1), `docs/structures/
+directory_entries.md` (the key's paragraph). The tools are unaffected.
+
+<a id="e221"></a>
+## E221 (1.14.3; filed 2026-12-05; decision item C4.1, from the blind reading; cites E86: `DECISIONS_1143.md` C4.1, `analysis/reports/v1.14.3/auditor_brief_review/census/census_brief2.py`) — the master's "Extent Sub-Record Header" is the extent map's B+-tree node header
+
+**What was said.** Master §C.6 "Extent Sub-Record Header — 40 bytes": +0x00 "always 0x28", +0x04 "0x28 + extent_count x
+24", **+0x0C "Flags u32: 0xe00 = non-resident extents; 0x600 = resident/empty"**, +0x14 the extent count.
+
+**What is true.** The 40 bytes are the extent map's node header (`_SmsIndexHeader`, master §A.2a; the map is a node,
+**E86**, of which this table was an unswept leftover): +0x0C is the level (u8) and +0x0D the node flags (u8), so the
+"0xE00 / 0x600" read as a u32 are the level 0 and the node flags 0x0E / 0x06. An extent map's node carries 0x06 or 0x0E
+on a leaf and 0x07 or 0x0F on an index node: bit 0x8 (the key-base form) is on most leaves of volumes formatted at 3.14
+and on no node of a volume formatted below 3.14. "0x600 = resident/empty" is false for 5,304 nodes that hold rows (of
+165,504 nodes on the 124 volumes, the auditor's selection, his 38 images giving his counts exactly). "+0x04 = 0x28 +
+count x 24" holds only without checksummed or removed rows.
+
+**Scope.** Static: the blind reader (`InitializeIndexHeader`, `CheckIndexHeaderRecurse`, `AddToIndex`; 26100.9818) and
+§A.2a's two readings. Disk: the 124 corpus volumes (on 7 some page references do not verify). **Corrects** master §C.6
+(the table replaced by the node header's frame). No page repeats the table; the tools are unaffected.
+
+<a id="e222"></a>
+## E222 (1.14.3; filed 2026-12-05; decision item C6.1: `DECISIONS_1143.md` C6.1, `analysis/reports/v1.14.3/verification_B/c61_groundtruth.py`) — a 0xB0 row starts with the shared sub-record header, has two forms, and only a snapshot row carries a time
+
+**What was said.** Master §C.6 "$SNAPSHOT Entry Layout": `| 0x00 | 4 | Entry size | u32 |`, `| 0x04 | 4 | Version / flags
+| u32 |`, and `| 0x4c | 8 | Creation timestamp | ... Snapshot creation time |` for every row; no row for +0x3C;
+`docs/attributes/SNAPSHOT.md` gives +0x4C as the creation time and has no +0x3C row.
+
+**What is true.** The row starts with the 12-byte sub-record header (u16 +0x02 the attribute flags, u32 +0x04 the
+data-area size, +0x08 0x0C); there is no "entry size" or "version / flags". Two forms: the **116-byte row** (data-area
+size 0x68), a snapshot (flags 0x1C00 OR the stream's attribute flags; summary word 2) or a named-stream reference
+(0x1000 OR the stream's attribute flags; 0x1000 and 0x5000 seen); and the **inline named stream** (flags 0, data-area
+size 0x30 + the stream's size), the same to +0x3B and the stream's bytes from +0x3C. On the 116-byte row: +0x10..+0x37
+the stream summary as in the inline `$DATA` value, +0x3C a named stream's stream-set id, +0x44 the sub-stream id as a
+u64, **+0x4C the snapshot's time on a snapshot row only** (the system time when it is made, or a snapshotted snapshot's
+own time), **0 on a named-stream row** (its builder writes no time), +0x54..+0x73 zero. Read twice
+(`RefsCreateStreamSnapshot`, `RefsCreateNamedDataStreamReference`; 26100.9818, Insider 29574; 17134 has neither).
+Corpus: 897 rows of the 116-byte form, 144 snapshot rows and 753 named-stream rows; +0x4C zero on 753 of 753
+named-stream rows and not zero on 144 of 144 snapshot rows; on lab314's two snapshots Windows' own journal brackets
+the time between the step before the snapshot and the step after.
+
+**Scope.** Static and disk as named. **Corrects** master §C.6 (the rows; §C.2c and §C.2d cross-references),
+`docs/attributes/SNAPSHOT.md` (+0x3C and the +0x4C condition). The tools are unaffected.
+
+<a id="e223"></a>
+## E223 (1.14.3; filed 2026-12-05; decision item C7.1; **amends E28** and register MD_SI_RA_008: `DECISIONS_1143.md` C7.1, `analysis/reports/v1.14.3/auditor_brief_review/census/c7_from_dumps.py` / `c7_from_dumps.txt`) — `$SI+0x58` is a file's id on its record and a directory's id counter on its own row, whose meaning depends on the driver; a moved file's +0x58 is not its identity
+
+**What was said.** E28 and master §C.7 (both +0x58 rows): "Each resident child's $SI+0x58 = its assigned ordinal; a
+directory's own-row value = NextFileId = max(child ordinal) ... small near-contiguous integers from 2 (0/1 reserved)";
+"Resident files are always populated"; register MD_SI_RA_008 the same; `docs/attributes/STANDARD_INFORMATION.md` (the
+3.4 table, "the highest ordinal it has assigned", "near-contiguous from 2").
+
+**What is true.** The writer chooses by the object's reference (read twice). On a file's record, embedded or split,
++0x58 is the file's id (a backing record carries its own id on 109,070 of 109,070). On a directory's own row it is the
+directory's id counter, written below 3.11 only: as the 3.4 driver (17134) writes it, **the next id to give** (the
+highest id in use + 1 on 252 of 268 directories, above on 16, never at or below; why is measured, not read); as the
+3.7-3.10 drivers write it, **the highest id given** (equal to the highest id in use on 397 of 405, + 1 on 7, above on
+1, never below; 26100.9818 `RefsMoveFile` :192544-192546 stores the counter + 1 it gives); from 3.11, 0 (the counter is
+in the Object Table row's payload). The first id is **1** in a directory written by the 3.4 driver and **2** in one
+written by a later driver (E28's reading starts the counter at 1, raised before each id is given): the lowest id is 1
+on 178 directories at 3.4 and never 1 at 3.7, 3.9, 3.10 or native 3.14. On a volume without hard-link support, a moved
+file's +0x58 is normally its id in the current directory, but on 2 of 409 moved records (`labM_after_rebuilt`) it holds
+the original id, which equals another file's id in the same directory; the file's identity is +0x68 : +0x60.
+
+**Scope.** Static: 26100.8115 (E28) and 26100.9818; the 17134 and 22621 allocators were not found. Disk: the step-1 row
+dumps of 122 volumes (2026-12-05); the auditor's count on his 38 images agrees (id 1 only on 3.4 and the upgraded
+volume). **Amends** E28 (its "max(child ordinal)" and "from 2", which held for 3.7+ but not for 3.4); **corrects** master
+§C.7 (both +0x58 rows, a sentence on moved files), `docs/attributes/STANDARD_INFORMATION.md`; register MD_SI_RA_008 to
+restate (1.14.4). The tools are unaffected (they identify a file by +0x60 / +0x68).
+
+**Amended (2026-12-10, 1.14.3; the phase F review S3):** the pointer "(1.14.4)" is stale (1.14 ends at 1.14.3): register MD_SI_RA_008 restated in 1.14.3 (decision A of 2026-12-07; K437-K440: description, raw_analysis_notes, static_scope + win11.9818, status_basis).
+
+<a id="e224"></a>
+## E224 (1.14.3; filed 2026-12-05; decision item C7.2, from the blind reading, the meaning from the auditor: `DECISIONS_1143.md` C7.2, `c7_from_dumps.py`) — `$SI+0x74` is the highest stream-set id given to the file's non-resident named streams; the 3.4 +0x70 is a constant 1
+
+**What was said.** Master §C.7: `| 0x74 | 8 | NextStreamSetId | ... Stream-set ID allocator (base 0xF000), v3.7+. Only 1
+non-zero entry (0xF000) across 525K entries.`; the 3.4 +0x70: "17134 has no link-count writer (no hard links)";
+`docs/attributes/STANDARD_INFORMATION.md`: "per-file next-stream-set-ID allocator ... non-zero only on a file owning an
+extra stream set".
+
+**What is true.** +0x74 is the **highest** stream-set id given to the file's named streams that were made non-resident
+(0xF000 for the first, then + 1), not the next one: `RefsAllocateNextStreamSetId` (26100.9818 :189132), whose only caller
+is `RefsAllocateNonResidentDataAttribute` (:388980), takes FCB +0x170 (0xF000 when 0, else + 1) and stores the result
+back and in the stream's SCB; the `$SI` writer copies FCB +0x170 to +0x74 (:158719); nothing lowers it. A named stream
+held in its 0xB0 row gets no id, so a file can have named streams and +0x74 = 0. The allocator is in every symbolled
+26100 build and the three Insider builds, in none of 17134, 22000.282, 22621.378, 22621.7714. Corpus (122 volumes,
+predictions first): +0x74 = the highest +0x3C of the record's named-stream reference rows on 605 of 605 records that have
+one; 0 on every record without one, including 2,798 records with inline named streams only; values 0xF000 to 0xF004
+(not "only 1 non-zero entry"). On 3.4, +0x70 is a constant: 17134 writes a u16 1 (`RefsUpdateStandardInformation`
+:250096, `RefsInitializeFcbAndStdInfo` :242774); 1 on 2,462 of 2,462 records.
+
+**Scope.** Static: 26100.9818 (the lead), the build presence by search; 17134 (the blind reader). Disk: 122 volumes; the
+auditor's measure agrees (0 on 897 of 897 records with inline streams only at 3.14, non-zero on 432 of 432 with a
+reference row). **Corrects** master §C.7 (+0x74, the 3.4 +0x70), `docs/attributes/STANDARD_INFORMATION.md`. No tool
+change (a deleted-stream trace is a possible feature after LAB-V part 2).
+
+**Amended 2026-12-09 (LAB-V part 2, refs.sys 26100.10068; `analysis/reports/v1.14.3/phaseF/labs1208/V2V4.md`, `V2V4_VERIFY.md`):**
++0x74 above the highest row left is measured (READ, `labV2_a`-`d`): `s1` keeps 0xF002 after its stream c (0xF002) was
+deleted, rows 0xF000 / 0xF001 left; `s2` keeps 0xF001 with no row left after an overwrite removed both streams; `s3`'s new
+stream z got 0xF002 after a and b were removed and the volume remounted (the id neither lowered nor reused); a 100-byte
+inline stream got no id (+0x74 = 0, its row flags 0, no reference row). On 3 of 3 files (+0x74 - 0xF000 + 1) minus the
+rows present equals the non-resident streams removed (DERIVED). A count of deleted streams stays a 1.15 idea; whether a
+stream made inline and later non-resident again takes a new id was not tested. Register MD_SI_RA_012, which E224 did
+not name, is restated in 1.14.3 (decision A of 2026-12-07).
+
+<a id="e225"></a>
+## E225 (1.14.3; filed 2026-12-05; decision item C11.1; **amends E90**'s scope limit: `DECISIONS_1143.md` C11.1, `analysis/reports/v1.14.3/step1/C11_compression/`, `verification_B/VERIFY_B1_records.md` C11.1) — the Container Table root page's frame holds on inner roots too; the compression page's threshold table is out of the driver's order; a dedup job sets the volume's compression parameters
+
+**What was said.** E90 (its scope limit) and master §C.11: the four `win11refs2tmillionsofactions` volumes' root page "is a
+multi-level (inner) node whose index header sits at page+0x58", out of the frame; master §C.11's frame "as on every
+corpus Container Table root that is a leaf". Master §C.11's last paragraph: `Get-ReFSDedupStatus` prints a format and
+level "of the dedup engine's own, which on both volumes read differed from the volume's parameters" (`win11refs8gdedup`:
+LZ4 level 1 against UNCOMPRESSED; `win11refs8gtestcompression_afterdedup`: LZ4 level 1 against ZSTD level 12).
+`docs/concepts/compression.md`: the three thresholds mapped to the page in the struct's order, and "a driver reading,
+not measured on disk".
+
+**What is true.** The frame (page+0x54 = 0x28, the root data after the 40-byte descriptor) holds on every Container
+Table root page that verifies: 120 of the 124 volumes, **inner roots of 29 volumes included**; the four
+millionsofactions root pages do not verify and were not read (E90 read them unverified). The driver stores the FSCTL
+struct's +0x0C (recompress) at page 0xDC and +0x10 (decompress) at 0xD8, so the page is not in the struct's order. A
+dedup job sets the volume's parameters: `win11refs8gdedup`'s transcript shows UNCOMPRESSED after `Enable-ReFSDedup` and
+LZ4 level 1 after `Start-ReFSDedupJob`, and its root page holds LZ4 1 / 4 KiB; the `_afterdedup` capture (lab stage 5,
+after ZSTD 13 / 256 KiB) holds LZ4 1 / 4 KiB. The thresholds and the flags word are measured (master §C.11).
+
+**Scope.** Disk: the 120 volumes read (2026-12-04 / 05). Static: `PersistContainerCache` and the setters, read twice
+(26100.9444 / .9818, Insider 29574). **Amends** E90 (its scope limit); **corrects** master §C.11 (the frame, the dedup
+paragraph), `docs/concepts/compression.md` (the struct table's order, "measured", the two flag bits),
+`docs/structures/container_table.md` (the frame). The tool's `structure containers` prints the two bits (1.14.3).
+
+<a id="e226"></a>
+## E226 (1.14.3; filed 2026-12-05; decision item E2.2: `DECISIONS_1143.md` E2.2, `analysis/reports/v1.14.3/step2/census_log_headers.py`) — the MLog entry header's record type at +0x30 is a u64 on the 56-byte header
+
+**What was said.** Master §E.2a: `| 0x30 | 0xA8 | 4 | Record TYPE: 2 = data ..., 1 = control |`; `docs/structures/mlog.md`
+the same.
+
+**What is true.** On the 56-byte entry header (formats 3.4-3.14) the data writer stores the type at +0x30 as a u64 (its
+high half 0): +0x34 = 0 on 619,671 of 619,671 records in the 0x38 form. The Insider 64-byte header writes +0x30 as a
+u32 and +0x34 as its own field (1, or 3 with an HMAC). The entry header's +0x24 is written 0 and +0x10..+0x17 is not
+written (not data on a data record, 0 on a control record).
+
+**Scope.** Static: read twice (26100.9818, 17134, Insider 29574). Disk: every record of the corpus. **Corrects** master
+§E.2a (the width; rows added), `docs/structures/mlog.md`. The tools are unaffected (they read the low u32).
+
+<a id="e227"></a>
+## E227 (1.14.3; filed 2026-12-05; decision item J.1; cites E157: `DECISIONS_1143.md` J.1, `analysis/reports/v1.14.3/step2/census_max.py`) — `$Max`'s journal id is not the same across states of one volume, AllocationDelta is written 0, and +0x24 is the lowest valid USN
+
+**What was said.** Master "USN `$Max` parameters are RESIDENT": +0x1C UsnJournalID "identical across states of one volume";
+no row for +0x00, +0x04 or +0x24; `docs/structures/usn_journal.md` row 0x1C "the same across states of one volume" and
+row 0x24 "its value is not measured here"; `docs/concepts/artifact_timeline.md`, `docs/methodology.md` ("a single
+journal id") and `docs/structures/directory_entries.md` state one id per volume or the id as the creation moment.
+
+**What is true.** `$Max` is the shared 12-byte header (+0x04 = 0x20, +0x08 = 12) and 32 bytes: MaximumSize,
+AllocationDelta (written 0: the request's value is overwritten, 26100.9818 0x1402af183), the journal id and the lowest
+valid USN (+0x24; kept from `$Max`, or set to 0 at a restamp; 0 on all 43 corpus journals). The journal id is the
+system time when the journal was created or restamped at a mount (E228), kept otherwise: it changed between
+`labFbeforereboot` and `labFafterreboot`, so two captures of one volume can carry two ids; on Windows 11 24H2
+`createjournal` over the journal keeps it while the numbering restarts, so one id can span several numberings.
+MaximumSize: raised to the current maximum and to 32 MiB; above 32 MiB capped at half the volume and at 4 GiB; rounded
+down to 256 KiB (E157; the floor is the driver's current maximum, not the stream's size).
+
+**Scope.** Static: `RefsSetupUsnJournal`, the only writer, read twice (26100.9818; E157 on .9444). Disk: 43 of 43
+journals. **Corrects** master ("USN `$Max` parameters"), the four pages named; register MD_USN_RA_004 to restate (1.14.4).
+
+**Amended (2026-12-10, 1.14.3; the phase F review S3):** the pointer "(1.14.4)" is stale (1.14 ends at 1.14.3): register MD_USN_RA_004 was restated in 1.14.3 (decision A of 2026-12-07; K356, K357).
+
+<a id="e228"></a>
+## E228 (1.14.3; filed 2026-12-05; decision item J.2, the auditor's F15; **amends E157** and E170's wording; resolves open question Q45 for 26100: `DECISIONS_1143.md` J.2, `analysis/reports/v1.14.3/step2/DRIVER_LEAD_usn.md`, `verification_B/VERIFY_B2_mlog_usn.md`, `analysis/reports/v1.13.2/LAB_J_RESULTS.md`) — why a change journal's numbering restarts or its id changes, by Windows version: a mount restamps the journal when its checkpoint carries no journal position, and `createjournal` restarts the numbering on Windows 11 24H2 only
+
+**What was said.** E157: "`createjournal` over an existing journal keeps the id and restarts at USN 0 (LAB-J)", with no
+build scope; register MD_USN_RA_009 the same. Master §C.13: the restamp's cause stated for 17134 only ("open question
+Q45"), and the lab F restamp called "the journal was re-created" (E170's wording); §A.4 +0x8C "0 when it has none". The
+pages (`docs/structures/usn_journal.md`, `docs/glossary.md`, `docs/attributes/STANDARD_INFORMATION.md`,
+`docs/tools/forefst.md`, `docs/tools/known_issues.md`) give the two `fsutil` cases only; `docs/examples/
+read_the_change_journal.md` (labG_0), `docs/structures/chkp.md`, `docs/concepts/file_ids.md`,
+`docs/concepts/artifact_timeline.md` and `docs/structures/directory_entries.md` call the lab F restamp "re-created".
+The tool's messages say "the journal was re-created" where the bytes show a numbering from USN 0 or a new id.
+
+**What is true.** From `RefsSetupUsnJournal`, on Windows 11 24H2 (26100.8115, .9444, .9711, .9818; labs on 26100) the
+numbering restarts at USN 0 in three cases: (1) `createjournal` over an existing journal keeps the id, the lowest valid
+USN and the file; (2) `deletejournal` then `createjournal` creates the file and the id again; (3) **a mount restamps the
+journal when the checkpoint copy it uses carries no journal cursor** (+0x8C = 0, too short, or rejected by
+`RefsCheckCheckpointData`): a new id, the lowest valid USN 0, **the file kept** (`$Max` rewritten only when the device is
+not write-protected). A mount where `$Max` is missing or malformed gives a new id without a restart. After (1) and (3)
+the earlier records stay in `$J` past the new journal's last record, under the same USN numbers. **On 17134 and
+22621.378 the cursor is set only at the journal's first setup, so `createjournal` over an active journal keeps the
+numbering** (read in the driver, machine code included; not measured); their mount restamp is the same check. The
+builds between 22621.378 and 26100 were not read. Insider 29574 differs (a feature switch; with it on,
+`createjournal` renews the id): a separate note. The restamp was measured once: the lab F volume, whose build the lab
+notes do not record (so "24H2" for case 3 is the reading's label). The deciding call the 26100 decompilations seemed
+to drop (Q45) is in their machine code (26100.9818 0x1402af19e-0x1402af22b; .9444, .9711 identical; .8115 the same
+sequence). Reading rule (24H2): an id that differs from the journal file's `$SI` creation time was renewed by the
+driver at a mount; an equal one says nothing about `createjournal` restarts.
+
+**Scope.** Static: the machine code of four 26100 builds (re-verified twice), the second reading; 17134 and 22621.378
+(machine code); Insider 29574 (the second reading, machine code). Labs: lab314, LAB-J (26100.9549); lab F (one restamp,
+build not recorded); the step6 transcript for `win11refs8g`. Disk: the 43 journals' ids against their file's creation
+time. **Amends** E157 (the build scope of its `createjournal` sentence) and E170's wording ("re-created" of the lab F
+volume); **corrects** master §C.13 and §A.4 +0x8C, `open_questions.md` Q45 (resolved for 26100), the pages named; register
+MD_USN_RA_009 to scope (1.14.4); the tool's restart messages, its `IsMoved` line and its finding kind (1.14.3, worded by
+what the bytes show).
+
+**Amended 2026-12-07 (1.14.3 decision SJ7; the study report 2.7, `analysis/reports/v1.14.3/auditor_full_1206/STUDY_REPORT_MLOG_USN.md`;
+read twice):** "the builds between 22621.378 and 26100 were not read" is superseded. 22000.282 and 22621.7714 were read:
+as on 17134 and 22621.378, `RefsSetupUsnJournal` stores the journal position only at the journal's first set-up
+(driver export 22000.282 :263, 22621.7714 :274), so `createjournal` over an active journal keeps the numbering there
+(read, not measured); 26100.8115 through .9974 and Insider 29574 / 29659 / 29683 store it unconditionally. The register
+row MD_USN_RA_009 is scoped in 1.14.3 (the maintainer's decision of 2026-12-07: the register rows land in 1.14.3).
+
+**Amended (2026-12-09, 1.14.3) by E234:** case 3 (the restamp at a mount whose checkpoint carries no journal position) is measured with its build: three times on refs.sys 26100.10068 after a power-off (LAB-W W3, LAB-O); the earlier records survive only in the 4 KiB pages of `$J` the new numbering has not entered.
+
+**Amended (2026-12-10, 1.14.3; the phase F review I9):** the unconditional store also holds on 26100.10068 (`RefsSetupUsnJournal` normalised-equal to .9818's, `analysis/reports/v1.14.3/phaseF/drivers1210/DRIVERS_1210.md` 4.1) and .10248 (its decompilation differs from .10068's in no logic, `driver_register.md`); master §C.13 says so.
+
+<a id="e229"></a>
+## E229 (1.14.3; filed 2026-12-06; the MLog / USN study, report 2.8; the auditor's full check, question 17 (a); the maintainer's hold-back of 2026-12-06: `analysis/reports/v1.14.3/auditor_full_check/MAINTAINER_DECISIONS_1206.md` #4, `analysis/reports/v1.14.3/phaseD/wave1/J6_CURSOR_LEAD.md`, `analysis/reports/v1.14.3/auditor_full_check/FOUR_IMAGES_CAPTURE.md`) — which ways of leaving a volume write the checkpoint's journal position is not settled
+
+**What was said.** Master §A.4 +0x8C: "A clean dismount writes the area; the corpus copies without it were captured
+mounted, detached dirty or rebuilt". `docs/structures/usn_journal.md` (the restart table): the position is "one the
+driver writes at a clean dismount; a volume detached without one, for example", and "A remount or a clean reboot keeps
+the id and the numbering". `docs/structures/chkp.md`: "a clean dismount writes it, and a volume imaged while mounted,
+detached without a clean dismount or rebuilt can lack it". `docs/examples/read_the_change_journal.md`: labG_0's journal
+"was restamped at a mount: it was detached without a clean dismount".
+
+**What is true.** The rule of E228 stands: a mount whose checkpoint carries no journal position restamps the journal.
+Which ways of leaving a volume write that position is **not settled**. Read twice on 26100.9818, `RefsCheckpointVolume`
+passes it only for a system-shutdown checkpoint and a volume-snapshot checkpoint (`IOCTL_VOLSNAP_FLUSH_AND_HOLD_WRITES`
+reaches the latter); a dismount, a lock, a flush and the periodic checkpoint pass none. The corpus contradicts the
+consequence: volumes taken offline without a shutdown (labL_1-6) carry it, and in LAB-J a dismount and a remount kept
+the id and the numbering. The corpus copies whose newest checkpoint lacks it were imaged while mounted
+(labFbeforereboot, labEnotdetached), rebuilt (labM_after_rebuilt), detached abnormally (win11refs2tmillionsofactions),
+or their capture was not recorded (the step-5 testatomic chain, win11refs8gcompresszstddefault, whose step-3 siblings
+made by the same documented procedure carry it). LAB-W part D measures each way of leaving a volume.
+
+**Scope.** Static: 26100.9818, read twice (caller table in the machine code). Disk: the E170 census (129 volumes) and
+the auditor's 38 images (34 carry the area; the four without it are among those above). **Corrects** master §A.4
++0x8C and the three pages named (the claims withdrawn, the rule kept); held back from the pages until the lab, by the
+maintainer's decision.
+
+**Amended (2026-12-09, 1.14.3) by E234:** partly resolved on refs.sys 26100.10068, on one lab volume: taking the disk offline and a system shutdown wrote the journal position, a flush alone and a power-off left none, the dismount only DERIVED; the static reading above is contradicted for the offline; on a second lab volume (`labV1`, no journal) an offline took another path, and two of the next writable mounts reported a dirty shutdown (its area not read).
+
+**Amended (2026-12-10, 1.14.3) by E238:** the 26100.9818 caller table was complete for `RefsCheckpointVolume`, but it is not the only writer: a dismount's teardown (`RefsPerformDismountOnVcb` -> `MsShutdownVolume`) passes the journal position too (machine code, two independent readings); "a dismount ... pass none" is false.
+
+<a id="e230"></a>
+## E230 (1.14.3; filed 2026-12-07; decision item SJ5: `analysis/reports/v1.14.3/decision_report/STUDY_DECISIONS_1143.md` SJ5, the study report 2.5, `analysis/reports/v1.14.3/phaseD/wave2/J8_CORPUS.md`) — a file's LastUsn (`$SI`+0x40) is the USN of its last close that was not a deletion, not of its most recent journal record
+
+**What was said.** Master §C.13 (the `$J` paragraph), the `$SI`+0x40 row and the two +0x68 rows (the type-0x40
+backing, the embedded record): "the USN of its most recent record in `$UsnJrnl:$J`". The pages
+`docs/structures/usn_journal.md` ("names that file's most recent record"), `docs/structures/directory_entries.md`,
+`docs/attributes/STANDARD_INFORMATION.md` (twice), `docs/concepts/artifact_timeline.md` and
+`docs/concepts/ntfs_comparison.md` ("the file's last change-journal record") the same, with their site copies; three
+comments in the tool.
+
+**What is true.** After a record is appended, the driver writes the record's USN and the journal id at `$SI`+0x40 only
+if the record carries CLOSE and not FILE_DELETE (and the file control block's bit 0 at +0x08 is clear; 26100.9818
+:448067-448072, read twice). So LastUsn is the USN of the file's **last close that was not a deletion**: records
+written between two closes, and a deletion's record, do not move it. Measured with the auditor's script on the 43
+corpus journals (41 distinct): 144,792 files name such a record (135,455 distinct) and none names its own record
+without CLOSE or with FILE_DELETE; the exceptions are restarts, restamps and a wrap (winsider: 28 USNs below the lowest
+record still in the ring); on the auditor's images 32,147 of 32,147.
+
+**Scope.** Static: 26100.9818 (read twice). Disk: the 43 journals; the auditor's 38 images. **Corrects** the master
+rows named, the pages named (1.14.3) and the tool's comments (1.14.3); the tool's output is unchanged (it prints the
+value; `details` checks the record it names, 1.14.3 decision J.5).
+
+**Amended (2026-12-09, 1.14.3) by E235:** the rule is measured on files closed at the capture; a file open at the capture can carry a LastUsn that names its record without CLOSE (refs.sys 26100.10068, one lab file).
+
+<a id="e231"></a>
+## E231 (1.14.3; filed 2026-12-07; decision items SL8 and T1: `STUDY_DECISIONS_1143.md` SL8 / T1, `analysis/reports/v1.14.3/phaseD/wave2/L11_TIMES.md`, `T1_MEASURE.md`) — the time `mlog` gives a rename or a deletion: +0x140 of the next log block is Modified on 17134-26100-written logs and Created on Insider-written ones
+
+**What was said.** `forclaude/intelligence/redo_opcode_complete.md` ("Transaction & timestamp model"): a rename or a
+deletion's time is written by "a separate `$SI`-update payload in the FOLLOWING LogCore block, at raw offset `+0x140`
+(the `$SI` MACB quartet +0x140/+0x148/+0x150/+0x158)", from one 3.4 image (the CTF). `docs/structures/mlog_redo.md`:
+the rule measured on a 3.4 volume, "not checked on a 3.14 volume". The tool (`_mlog_pair_si_timestamp`) takes the 8
+bytes at +0x140 of the next block as that row's time, on every log.
+
+**What is true.** The time is borrowed from the next log record's `$SI` update (redo 0x04) of the same object. Where
++0x140 falls depends on the record's entry header: on logs written by 17134-26100 (payload offset 0x38) it is that
+0x04's **Modified** time (value 0 + 0x8) -- right on 41 of 41 rows matched to the journal on 102 volumes (80 distinct);
+on **Insider-written** logs (payload offset 0x40, 8 bytes later) it is the **Created** time, so the tool printed the
+file's creation time: 354 of the 387 matched deletes it dated are more than an hour off (5 volumes). The fixed offset
+also took another object's update when the row's own was absent (on Insider 0 of 30 matched rows right). Reading that
+0x04 by its own value offsets (rule N1) keeps the old time on 17134-26100 (1,103 of 1,109 within 1 s; 62 of 62 matched
+deletes and 12 of 12 renames within 1 s of the journal) and gives 466 of 576 matched Insider deletes within 1 s.
+
+**Scope.** Disk: the 124 corpus logs (119 written by 17134-26100, 5 by Insider builds); the journal as the key. The
+auditor: on his 38 images +0x140 lies at value 0 + 0x8 of an 0x04 in all 407 cases (his one Insider-written image has
+no such row). **Corrects** `redo_opcode_complete.md`, `docs/structures/mlog_redo.md` and the tool's rule (1.14.3 T1: N1,
+UPDATE rows not paired, every paired time labelled with its source).
+
+<a id="e232"></a>
+## E232 (1.14.3; filed 2026-12-07; correction K10 of the deep study of the log record buffer: `analysis/reports/v1.14.3/phaseD/wave2/L1_DEEP.md`, `L1_DEEP_PLAN.md`, `SECOND_READING_5.md`) — the allocation path of a log-record buffer, as master §E.2 states it
+
+**What was said.** Master §E.2 stated the allocation path of a log-record buffer.
+
+**What is true.** Master §E.2 now states the path as read twice on 26100.9818 (the lead and a blind second reader, the
+table bytes and the call arguments in the machine code; the study cited above).
+
+**Scope.** Static: 26100.9818, read twice. **Corrects** master §E.2 only (no page or tool says it).
+
+
+<a id="e233"></a>
+## E233 (1.14.3; filed 2026-12-07; small exceptions batch 1, item 5: `analysis/reports/v1.14.3/phaseF/explain/BATCH1_RESULTS.md`, `census_5.py`, `e5_ct_roots.tsv`) — the four millionsofactions captures' Container Table root pages carry no root descriptor, so they do not carry descriptor bit 0x8
+
+**What was said.** Master §B.1a (the failover pair note): "On the four millionsofactions volumes both root pages fail the
+checkpoint copy's digest and carry root-descriptor bit 0x8". The tool's `container_table_copy` docstring says the same,
+and its CB-3 statement prints "the Container Table's root 7 page ... has bit 0x8 set in its root descriptor's flags (page
++0x58)" on those four captures.
+
+**What is true.** On those captures the pages at the addresses the checkpoint names for roots 7 and 8 (PLCN 0x7400, 0x5000)
+are older non-root inner nodes: page+0x50 = 8 (the node header at +0x58), +0x54 = 0 (no descriptor), node type 1 with 184
+children, formatted at checkpoint clocks 241 / 242 while the copy in use is at 662, each carrying the other copy's table id.
+The u32 at page+0x58 is the node header's data start (0x28), not the descriptor's flags; bit 0x8 of descriptor +0x08 is
+not set on any Container Table root of the corpus that has a descriptor. Every other multi-level Container Table root (29
+volumes) keeps the 0x28 descriptor. The same pages give the "+0x98 = 0 on two v3.14 pages" and the "+0xA0 = 0x4004" of
+open question Q20.
+
+**Scope.** Disk: roots 7 and 8 of the 124 corpus.lst volumes (dev tool, 2026-12-07). **Corrects** master §B.1a and the
+tool's docstring; the CB-3 statement's test (page+0x58 read without checking that a descriptor is there) is a tool defect
+listed for the maintainer's decision (1.14.3 or 1.15). The driver reading of the bit (E121's "bad-flag source") stands.
+
+<a id="e234"></a>
+## E234 (1.14.3; filed 2026-12-09; the 2026-12-08 labs, LAB-W parts D and W3 and LAB-O's power-off (decision SJ8); **amends E229** and E228: `analysis/reports/v1.14.3/phaseF/labs1208/LAB_RESULTS_1208.md` 2.1, `W2W3.md`, `W2W3_VERIFY.md`, `O.md` sections 7-8, `O_VERIFY.md`) — on refs.sys 26100.10068, on one lab volume, taking the disk offline and a system shutdown wrote the checkpoint's journal position; a flush alone and a power-off left none
+
+**What was said.** E229 and master §A.4 +0x8C: which ways of leaving a volume write the checkpoint's journal position "is
+not settled"; read twice on 26100.9818, only a system-shutdown and a volume-snapshot checkpoint pass it.
+`docs/structures/usn_journal.md` ("Which ways of leaving a volume ... is not settled yet") and `docs/structures/chkp.md`
+("Which ways of leaving a volume write the area is not settled yet"). E228 case 3 and master §C.13: the restamp was
+"measured once: the lab F volume, whose build the lab notes do not record"; "After (1) and (3) the earlier records stay in
+`$J` past the new journal's last record, under the same USN numbers" (master: "until they are overwritten").
+
+**What is true.** On refs.sys 26100.10068 (one lab volume, `labW`, ReFS 3.14, 4 KiB clusters; both checkpoint copies of
+every image read, each passing its self-checksum; READ unless marked):
+- **taking the disk offline** (`Write-VolumeCache`, then `Set-Disk -IsOffline`) wrote the area on `labW`: +0x88 = 0x380, +0x8C =
+  0x20 on `labW_A1`, `labW_A2`, `labW_A3` and `labW_D1`, NextUsn = the journal's end (also `labW_O1`, 3600, and
+  `labWto20_O4`, 4184);
+- **a system shutdown** writes it (`labW_D2s`, NextUsn 18,856: one 104-byte record past the last query,
+  `held_open.txt`'s close record (15:15:15.561Z), written after the query; that the shutdown wrote it is INFERRED);
+- **a flush alone**, with the disk online and a file held open, leaves the newest checkpoint without it (`labW_D2_withoutdetach`
+  = `labW_D2_withoutdetachbutpaused`, byte-identical: +0x88 = +0x8C = 0, log start = end = +0x70); 10 checkpoints lie
+  between `labW_D1` and that image, so which one the flush wrote is not known;
+- **a power-off** leaves none (`labW_D3`; `labWto20_poweroff`);
+- **`fsutil volume dismount`** writes it only as DERIVED, through E228's rule: Windows remounted the volume 2 s later
+  (ReFS/Operational events 303 at 15:07:15.13Z and 4 at 15:07:17.20Z), that mount reported `LastShutdownWasDirty` 0, had
+  nothing to replay and did not restamp the journal; the dismount was not imaged (`labW_D0` shows the later offline).
+
+The rule of E228 stands. The next mount's `LastShutdownWasDirty` is 1 exactly where the newest copy carries no area, and
+its `LogRestartStartLsn` equals the image's +0x70, on 8 of 8 imaged states (DERIVED); this is consistent with "dirty = the
+chosen copy carries no payload", not a measurement of it: the one dirty state also had records to replay, and no clean
+one had. The static reading of 26100.9818 is contradicted for the offline on `labW` (READ) and, through the rule, for the dismount;
+`RefsCheckpointVolume`'s callers were not read on 26100.10068, so no mechanism is stated (open question Q49).
+
+E228's case 3, measured with the build recorded, three times on 26100.10068 after a power-off: `labW_D3`, then the
+first mount after the power-off (writable, 15:27:55Z; `labW_E1_mountedwithwrite`), and the two independent writable mounts of
+`labWto20_poweroff` (16:04:48.96Z, `labWto20`; 16:13:49.70Z, `labWto20_poweroff_afterrebootreadonly`). Each time the
+new id equals the mount's time (on W3 4.1 ms after the volume-information time the mount wrote), the numbering restarts
+at USN 0, `$Max` is rewritten on disk and the `$J` file is kept (the same extent and creation time); the restamp is
+logged as a 0x02 and a 0x01 on the journal's row in OID 0x520, the 0x01 carrying the new id at value 1 + 0x1c. The
+earlier records survive only in the 4 KiB pages of `$J` the new numbering has not yet entered: after the restamp page 0
+holds the 2 new records, then zeros, and on `labWto20_O4` the page at PLCN 0x8081 was cleared past USN 4096 when the
+current journal reached it (counts only); `labW_E1_mountedwithwrite` keeps 158 of `labW_D3`'s 201 records, those at USN
+4,096 and above.
+
+**Scope.** Disk: the LAB-W and LAB-O images named (refs.sys 26100.10068 recorded by the host before and after part W),
+the ReFS/Operational exports of part W (to 15:48Z); every figure re-measured by an independent verifier. Static: none on
+26100.10068. Not measured: the dismount alone (rerun R3), a flush-only state mounted (R2), the restamp at a
+write-protected mount (R1: the read-only first mount after the power-off did not run). On `labV1` (the same driver;
+BitLocker-encrypted; no journal) each offline was a user-request dismount, a transient System remount and a
+surprise-removal dismount, and two of the next writable mounts reported a dirty shutdown with records to replay
+(`V1_VERIFY.md`, the event table): an offline is not one path, and its area was not read there. **Amends** E229 (partly resolves
+it: the offline, shutdown, flush and power-off rows) and E228 (case 3 measured with its build; the earlier records'
+survival narrowed); **corrects** master §A.4 +0x8C and §C.13 (case 3; the earlier records), `docs/structures/usn_journal.md`,
+`docs/structures/chkp.md`; register MD_USN_SA_002.
+
+**Amended (2026-12-10, 1.14.3) by E238:** a mechanism is read: a dismount's teardown (`RefsPerformDismountOnVcb` -> `MsShutdownVolume`) passes the journal position, on 26100.10068 as on .9818 (machine code, two independent readings); the offline's events show a dismount.
+
+<a id="e235"></a>
+## E235 (1.14.3; filed 2026-12-09; the 2026-12-08 labs, LAB-W part D (D1f); **amends E230**: `analysis/reports/v1.14.3/phaseF/labs1208/LAB_RESULTS_1208.md` 2.15, `W2W3.md` (W2-D1f), `W2W3_VERIFY.md`) — a file open at the capture can carry a LastUsn that names its record without CLOSE; E230's rule is measured on files closed at the capture
+
+**What was said.** E230, master §C.13 "The file's pointer" and the `$SI`+0x40 row: LastUsn is "the USN of the file's last
+close that was not a deletion", with no scope, and "none names its own record without CLOSE"; the master's `$J`
+paragraph and its two +0x68 rows (the type-0x40 backing, the embedded record), register MD_SI_RA_013 and MD_USN_RA_007
+the same; the pages `docs/structures/usn_journal.md`, `docs/examples/read_the_change_journal.md`,
+`docs/attributes/STANDARD_INFORMATION.md` (twice), `docs/structures/directory_entries.md`, `docs/concepts/ntfs_comparison.md`
+and `docs/concepts/artifact_timeline.md` the same; the tool's `usn` help ("the byte offset of its last close record that
+is not a deletion").
+
+**What is true.** E230's census (144,792 files on the 43 journals) holds files that were closed at the capture. On
+refs.sys 26100.10068 a file held open at the capture names a record without CLOSE: on `labW_D2_withoutdetach` (and its
+byte-identical paused copy) `held_open.txt` has `$SI`+0x40 = 18,360, the USN of its DATA_EXTEND|FILE_CREATE record
+(15:10:47.531Z), whose file has no CLOSE record in `$J`; the pair {18,360, journal id} lies in listed row #20 of table
+0x703's root page 0x604 (clock 159, +0x3bd8), a second copy in a removed row (flags 0x5), and in log blocks 0xc0f2 /
+0xc0f3 (READ, located). Windows' `fsutil usn readdata` at the later "close" also gave 18,360. The other 28 files of that
+image with a USN all name a CLOSE record. Either another writer stores the USN, or the condition differs on 26100.10068:
+not read (open question Q50).
+
+**Scope.** Disk: one lab file on one build (READ, located by the verifier). The close of that file did not run as designed
+(the handle variable was out of the closing script's scope: INFERRED), so when its close record is written is not known
+(rerun R4). Static: E230's reading (26100.9818) stands for closed files. **Amends** E230 (its scope); **corrects** the master
+passages named (§C.13 "The file's pointer" and the `$J` paragraph, the `$SI`+0x40 row, the two +0x68 rows), the pages
+named (the scope in words: a file closed when the volume was captured); register MD_SI_RA_013, MD_USN_RA_007. The tool's
+`usn` help sentence is held for the maintainer's decision (1.14.3).
+
+**Amended (2026-12-10, 1.14.3; the phase F review I1):** decided: the tool's `usn` help sentence takes the pages' scope ("for a file closed when the volume was captured (an open file's can name a record without CLOSE)"), to be applied in `forefst.py` by the lead with the review's other tool fixes (the text: `analysis/reports/v1.14.3/phaseF/review_fix/REVIEW_FIX.md`); the records that stated E230's rule without the scope now carry it (master §C.13 "How a USN record is written"; register MD_USN_SA_001 (K441), MD_SI_RA_015 (K442), whose cell still gave the pre-E230 "latest record").
+
+<a id="e236"></a>
+## E236 (1.14.3; filed 2026-12-09; decision item C3.1 with LAB-V part 4; corrects E181's attribution of +0x48: `analysis/reports/v1.14.3/decision_report/DECISIONS_1143.md` C3.1, `analysis/reports/v1.14.3/phaseF/labs1208/V2V4.md` (V4), `V2V4_VERIFY.md`) — an 84-byte index entry's +0x48 / +0x4A are copies of the object's packed EA size and of the unpacked minus the packed size, made when the entry is written; only the name the file was used through is refreshed
+
+**What was said.** Master §C.3: `0x48 | EA size | 84-byte form: the object's $SI+0x50 capped at 0xFFFF
+(ComposeDirIndexEntry :68289-68293) (E181)` and `0x4A | (not decoded) | Written 0 in that branch of ComposeDirIndexEntry,
+but 4-13 on most 3.14 entries with an EA size (the writer of those entries not traced; E181)`, NOT_TESTED; E181 the same
+attribution; `docs/structures/directory_entries.md` rows 0x48 ("the object's packed EA size, capped at 0xFFFF") and 0x4A
+("(not decoded)").
+
+**What is true.** `RefsAddFileNameIndexEntry` copies FCB +0xA0..+0xAB into +0x48..+0x53 when it writes an entry (a new
+name, a rename, a hard link, a repair), and `RefsUpdateLink` rebuilds the whole value from the FCB at the refresh after
+cleanup, a flush, or a time / size / attribute change: +0x48 is the packed EA size (FCB +0xA0), +0x4A the unpacked size
+minus the packed one (FCB +0xA2; 0 when that is negative or above 0xFFFF). Only the one name `RefsPrepareForUpdateDuplicate`
+chooses is refreshed, so another name of a hard-linked file keeps older values, or 0. `ComposeDirIndexEntry` builds an
+entry image in memory only (its one 26100 caller, `RefsReconcileFileIds`, uses only the file id it returns): it is not the
+writer of the stored field, and that attribution is removed, not narrowed. No setter of FCB +0xA4..+0xAB was found, so
++0x4C..+0x53 are written 0 (an inference). The object's `$EA_INFORMATION` is authoritative. Corpus: 66,826 entries whose
+object has an EA row, 66,821 of them on the two Insider system volumes; 50,797 match both sizes; the other 16,029 are all
+names of hard-linked objects, each of which has a name that matches. LAB-V part 4 (refs.sys 26100.10068, `labV2_c` /
+`labV2_d`, READ): after an EA was set through `eaA\h1.bin`, that name's entry holds the EA bit 0x40000 at +0x40, +0x48 =
+0x15 (packed), +0x4A = 0x07 (unpacked 0x1C minus packed) and the EA_CHANGE time, while `h1_link.bin`'s holds 0 / 0 and its
+HARD_LINK_CHANGE time; after a second EA through `eaB\h1_link.bin`, that entry holds 0x31 / 0x0B and the new time, and
+`h1.bin`'s 84 bytes are unchanged; +0x4C..+0x53 are zero on every entry; the backing's `$SI`+0x50 and `$EA_INFORMATION`
+are current.
+
+**Scope.** Static: 26100.9818, the writer read twice and the refresh path a third time (26100.9818 and Insider 29574);
+22000.282 and 22621.378 write 72-byte entries; 22621.7714 writes 0x54 bytes from format 0x309 (not read for +0x48).
+Disk: the corpus (the stale cases all on the Insider system volumes) and LAB-V part 4 (one hard-linked file, two EA
+sets). Not explained: of the 16,029 stale corpus entries 10,771 carry the record's own change time and 1,154 a later
+one. Not settled: the journal named `h1.bin` (parent 0x708) on the EA_CHANGE records of the EA set through `h1_link.bin`
+(USN 982904 / 983040; one case, the driver not read). E181's +0x44 sentence cites the same in-memory function; its
+writer was not re-read here (the value on disk is measured). **Corrects** master §C.3 rows 0x48 / 0x4A (and the source
+of 0x4C), E181 (its +0x48 attribution), `docs/structures/directory_entries.md`. The tools read the EA sizes from the
+object (unaffected).
+
+<a id="e237"></a>
+## E237 (1.14.3; filed 2026-12-09; the 2026-12-08 labs, LAB-W W1 A32 / A33 / A33b; decision SJ3: `analysis/reports/v1.14.3/phaseF/labs1208/W1.md`, `W1_VERIFY.md`, `analysis/reports/v1.14.3/decision_report/STUDY_DECISIONS_1143.md` SJ3) — a change-journal record's source info of 0 does not show that no process marked its handle: on refs.sys 26100.10068 writes through handles marked with `FSCTL_MARK_HANDLE` left it 0
+
+**What was said.** Master §C.13, "Source info (+0x3C)": "Corpus: 0 in every record (no corpus process marked a
+handle)", the consequence of SJ3's reading (a record's source info is the AND of the source infos of the changes it
+holds; 26100.9818, read twice); the +0x3C row states the reading, CONFIRMED; register MD_USN_SA_005
+(raw_analysis_notes: "0 in every corpus record and every Windows export: no corpus process marked a handle"; disk
+status NOT_TESTED). The pages `docs/structures/usn_journal.md` ("which shows that no process of the corpus set them";
+row 0x3C "**0** where none was set"), `docs/tools/forefst.md` and the tool's `usn` help ("0 unless a process marked
+its handle") say the same.
+
+**What is true.** On refs.sys 26100.10068 (LAB-W W1, one lab volume, `labW`; READ): three writes through handles
+marked with `FSCTL_MARK_HANDLE` (A32 marked 0x1, A33 0x2, A33b 0x1 then an unmarked write; the FSCTL returned success
+each time) left source info 0 in every record, 170 of 170, in Windows' export and on `labW_A3`. So a 0 shows neither
+that no process marked its handle nor that the field is unused. Why is not determined (open question Q51): the AND
+stays a driver reading; the 26100.10068 text still holds the chain (`RefsMarkHandle` -> CCB +0x54 -> `RefsCommonWrite`
+-> IRP context +0x278 -> `RefsWriteUsnJournalChanges`, which sets +0x6C from +0x278 only when +0x68 == 0), not read in
+its machine code.
+
+**Scope.** Disk: `labW_A3` and Windows' exports of part W1 (refs.sys 26100.10068, recorded by the host), re-measured by
+an independent verifier (`W1_VERIFY.md`). Static: SJ3's reading (26100.9818, read twice) stands as a reading; the
+26100.10068 chain read in the decompiled text only. **Corrects** master §C.13 (the +0x3C row, "Source info"), register
+MD_USN_SA_005 (raw_analysis_notes, raw_analysis_status, status_basis; disk status CONTRADICTED). The pages and the tool's help named above
+are held for the maintainer's SJ3 / T3 decision (1.14.3).
+
+**Decided (2026-12-10, the maintainer: the lead's recommendation):** the pages (`docs/structures/usn_journal.md`,
+`docs/tools/forefst.md`) and the tool's `usn -h` and `usn --info` note word source info as the driver's reading that the
+lab did not confirm: writes through marked handles left it 0 in our tests, so a 0 does not show that no handle was marked.
+
+<a id="e238"></a>
+## E238 (1.14.3; filed 2026-12-10; the queued driver reading, plan 6.35; **amends E229 and E234**, answers open question Q49's static half: `analysis/reports/v1.14.3/phaseF/drivers1210/DRIVERS_1210.md` section 4, the blind second reading `analysis/reports/v1.14.3/phaseF/blind1210/BLIND_1210.md` question 1) — a dismount writes the checkpoint's journal position: the volume's last checkpoint, written by `RefsPerformDismountOnVcb` through `MsShutdownVolume`, carries the cursor
+
+**What was said.** E229: read twice on 26100.9818, `RefsCheckpointVolume` passes the journal position only for a
+system-shutdown checkpoint and a volume-snapshot checkpoint; "a dismount, a lock, a flush and the periodic checkpoint pass
+none". E234: "`RefsCheckpointVolume`'s callers were not read on 26100.10068, so no mechanism is stated (open question
+Q49)". `analysis/reports/v1.14.3/phaseD/wave1/J6_CURSOR_LEAD.md`: `RefsDismountVolume` and `RefsLockVolumeInternal` flush
+without a payload, so a dismount writes a record without one.
+
+**What is true.** Two functions build the 32-byte cursor {VCB+0x398, +0x3a0, +0x3c8, +0x3d0} for a checkpoint (READ in
+machine code on 26100.9818 and .10068 by two independent readers; .10248 by one; the functions of both paths are
+instruction-for-instruction equal across the three builds once addresses are normalised):
+- `RefsCheckpointVolume`, when its third argument is set and VCB+0x18 bit 0x100000 is clear (the function does nothing when
+  bit 0x2000000 is set): from `RefsCheckpointVolumeUntilDone` for `RefsShutdownVolume` (IRP_MJ_SHUTDOWN) and from
+  `RefsCheckpointForVolumeSnapshot` (IOCTL 0x53C000, the volume-snapshot flush). The user checkpoint, the log-full
+  checkpoint and IOCTL 0x53C004 pass 0. This is E229's reading, unchanged.
+- `RefsPerformDismountOnVcb`, the volume's teardown, hands it to `MsShutdownVolume` (then `CmsVolume::Shutdown` ->
+  `Flush` -> `Checkpoint` -> `FormatCheckpointRecord`) when the IRP context's +0x10 is 0 and VCB+0x18 has bit 0x10000000
+  set (the mount completed), bit 0x100000 clear (set by `RefsDeactivateUsnJournal`) and bit 0x8000000 clear (set for a
+  surprise removal, a verify, and after a PnP query-remove's lock); otherwise it passes none. `CmsVolume::Shutdown`
+  flushes with it (flags 0x50003) and again without it only when the volume has failed or that flush fails.
+  FSCTL_DISMOUNT_VOLUME reaches it with the cursor (both readers); a lock that dismounts the volume (no other handle open)
+  and a PnP query-remove reach it before bit 0x8000000 is set (one reader); a surprise removal, a verify and a failed
+  mount reach it without.
+Every other checkpoint writer (the periodic checkpoint, `RefsCommonFlushBuffers` and the other flush sites) passes none,
+and `FormatCheckpointRecord` then writes +0x88 = +0x8C = 0 (one reader, machine code).
+
+This explains `fsutil volume dismount`, LAB-J S6 and the labL_1-6 captures, and the offline of `labW`, whose events show a
+dismount; a flush, a power-off (no teardown) and the shutdown are as E234 measured. **Not settled by the reading:** what
+`Set-Disk -IsOffline` sends to the volume (outside refs.sys: a bare surprise removal would write none, which fits
+`labV1`'s offlines); that both checkpoint copies carry the area after an offline or a shutdown (DERIVED by one reader:
+the flush repeats until the volume is clean, with the same payload, so a forced and an idle checkpoint go to the two
+slots); the two ties (A3, D0); the meaning of the counters that end the flush loop.
+
+**Scope.** Static only: 26100.9818, .10068 (two readings), .10248 (one); the teardown's cursor is present in the
+decompilations of 26100.8115, .8521, .8972, .9444, .9549, .9711, 17134 (VCB+0x370 / +0x378 / +0x3a0 / +0x3a8) and Insider
+29574, 29683, 29716 (one reader; .9974 and 29659 not checked). **Corrects** E229's "a dismount ... pass none" and J6's
+conclusion for the dismount and the lock (the lock as read once). **Amends** E234 (a mechanism for the offline and the
+dismount), master §A.4 +0x8C and §C.13, register MD_USN_SA_002, open question Q49, `docs/structures/chkp.md` (its writer
+sentence named `RefsCheckpointVolume` only).
+
+**Amended (2026-12-10, 1.14.3; the phase F review O1, `analysis/reports/v1.14.3/phaseF/REVIEW_PHASE_F.md`):** "This explains ... the labL_1-6 captures, and the offline of `labW`" is narrower than it reads: the reading explains `fsutil volume dismount` (FSCTL_DISMOUNT_VOLUME reaches the teardown, both readers). It explains the offline of `labW`, whose events show a dismount, and the labL_1-6 captures only if the offline delivers a request that reaches the teardown with its conditions met (INFERRED from the events: DRIVERS_1210 4.3; BLIND_1210 1.3 "yes, conditionally"); LAB-J S6 (26100.9549) by the teardown's cursor in that build's decompilation, its conditions not compared. What `Set-Disk -IsOffline` sends stays open (above, and open question Q49). Register MD_USN_SA_002 says so (K429).
+
+<a id="e239"></a>
+## E239 (1.14.3; filed 2026-12-10; the identity audit the maintainer asked for, `analysis/reports/v1.15/identity_audit/IDENTITY_AUDIT.md` sections 2.2 and 3, rows D-W08, D-W09, D-W10, D-U11) — four register cells named a file's identity with a container's words; a file's identity is its FileRef (HomeOID:FileID), whose high half is the home (creation) directory's OID
+
+**What was said.** AP_LGFL_RA_009: "MLog's `object_id` is a table/path namespace (not the file-OID), so the super-timeline
+correctly joins MLog by path, USN/$SI by OID". MD_USN_RA_005: "matched by (FileIdHi == containing-dir OID, name)", "a
+deleted file's reference (containing-dir OID, FileId)", and in its static notes "`RefsPackFileId` packs (entry ordinal,
+containing-dir OID)". FS_OTBL_RA_007: "128-bit file ids encode the table OID in the upper 8 bytes".
+
+**What is true.** A file has no OID; its identity is the FileRef `HomeOID:FileID` (a directory's is `OID:0x0`), the
+128-bit file id Windows reports (GN_IDENT_RA_001). The high half is the OID of the directory the file was **created**
+in, unchanged by a move or a hard link (MD_USN_RA_006, `docs/structures/usn_journal.md`), not the directory holding the
+name now; on lab314_main every embedded row's home was the directory holding it, which is why MD_USN_RA_005's match held
+there (a volume without hard-link support keeps a moved record embedded under another home, E144). An
+MLog record names the table it changes (its key path's component 0), and `object_id` was the old reading of the
+record's +0x20, the allocator clock since E147. The super-timeline joins no sources: each row is filed under a
+directory OID (an MLog row under the first user table its records change or the directory of the name it shows, a
+`$SI` or USN row under the file's home directory).
+The measurements in the four cells stand; only the words that named the identity change. Corrected by register K444
+(AP_LGFL_RA_009), K445 / K446 (MD_USN_RA_005) and K447 (FS_OTBL_RA_007); the same day's review narrowed K444 and K445
+(K449, K448). The same audit's tool labels and page
+sentences are fixed in 1.14.3 (help and label wording, no column renamed); the rename `ObjectRef` -> `FileRef` and the
+FileRef columns on `mlog` and `timeline` rows are 1.15.0 work (the maintainer, 2026-12-10).

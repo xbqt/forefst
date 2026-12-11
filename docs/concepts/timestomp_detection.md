@@ -2,8 +2,8 @@
 
 > **Experimental / informational.** Timestomp detection here is a corroborative aid, not a verdict.
 >
-> - Its strongest `$SI`-only signal, `CHANGE_LATE`, is defeated by a native-API or raw-disk stomp that also sets the
->   change time; the one intrinsic signal that reaches HIGH is a disagreement between a file's hard-link names.
+> - Its strongest `$SI`-only signal, `CHANGE_LATE`, is defeated by a stomp that also sets the change time (a
+>   call that passes one, or a raw-disk edit); the one intrinsic signal that reaches HIGH is a disagreement between a file's hard-link names.
 > - `ROUND_TIMESTAMPS` is a weak signal that never raises a tier (alone it is INFO), and ordinary driver packages
 >   produce it too.
 > - Every flag needs confirmation against the USN journal or a file's hard-link siblings before you conclude
@@ -31,7 +31,7 @@ NTFS link also has its own `$FILE_NAME`, with its own times.)
 
 Beyond that, timestomping is detectable through three other sources of a time:
 
-- the metadata-change time that common tools cannot reach;
+- the metadata-change time, which a back-dating through PowerShell's time properties or .NET's `Set…TimeUtc` calls left at the moment of the call in our tests;
 - the [USN change journal](../structures/usn_journal.md), when the volume has one and it still covers the period,
   which records the edit itself;
 - the volume's own creation time, which a Created value contradicts only for a file created on this volume.
@@ -46,12 +46,12 @@ below).
 
 1. **The USN journal records the edit — the strongest, when the volume has a journal that covers the period.** A
    timestamp change is logged as a `BASIC_INFO_CHANGE` record at its real time, and a file's genuine creation is
-   logged as a `FILE_CREATE` record. Only the file-system driver writes the journal, so it cannot be edited through
-   the file APIs; but it is a fixed-size ring that overwrites its oldest records, and a data volume has none until
+   logged as a `FILE_CREATE` record. The file-system driver writes the journal; it is a
+   fixed-size ring that overwrites its oldest records, and a data volume has none until
    one is created.
-2. **The metadata-change time is left behind.** The high-level Windows APIs that ordinary timestomp tools call cannot
-   set the change time, so the filesystem stamps it at the moment of the stomp while the forged times sit in the
-   past. This is a heuristic against common tooling, not a guarantee, and it reaches MEDIUM at most.
+2. **The metadata-change time is left behind.** When our tests back-dated the other times through PowerShell's time properties or .NET's `Set…TimeUtc` calls,
+   the filesystem stamped the change time at the moment of the call while the forged times sat in the past. This is a
+   heuristic, not a guarantee (a call that passes a change time sets it too), and it reaches MEDIUM at most.
 3. **The volume creation time — the weakest.** A file created on this volume cannot have been created before the
    filesystem existed, so a creation time earlier than the volume's own creation is inconsistent. It is not by
    itself impossible: a copy that keeps the creation time (`robocopy /COPY:T`, a backup restore) brings an older
@@ -72,19 +72,20 @@ that:
     that disagrees with it is a contradiction between two structures. This speaks to the **birth time only**: a
     forged last-write agrees with it.
   - **Each call that set its times.** Each call writes the whole `$SI` to the log: the values it set, and the change
-    time. A program that leaves the change time to the file system, as `SetFileTime`, PowerShell and .NET do, gets
-    the moment of the call there, the same time the change journal records for it. A copy instead ends with its
+    time. After the PowerShell and .NET calls of our tests, each setting Created, Modified or
+    Accessed, that field held the moment of the call; for the .NET calls, read with a journal, it is the same time the
+    change journal records for them. A copy instead ends with its
     source's change time, older than the copy itself (measured for `Copy-Item`, .NET `File.Copy` and `robocopy`).
     Any program that sets the times and leaves the change time to the file system, an installer for example, leaves
     the same record as a stomp.
 
-  Measured on the four files of a controlled set, on a volume whose journal had been re-created: the two with a
+  Measured on the four files of a controlled set, on a volume whose journal's numbering had restarted: the two with a
   back-dated creation contradicted their creating transaction, the two without agreed. On the volumes with a known
   list of calls every call had its record: 7 on the controlled set and 558 on a generated volume (both format 3.14),
   where each record's change time was within 28 ms of the generator's own log of the call and, where a journal
   existed, equal to the journal's record of it; on the controlled set it equals the change time Windows itself
-  reported for each file afterwards. Every copy carried its source's change time. A program that sets the change time
-  itself through the native API was not tested.
+  reported for each file afterwards. Every copy carried its source's change time. The log record of a call that sets
+  the change time itself has not been read (our tests made one, through `SetFileInformationByHandle`).
 
   What the records do not tell is why. On a real Windows volume such calls are routine: in the log of the corpus's
   Windows Server Insider system drive, hundreds of updates set a file's Created and thousands its Modified or Accessed back, by
@@ -118,14 +119,15 @@ name row holds a cached copy at value+`0x10` to `0x2F`, while the file's own rec
 `$SI` at value+`0x28`.
 
 The metadata-change time `C` is an ordinary timestamp — nothing about it is cryptographic or tamper-proof. What makes
-it useful is an **API asymmetry**: the high-level interfaces a timestomp tool normally uses expose only three of the
-four times.
+it useful is what our tests measured when they back-dated the other three times:
 
-- Win32 `SetFileTime(hFile, &Creation, &LastAccess, &LastWrite)` has **no `ChangeTime` parameter**.
-- PowerShell `Set-ItemProperty -Name CreationTime/LastWriteTime/LastAccessTime` and .NET
-  `File.SetCreationTime / SetLastWriteTime / SetLastAccessTime` expose the **same three**.
+- PowerShell (`(Get-Item <path>).CreationTime = …`, `.LastWriteTime`, `.LastAccessTime`) and .NET
+  (`[IO.File]::SetCreationTimeUtc` / `SetLastWriteTimeUtc` / `SetLastAccessTimeUtc`) set those three and **left `C`
+  at the moment of the call**.
+- A call that passed a change time (`SetFileInformationByHandle` with `FileBasicInfo`, made from PowerShell too) set `C`
+  as well (below).
 
-A caller using any of these **cannot reach `C`**, and the filesystem updates `C` to *now* as a side effect of the
+After the first kind of call **`C` held the moment of the call**: the filesystem updates `C` to *now* as a side effect of the
 metadata write it performs. So after a stomp that back-dates both Created and Modified, and until the file is next
 written, B/M/A point into the past while `C` stays at the real moment of the operation. The signature is
 
@@ -141,17 +143,18 @@ not-normally-reachable change time as the reference instead of a second timestam
 **hard-linked**, a truer analogue is available: the names' cached copies, discussed below as
 `HARDLINK_MACB_MISMATCH`.)
 
-**This catches a stomp made with common tools, not one made by an attacker who also sets the change time.** The change time *is* settable through the native path:
-`FILE_BASIC_INFORMATION.ChangeTime` passed to `NtSetInformationFile` carries an explicit change time, and the ReFS
-driver honours it. The driver tracks, per open handle, which of the three auto-updated times (last write, change,
+**This catches a stomp that leaves the change time alone, not one made by an attacker who also sets it.** The change time *is* settable:
+a request whose `FILE_BASIC_INFORMATION.ChangeTime` is set carries an explicit change time, and the ReFS
+driver honours it (our tests passed one to `SetFileInformationByHandle` with `FileBasicInfo`; the test's report reads all
+four times back-dated). The driver tracks, per open handle, which of the three auto-updated times (last write, change,
 last access) the caller has set explicitly, and stops auto-updating those for that handle.
 
-An attacker who sets all four through the native API, or who edits the raw `$SI` bytes on disk directly, leaves
-**no** `CHANGE_LATE` signal. The change-time check catches a PowerShell / `SetFileTime` / .NET stomp that back-dates
+An attacker who sets all four (as that call did), or who edits the raw `$SI` bytes on disk directly,
+leaves **no** `CHANGE_LATE` signal. The change-time check catches a stomp through PowerShell's time properties or .NET's `Set…TimeUtc` calls that back-dates
 Modified along with Created, as long as nothing writes the file afterwards; it does not catch someone who knows about
 `ChangeTime`.
 
-When the journal is present, it records an edit made through any Windows API (a raw-disk edit bypasses it); the tool
+When the journal is present, it recorded each time-setting call of our tests (a raw-disk edit bypasses it); the tool
 uses it as corroboration only (see the gate on `USN_BASIC_INFO_CHANGE` below).
 
 ## The signals
@@ -161,7 +164,7 @@ way to be wrong.
 
 | Signal | Meaning | Source | Strength |
 |--------|---------|--------|----------|
-| **CHANGE_LATE** | `$SI` change time (0x10) post-dates Created/Modified by a wide margin — back-dated B/M against the real metadata-write time | intrinsic ($SI only) | indicative against common tools when Modified was back-dated too; MEDIUM at most; **defeated** by a native-API or raw-disk stomp that sets `C` |
+| **CHANGE_LATE** | `$SI` change time (0x10) post-dates Created/Modified by a wide margin — back-dated B/M against the real metadata-write time | intrinsic ($SI only) | indicative when Modified was back-dated too and the change time left alone; MEDIUM at most; **defeated** by a stomp that sets `C` too (a call that passes a change time, or a raw-disk edit) |
 | **HARDLINK_MACB_MISMATCH** | two names of one hard-linked file disagree on Created | intrinsic (the per-name index entries) | strong lead, **journal-independent**; see [below the table](#what-the-hard-link-signal-says) |
 | **USN_BASIC_INFO_CHANGE** | the journal holds a record whose reason is exactly `0x00008000` (`BASIC_INFO_CHANGE` and no other bit): a basic-info edit (timestamps or attributes) with no content change, recorded at its real time | USN journal | authoritative that an edit happened, not that it was a backdate; **gated** — see [below the table](#two-limits-of-usn_basic_info_change) |
 | **USN_CREATE_MISMATCH** | `$SI` Created differs from the file's `FILE_CREATE` journal record (the journal's own record of the creation) | USN journal | authoritative that `$SI` Created is not the time the file was created on this volume |
@@ -217,7 +220,7 @@ one. Follow it up in the [journal](../structures/usn_journal.md); it is not a co
 
 Two layers, and they refresh at different times:
 
-* The **file's own record** takes the new timestamp **immediately**. In that sense a `SetFileTime` through one name
+* The **file's own record** takes the new timestamp **immediately**. In that sense a time set through one name
   updates every name at once, because the file has one set of times.
 * Each **name's index entry** is a **lazily refreshed cache** of it. refs.sys refreshes only the entry of the name a
   handle was **opened** through: when that handle sets the basic information, the allocation or the end of file
@@ -271,8 +274,8 @@ These two are not independent. A program that writes a file with older create/mo
 time to the file system — Windows servicing and application updates do this with their package dates — writes
 create/modify that predate this volume when the package's do (`PRE_FORMAT`), while the change time is the moment of
 the write (`CHANGE_LATE`). They are two halves of **one event**, so treating their co-occurrence as
-two agreeing signals is wrong: on a real Windows installation the pair covers nearly every file, so treating it as
-corroboration would flag the operating system itself and train an examiner to ignore the column.
+two agreeing signals is wrong: on a real Windows installation the pair covers most files (~45-93 % in our tests), so
+treating it as corroboration would flag the operating system itself and train an examiner to ignore the column.
 
 **But the pair does not identify that event as a legitimate one.**
 
@@ -288,22 +291,29 @@ timestamp-preserving copy made while it was recording. **INFO is a lower tier; i
 
 ### How often each signal fires
 
-How often each signal fires on the test volumes, measured in a single pass. Read it as an order of magnitude, not as the
-rate of a typical volume: the test volumes are mostly small purpose-built lab images.
+How often each signal fires on the test volumes, measured over every file. The rates differ by volume kind, so they are
+given apart: the lab-built test volumes, and the two captures of our one real Windows installation (the second taken
+months after the first). Read them as orders of magnitude, not as the rates of a typical volume.
 
-| Signal | How often | Tier contribution |
-|---|---|---|
-| `PRE_FORMAT` | very common | INFO |
-| `CHANGE_LATE` | very common | MEDIUM only *without* `PRE_FORMAT` |
-| `CREATE_GT_MODIFY` | uncommon | INFO |
-| `ROUND_TIMESTAMPS` | rare | never lifts a tier |
-| `HARDLINK_MACB_MISMATCH` | rare | **HIGH** |
+| Signal | Lab volumes (our tests) | Real installation, two captures (our tests) | Tier contribution |
+|---|---|---|---|
+| `PRE_FORMAT` | ~1 % | ~93 % and ~45 % | INFO |
+| `CHANGE_LATE` | ~1 % | ~93 % and ~91 % | MEDIUM only *without* `PRE_FORMAT` |
+| `CREATE_GT_MODIFY` | ~1 % | ~4 % and ~5 % | INFO |
+| `ROUND_TIMESTAMPS` | < 0.1 % | ~0.1 % | never lifts a tier |
+| `HARDLINK_MACB_MISMATCH` | < 0.1 % | < 0.1 % | **HIGH** |
 
-The split by volume kind is the reason the tiers are shaped this way. On a **real Windows
-installation** the copy signature fires on **nearly every file**, because installing an operating
-system produces it, against a small share of the files on the lab-built volumes. With the tiers above, the reviewable set on
-that volume is **a few hundred HIGH and a few hundred MEDIUM**, rather than more than a hundred thousand rows all
-claiming the same thing.
+The split by volume kind is the reason the tiers are shaped this way. On the real installation the copy signature
+fires on **~95 % of the files**, because installing an operating system produces it, against ~2 % of the files on the
+lab-built test volumes. With the tiers above, the reviewable set of the first capture is **a few hundred HIGH and a few
+hundred MEDIUM**, rather than more than a hundred thousand rows all claiming the same thing.
+
+`CHANGE_LATE` without `PRE_FORMAT` (MEDIUM) occurs only on the real installation in our tests. On the first capture its
+files are ones whose access control, name or hard links changed more than a day after the installation wrote them; the
+change journal holds that operation, at the file's change time, for nearly all of them. On the second capture it covers
+about half of the files: one servicing operation changed them within a few minutes, across the component store, and
+the journal had already overwritten its records. A MEDIUM row on a real installation is therefore read with the other
+files changed in the same minutes, and with the journal while it still covers that time.
 
 `ROUND_TIMESTAMPS` is capped by design. Whole-second Created **and** Modified stamps are *suggestive* of a
 deliberately set date but are **not proof**: VirtIO/QEMU driver packages also write whole-second times, so the signal
@@ -325,9 +335,9 @@ Two other checks are unreliable and should not be treated as primary signals:
   Created time out of ordinal order, among files created there, is corroborating. But it is coarse: it is directory-scoped and
   fixed at creation (a moved-in file keeps its creation directory's ordinal), and a copy that preserves Created shows
   the same inversion as a backdate. It cannot serve as a general check.
-- **A zero sub-second fraction** (whole-second times, the low 100 ns part = 0) is sometimes left by timestomp tools
-  that write second-granularity values, but it depends on the tool: a tool that copies full-resolution
-  FILETIMEs leaves no such trace, and VirtIO/QEMU driver packages carry whole-second stamps on ordinary files (the lab's
+- **A zero sub-second fraction** (whole-second times, the low 100 ns part = 0) is what a time set to a whole second
+  leaves (in our tests, `[datetime]'2024-01-01 00:00:00'` set through PowerShell); a time set at full resolution leaves
+  no such trace, and VirtIO/QEMU driver packages carry whole-second stamps on ordinary files (the lab's
   zip extraction left a whole-second Modified only). The tool surfaces it as the `ROUND_TIMESTAMPS` signal; on its own
   it gives **INFO**, and it never raises another tier. It is a lead to corroborate (with the USN journal or a hard-link MACB comparison),
   never a primary signal on its own.
@@ -376,8 +386,8 @@ See [File IDs](file_ids.md).
 ## Two things that do not help
 
 **SetMace and tools like it do not work as designed on ReFS.** They edit `$MFT` records, and ReFS has no `$MFT`
-(reported by prior work; not tested here). A stomp through the ordinary Windows APIs (`SetFileTime`, PowerShell,
-.NET) leaves the change time behind; one through `NtSetInformationFile` or a raw-disk edit need not.
+(reported by prior work; not tested here). In our tests, a stomp through PowerShell's time properties or .NET's `Set…TimeUtc` calls left the
+change time behind; one that passes a change time too, or a raw-disk edit, need not.
 
 **A write to a named stream moves the parent file's times.** An ADS write updates the host file's LastWrite — and,
 with last-access updating enabled (as on the test volume), its LastAccess — so a file whose content never changed can
@@ -392,7 +402,7 @@ tracking are confirmed in the driver: `RefsComputeStandardInformationFromFcb` bu
 `FILE_BASIC_INFORMATION.ChangeTime`.
 
 The two journal-independent witnesses are the embedded timestamp of the file's creating MLog transaction (measured
-against `$SI` on a controlled set whose journal had been re-created) and the snapshot descriptor, which records the
+against `$SI` on a controlled set whose journal's numbering had restarted) and the snapshot descriptor, which records the
 snapshot moment, not a copy of `$SI`.
 
 **What the detection is exercised on, and what that can and cannot establish.**
@@ -413,7 +423,7 @@ snapshot moment, not a copy of `$SI`.
 The per-name copies behind `HARDLINK_MACB_MISMATCH` are each name's index entry, a cache of the file's own record that
 the driver refreshes only for a name the file was opened, read and closed through. They were observed diverging on a two-name file
 where one name read a back-dated Created and the other the real creation moment. A later lab measurement found both
-rows byte-identical after a `SetFileTime` through one name, because the lab's inventory pass had then opened both
+rows byte-identical after a time set through one name (PowerShell `(Get-Item <name>).CreationTime = …`), because the lab's inventory pass had then opened both
 names: agreement between names is not evidence of anything.
 
 The controlled-set calibration (eight files with one known cause each, six flagged and all six at INFO) and an ADS

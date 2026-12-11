@@ -215,8 +215,8 @@ Both steps are critical. Skipping them can leave the volume dirty or unmountable
 # Quick structural verification
 python3 forefst.py /mnt/usb/disks/step2/win11refs8g.raw -q | head -5
 
-# Or with refsanalysis
-python3 refsanalysis.py /mnt/usb/disks/step2/win11refs8g.raw summary
+# Or the boot sector, field by field
+python3 forefst.py /mnt/usb/disks/step2/win11refs8g.raw structure boot
 ```
 
 ## Example: Creating a Baseline Image
@@ -246,7 +246,7 @@ Set-Disk -Number 1 -IsOffline $true
 ```bash
 # Host: detach and verify
 virsh detach-disk win11 sdr
-python3 refsanalysis.py /mnt/usb/disks/step1/win11refsmini.raw boot
+python3 forefst.py /mnt/usb/disks/step1/win11refsmini.raw structure boot
 ```
 
 ## Example: Creating a Stress-Test Image

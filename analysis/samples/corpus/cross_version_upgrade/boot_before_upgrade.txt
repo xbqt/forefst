@@ -1,4 +1,4 @@
-# refsanalysis win10to11refs4g_beforewin11mount.raw boot   (refsanalysis.py 1.14.0; gen_corpus_samples.sh)
+# forefst win10to11refs4g_beforewin11mount.raw structure boot   (forefst.py 1.14.3; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ReFS Boot Sector at offset 0x1000000
@@ -16,8 +16,9 @@ Total sector count   0x18    00 00 7e 00 00 00 00 00                          82
 Bytes per sector     0x20    00 02 00 00                                      512                                                                             
 Sectors per cluster  0x24    08 00 00 00                                      8 (cluster = 4 KiB)                                                             
 Version              0x28    03 04                                            3.4                                                                             
-Checksum algorithm   0x2a    00 00                                            0x0 (not read: flags bit 0x40 is clear, so refs.sys 26100 and Insider 29574 use 
+Checksum algorithm   0x2a    00                                               0x0 (not read: flags bit 0x40 is clear, so refs.sys 26100 and Insider 29574 use 
                                                                               selector 2, CRC64; 17134 does not read +0x2a)                                   
+Not decoded          0x2b    00                                                                                                                               
 Volume flags         0x2c    06 00 00 00                                      0x6 (WritableMount|0x4)                                                         
 Reserved             0x30    00 00 00 00 00 00 00 00                                                                                                          
 Volume serial        0x38    89 2b 15 1e 49 15 1e 4e                          0x4e1e15491e152b89                                                              

@@ -51,7 +51,7 @@ def main():
     from _repo import REPO as repo                       # layout-independent; see _repo.py
     root = a.samples_root or os.path.join(repo, "analysis", "samples", "disks")
     tools = {"forefst": a.tool or os.path.join(repo, "forefst.py"),
-             "refsanalysis": os.path.join(repo, "refsanalysis.py")}
+             "refsanalysis": os.path.join(repo, "archive", "refsanalysis-1.14.0", "refsanalysis.py")}
     if not os.path.isdir(root):
         print("no samples at %s" % root)
         return 1

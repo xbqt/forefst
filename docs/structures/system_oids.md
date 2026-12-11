@@ -64,10 +64,13 @@ The two copies of every pair hold the same rows.
 ## Heat engine table (OID 0x30)
 
 Present from v3.10 onwards. The driver creates it at mount when it is absent, so an upgraded volume gets it at its
-first mount by a 3.10 or later driver. It is the table in which the driver's heat engine (`CmsVolumeHeatEngine`) keeps
+first mount by a Windows 11 24H2 driver or one of the first three Insider builds (the Windows 11 23H2 driver was not read for it). It is the table in which the driver's heat engine (`CmsVolumeHeatEngine`) keeps
 its I/O metrics, one generation at a time: a generation is opened every 600 seconds by default and kept when the volume
 had I/O in it, and a dismount closes one more. At most 720 generations are kept (five days of 10-minute generations);
-the oldest are trimmed.
+the oldest are trimmed. The window, the generation length and the number of metric records each container keeps (20)
+are the volume's heat-engine settings, kept in the Container Table's root data
+([Container Table](container_table.md#compression-policy-root-page-extended-header)); the volume's I/O-metrics control
+code can change them, so the engine keeps window / generation generations.
 
 The table holds two kinds of rows: two generation-totals rows per generation, and one container-metrics row per
 container and direction that had I/O in it. Each row's key is its value's first 16 bytes.
@@ -256,7 +259,7 @@ corpus and corroborated by the named driver functions: `CreateDownlevelDegenerat
 `OpenFileSystemFile`, `InitializeReparseIndexTable`, `OpenSecurityFile`, `InitializeDasdFile`.
 
 The heat engine table (OID 0x30) is read in the driver's heat engine (`CmsVolumeHeatEngine::Initialize`, `Persist`,
-`TrimPersistedEntries`, on every symbolled Windows 11 24H2 and Insider build held) and measured on every test volume of 3.10 and
+`TrimPersistedEntries`, in Windows 11 24H2 and the first three Insider builds) and measured on every test volume of 3.10 and
 later: schema 0xe130 at its root, two total rows per generation, the generation count in its root data, and 600-second
 steps on the volumes mounted for hours.
 

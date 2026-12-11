@@ -10,7 +10,9 @@ A backup copy is kept at the end of the volume:
 - refs.sys writes it at the volume's last sector (before it writes sector 0);
 - at mount, it reads it at sector floor(P / 64 MiB) x (64 MiB / sector size) - 1 of the partition (P its length;
   the same sector when the partition is a whole number of 64 MiB), and only when the read of sector 0 fails with an
-  I/O error.
+  I/O error;
+- after the volume is extended, the old backup stays at the old last sector, inside the volume (seen in our tests): only
+  the copy at the current end is the backup.
 
 A sector 0 that reads is used whatever it holds, and one that fails the boot-sector tests fails the mount; no driver
 code compares the two copies (read in Windows 10 1803 and Windows 11 24H2; an Insider build the same).
@@ -23,7 +25,7 @@ code compares the two copies (read in Windows 10 1803 and Windows 11 24H2; an In
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 3 | Jump instruction | `00 00 00` -- no x86 jump, also on a volume an Insider build boots from |
+| 0x00 | 3 | Jump instruction | `00 00 00` -- no x86 jump. **Windows Insider:** the same on a volume an Insider build boots from |
 | 0x03 | 8 | File system name | ASCII `"ReFS\0\0\0\0"` |
 | 0x0B | 5 | Reserved | All zeros |
 | 0x10 | 4 | FSRS identifier | ASCII `"FSRS"` signature (`0x46535253`) |
@@ -99,7 +101,7 @@ The selector is one byte; its values below are written as bytes.
 This field is set at format time, and an upgrade does not change it (the two upgrades measured). No boot-sector write path
 read in Windows 11 24H2 assigns it; `refsutil fixboot` rewrites it.
 
-Windows 11 24H2 and Insider read it only when the flags at 0x2C carry 0x40, and use CRC64 otherwise; Windows 10 1803 never reads
+Windows 11 24H2 and the first Insider build read it only when the flags at 0x2C carry 0x40, and use CRC64 otherwise; Windows 10 1803 never reads
 it. An upgraded volume (v3.4 to v3.14) keeps `0x00` here, and the driver uses CRC64 because its flags lack 0x40.
 
 A value of 0x00 therefore does not mean a volume without checksums: the page references of every such volume
@@ -118,7 +120,7 @@ reference.
 | 2 | 0x04 | Schema set: with it the driver of Windows 10 1803 mounts the volume with the schema set 0x180 / 0x1A0 / 0x190 (file, data stream, directory), without it with an older set (0x110 / 0x120 / 0x170); the Windows 11 24H2 driver refuses a volume below 3.6 without it (as read). Set at format time; on every volume measured whose flags were not edited by hand | v3.4 |
 | 4 | 0x10 | Salvage: set at run time by `MsKmeUpdateBootSector` | — |
 | 5 | 0x20 | **Hard-link support**: the driver allows hard links on the volume exactly when this bit is set (see below) | v3.7 |
-| 6 | 0x40 | Native v3.10+ format: the drivers of Windows 11 24H2 read the checksum selector 0x2A only when it is set (Insider builds too) | v3.10 |
+| 6 | 0x40 | Native v3.10+ format: the drivers of Windows 11 24H2 read the checksum selector 0x2A only when it is set (the first Insider build too) | v3.10 |
 | 7 | 0x80 | Upgrade requested: set by `RefsMarkVolumeForUpgrade`, cleared when the next writable mount upgrades the version (`RefsUpgradeVersionInBootSector`); not on any volume measured | — |
 
 The run-time writers of 0x01 and 0x10 are read in Windows 10 1803 and Windows 11 24H2, that of 0x80 in Windows 11
@@ -134,14 +136,14 @@ Observed composite values:
 
 `RefsHardlinksSupported` (read in Windows 11 24H2) is a single comparison:
 
-```c
-return *(short *)(VCB + 0x2acc) == 0x39;
+```text
+return VCB[+0x2ACC] (u16) == 0x39
 ```
 
 and that VCB field is built from this flag, at `487472` of the same build:
 
-```c
-*(ushort *)(VCB + 0x2acc) = (ushort)(*(uint *)(VBR + 0x2c) >> 5) & 1 | 0x38;
+```text
+VCB[+0x2ACC] = 0x38 | ((VBR[+0x2C] >> 5) & 1)    # bit 5 of the volume flags
 ```
 
 `0x38` with bit 5 of the volume flags shifted in, so the field is `0x39` exactly when **bit 0x20 is
@@ -187,9 +189,9 @@ compare checksum with stored value at VBR[0x16]
 - **v3.10+**: Extended GUID at 0x48 is populated. On earlier versions this field is all-zero.
 - **Upgraded volumes**: VBR 0x2A stays 0x00, the flags keep their format value (0x06 on the volume upgraded
   from 3.4, 0x26 on the one upgraded from 3.9), and the Extended GUID stays all-zero. Their flags lack 0x40, so
-  `InitializeVcbFromBootSector` (Windows 11 24H2 and Insider) does not read 0x2A and gives the volume CRC64; it also extracts
+  `InitializeVcbFromBootSector` (Windows 11 24H2 and the first Insider build) does not read 0x2A and gives the volume CRC64; it also extracts
   the geometry from the boot sector.
-- **Insider boot volume** (Insider builds are development builds): the Insider boot volume measured (the C: drive
+- **Insider boot volume** (an Insider build is a development build): the Insider boot volume measured (the C: drive
   the machine booted from) also holds `00 00 00` at 0x00: the boot does not go through a jump in the VBR.
 
 ## Cautions

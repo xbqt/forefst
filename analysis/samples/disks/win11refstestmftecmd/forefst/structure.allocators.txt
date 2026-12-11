@@ -1,0 +1,23 @@
+# forefst win11refstestmftecmd.raw structure allocators
+# ----------------------------------------------------------------------------
+── Allocator Tables (schema 0xe010) — win11refstestmftecmd.raw ──
+  ReFS 3.14, cluster 4096 bytes, volume 1032192 clusters (3.9 GiB)
+
+  Medium tier (root 1, table 0x21, pages via virtual LCNs; rows keyed by physical cluster)
+    rows: 16  (8 bitmap, 8 compact)
+    from rows:    span 1032192 clusters   allocated 303525 (1.2 GiB)   not allocated 728667 (2.8 GiB)
+    from summary: span 1032192 clusters   not allocated 728667 (2.8 GiB)   [agrees]
+
+  Container tier (root 2, table 0x20, pages via virtual LCNs; rows keyed by physical cluster)
+    rows: 2  (2 bitmap, 0 compact)
+    from rows:    span 32768 clusters   allocated 56 (224 KiB)   not allocated 32712 (127.8 MiB)
+    from summary: span 32768 clusters   not allocated 32712 (127.8 MiB)   [agrees]
+
+  Small tier (root 12, table 0x22, pages via real LCNs; rows keyed by physical cluster)
+    rows: 2  (2 bitmap, 0 compact)
+    from rows:    span 16396 clusters   allocated 12 (48 KiB)   not allocated 16384 (64 MiB)
+    from summary: span 16396 clusters   not allocated 16384 (64 MiB)   [agrees]
+
+  Volume capacity (from the Medium tier's persisted summary):
+    used 1.2 GiB of 3.9 GiB (29.4%), 2.8 GiB not allocated
+    (not Windows' free figure: Windows keeps part of it in reserve, which the volume does not record)

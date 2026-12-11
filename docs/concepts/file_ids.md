@@ -1,18 +1,24 @@
-# File IDs — the FileRef that Identifies a File
+# File IDs — the FileRef that Identifies a File or a Directory
 
-A ReFS file has **no Object ID of its own** (that identifier belongs to directories and system tables — see
-[Object IDs](object_ids.md)). A file is instead identified by a **FileRef**: the pair
+Every object in a ReFS directory tree is identified by its **FileRef**, a 16-byte pair written `HomeOID:FileID`:
 
 ```text
- FileRef = (HomeOID, FileID)
-           HomeOID = the OID of the directory the file was CREATED in
-           FileID  = a per-directory ordinal assigned to the file at birth
+ FileRef = HomeOID:FileID
+   a file:       HomeOID = the OID of the directory the file was CREATED in
+                 FileID  = the ordinal that directory gave the file at birth
+   a directory:  HomeOID = its own OID, FileID = 0          (OID:0x0)
 ```
 
-This 16-byte pair is the file's durable identity. It is exactly the **FileReferenceNumber** the
-[USN journal](../structures/usn_journal.md) records for the file, and the value the driver builds with
-`RefsPackFileId`; `forefst.py` surfaces it as the `ObjectRef` column (`HomeOID:FileID`) and the `HomeOID` and
-`FileID` columns.
+A ReFS file has **no Object ID of its own** (that identifier belongs to directories and system tables — see
+[Object IDs](object_ids.md)), so a file is identified only by the whole pair: neither half alone names it. A directory
+has an OID, and its FileRef is that OID with ordinal 0.
+
+The FileRef is the durable identity. FileRef is the name forefst and these pages give to a value that is Windows'
+own: exactly the 128-bit file ID Windows reports and the **FileReferenceNumber** the
+[USN journal](../structures/usn_journal.md) records, and the value the driver builds with `RefsPackFileId`;
+`forefst.py` prints it in the `ObjectRef` column, with a file's halves in the `HomeOID` and `FileID` columns. An OID
+printed beside a row (`ParentOID`, or the directory a timeline or log row is filed under) names a container of the
+row, never the object.
 
 This page explains why the *pair* — not either half alone — is the identity, why it is unique, and what
 stays fixed when a file is renamed, moved to another directory, hard-linked, or deleted.
@@ -30,7 +36,8 @@ counter. Each directory owns a `NextFileId`, kept in its object record (and, on 
 its own [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) at $SI+0x58).
 
 On child creation the driver increments the *creating* directory's `NextFileId` and stamps the new child with the
-assigned ordinal — a small, near-contiguous integer starting from 2 (0 and 1 are reserved). In an index entry it is
+assigned ordinal — a small, near-contiguous integer starting from 1 in a directory written by the Windows 10 driver
+(format 3.4), from 2 in one written by a 3.7 to 3.14 driver. In an index entry it is
 the value at value+0x00; an embedded record carries it at value+0x80 (its `$SI+0x58`).
 
 It is **local to one directory**: two children of two different directories routinely carry the same ordinal, so
@@ -202,7 +209,8 @@ the mechanism, including a name whose cached size is stale (the back-pointers th
   the most recent record that puts a name at (parent, name) says how it came there — a link made, a rename or a
   move. `files` and `details` use that rule for `IsMoved` where the journal's history is whole: on the public sample
   every decided row agrees with the workload logs (moves, hard links made, and directories in or outside their
-  creation directory). On a journal that was created again (some of the corpus journals are) the rule is not used.
+  creation directory). On a journal whose numbering restarted or that was created again (some of the corpus journals
+  are) the rule is not used.
 - **Targeting by identity.** `forefst.py`'s `--id HomeOID:FileID` addresses a file by its FileRef directly,
   independent of its current path — which resolves correctly even for a moved file, because the object is
   found through its home directory.

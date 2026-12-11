@@ -67,8 +67,8 @@ The name row's key says which: the `key_flags` u16 at key offset 0x02 takes only
 What splits a record:
 
 - On a volume with hard-link support (boot-sector flag 0x20: on the corpus, every volume formatted at 3.7 or later but one), a cross-directory
-  move or a hard link splits the record. A rename within the same directory does not. The Windows 11 24H2 and Insider drivers can
-  also split a record on their POSIX-delete and rename-replace paths.
+  move or a hard link splits the record. A rename within the same directory does not. The Windows 11 24H2 drivers and the first
+  Insider build can also split a record on their POSIX-delete and rename-replace paths.
 - On a volume without hard-link support (measured on volumes formatted at 3.4 and those upgraded from them), a move carries the
   whole embedded record to the new directory, so the record stays embedded; the 3.4 volumes measured hold no
   type-0x40 rows.
@@ -91,7 +91,8 @@ The rule depends on the volume's format and on the kind of stream:
   clusters that 2,100-byte stream occupies a whole cluster).
 - It is the **volume's format** that decides, not the driver's build: a newer driver writes by the older rule as long
   as the volume stays at the older format.
-- The change runs **one way**: no driver read can bring a stream back inline. A file grown to 3,000 bytes and
+- The change runs **one way**: none of Windows 10 1803, Windows 11 24H2 and the first Insider build can bring a
+  stream back inline. A file grown to 3,000 bytes and
   truncated back to 0 stays in extents; a file that never held data is inline. History decides, not size.
 
 On format 3.11 and later, a stream below 2 KiB is in extents when one of these converted it:
@@ -324,14 +325,15 @@ Measured on disk across the corpus, and read in the driver.
   its growth scaled up (up to 16 times, capped at 128 KiB), so it can move to extents before its content reaches
   2,048 bytes (read in Windows 11 24H2; not tested on disk). `RefsSetAllocationInfo` and `RefsSetEndOfFileInfo` convert
   only on format 3.11 and later and from 0x800 bytes (Windows 11 24H2). The 128 KiB branch is the named-stream limit; the Windows 10 1803 driver
-  reaches it through `RefsTelemetryUnsupportedADS` and has no `RefsConvertToNonResident` (no 3.7 to 3.10 driver is
-  held). `RefsConvertToNonResident` accepts types 0x80 and 0xB0; its callers in the Windows 11 24H2 and Insider builds are the
-  list above; no rename, move or link function calls it, and no driver read has a `ConvertToResident`.
+  reaches it through `RefsTelemetryUnsupportedADS` and has no `RefsConvertToNonResident` (the 3.7 to 3.10 drivers are
+  held but were not read for it). `RefsConvertToNonResident` accepts types 0x80 and 0xB0; its callers in Windows 11 24H2 and the first Insider build are
+  the list above; no rename, move or link function calls it, and none of Windows 10 1803, Windows 11 21H2 to 24H2 and
+  the first to fourth Insider builds has a `ConvertToResident`.
 - The two key_flags values (`{0x01, 0x02}` only, across the corpus), the directory bit, and the value sizes are read
   on disk.
 - Embedded (key_flags 0x01) file rows: in extents on every row of 3.4 to 3.10, none inline; on 3.14 a minority in
-  extents, the share varying widely from volume to volume.
-- Split rows keeping their data inline: a minority, most of them on a real Windows installation's volume; 0-byte
+  extents, the share varying widely by volume (from 0 % to 96 %).
+- Split rows keeping their data inline: a minority (~20 %), most of them on a real Windows installation's volume (~90 %); 0-byte
   records whose `$DATA` is the inline form count among them.
 - On an audited 2 TB volume every key_flags-0x02 file row is explained by a move or a hard link. The split's driver paths: `RefsLinkFileToSelf`'s callers `RefsSetLinkInfo`, `RefsSetRenameInfo`,
   `RefsPosixDeleteLink` and `RefsRemoveSupersededTarget` (Windows 11 24H2 and an Insider build).

@@ -1,4 +1,4 @@
-# refsanalysis win10refs2g.raw schema -vv   (refsanalysis.py 1.14.0; gen_corpus_samples.sh)
+# forefst win10refs2g.raw structure schema -vv   (forefst.py 1.14.3; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 ==============================================================================
 ReFS Schema Table
@@ -30,238 +30,238 @@ System table schemas (15 entries)
   0xe110   Read Cache Metadata                                 0   0xe110
 
 ------------------------------------------------------------------------------
-Attribute table schemas (12 entries)
+Object and table schemas (12 entries)
 ------------------------------------------------------------------------------
   TypeID   Name                                           u32[8]   SelfID
   -----------------------------------------------------------------------
-  0x4      Allocator Medium Table (legacy)                     0      0x4
-  0x6      Allocator Large Table (legacy)                  57376      0x6
-  0x110    Directory Entry List                                1    0x110
-  0x120    File Stream                                         1    0x120
-  0x130    $FILE_NAME (dir entry)                              1    0x130
-  0x140    $FILE_NAME (long)                                   1    0x140
-  0x150    Volume Information                                  1    0x150
-  0x160    Reparse Index                                       1    0x160
-  0x170    Reparse Point                                       1    0x170
-  0x180    $DATA                                               1    0x180
-  0x190    schema of type 0x90                                 1    0x190
-  0x1a0    schema of type 0xa0                                 1    0x1a0
+  0x4      Legacy fixed-format                                 0      0x4
+  0x6      Legacy variable-format                          57376      0x6
+  0x110    File record table, older set (17134)                1    0x110
+  0x120    Data stream table, older set (17134)                1    0x120
+  0x130    Directory (the B+-tree of its names)                1    0x130
+  0x140    Security-descriptor table                           1    0x140
+  0x150    Volume-information table                            1    0x150
+  0x160    Reparse index                                       1    0x160
+  0x170    Directory own-row table, older set (17134)          1    0x170
+  0x180    File record table (format < 3.6)                    1    0x180
+  0x190    Directory own-row table (format < 3.6)              1    0x190
+  0x1a0    Data stream table (format < 3.11)                   1    0x1a0
 
 ------------------------------------------------------------------------------
 Schema entry details
 ------------------------------------------------------------------------------
 
-  0x4 — Allocator Medium Table (legacy)
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x4 — Legacy fixed-format
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x1 (1)
     u32[8] (+0x20):      0
     self_schema_id:      0x4
     self_schema_id(dup): 0x4
 
-  0x6 — Allocator Large Table (legacy)
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x6 — Legacy variable-format
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x3 (3)
     u32[8] (+0x20):      57376
     self_schema_id:      0x6
     self_schema_id(dup): 0x6
 
-  0x110 — Directory Entry List
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x110 — File record table, older set (17134)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x9 (9)
     u32[8] (+0x20):      1
     self_schema_id:      0x110
     self_schema_id(dup): 0x110
 
-  0x120 — File Stream
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x120 — Data stream table, older set (17134)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0xb (11)
     u32[8] (+0x20):      1
     self_schema_id:      0x120
     self_schema_id(dup): 0x120
 
-  0x130 — $FILE_NAME (dir entry)
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x130 — Directory (the B+-tree of its names)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x9 (9)
     u32[8] (+0x20):      1
     self_schema_id:      0x130
     self_schema_id(dup): 0x130
 
-  0x140 — $FILE_NAME (long)
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x140 — Security-descriptor table
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x1 (1)
     u32[8] (+0x20):      1
     self_schema_id:      0x140
     self_schema_id(dup): 0x140
 
-  0x150 — Volume Information
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x150 — Volume-information table
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x1 (1)
     u32[8] (+0x20):      1
     self_schema_id:      0x150
     self_schema_id(dup): 0x150
 
-  0x160 — Reparse Index
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x160 — Reparse index
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x9 (9)
     u32[8] (+0x20):      1
     self_schema_id:      0x160
     self_schema_id(dup): 0x160
 
-  0x170 — Reparse Point
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x170 — Directory own-row table, older set (17134)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x9 (9)
     u32[8] (+0x20):      1
     self_schema_id:      0x170
     self_schema_id(dup): 0x170
 
-  0x180 — $DATA
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x180 — File record table (format < 3.6)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x9 (9)
     u32[8] (+0x20):      1
     self_schema_id:      0x180
     self_schema_id(dup): 0x180
 
-  0x190 — schema of type 0x90
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x190 — Directory own-row table (format < 3.6)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x9 (9)
     u32[8] (+0x20):      1
     self_schema_id:      0x190
     self_schema_id(dup): 0x190
 
-  0x1a0 — schema of type 0xa0
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+  0x1a0 — Data stream table (format < 3.11)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0xb (11)
     u32[8] (+0x20):      1
     self_schema_id:      0x1a0
     self_schema_id(dup): 0x1a0
 
   0xe010 — Allocator Table
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x3 (3)
     u32[8] (+0x20):      57360
     self_schema_id:      0xe010
     self_schema_id(dup): 0xe010
 
   0xe030 — Object ID Table
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x6 (6)
     u32[8] (+0x20):      0
     self_schema_id:      0xe030
     self_schema_id(dup): 0xe030
 
   0xe040 — Parent-Child Table
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x8 (8)
     u32[8] (+0x20):      0
     self_schema_id:      0xe040
     self_schema_id(dup): 0xe040
 
   0xe050 — Object Data Table (legacy)
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0xb (11)
     u32[8] (+0x20):      0
     self_schema_id:      0xe050
     self_schema_id(dup): 0xe050
 
   0xe060 — Schema Table
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x2 (2)
     u32[8] (+0x20):      0
     self_schema_id:      0xe060
     self_schema_id(dup): 0xe060
 
   0xe070 — Reserved / Placeholder (legacy)
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x3 (3)
     u32[8] (+0x20):      0
     self_schema_id:      0xe070
     self_schema_id(dup): 0xe070
 
   0xe080 — Integrity State Table
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x3 (3)
     u32[8] (+0x20):      0
     self_schema_id:      0xe080
     self_schema_id(dup): 0xe080
 
   0xe090 — Upcase / Logfile Info Table
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x2 (2)
     u32[8] (+0x20):      0
     self_schema_id:      0xe090
     self_schema_id(dup): 0xe090
 
   0xe0b0 — Block RefCount Table
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x3 (3)
     u32[8] (+0x20):      0
     self_schema_id:      0xe0b0
     self_schema_id(dup): 0xe0b0
 
   0xe0c0 — Container Table
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0xa (10)
     u32[8] (+0x20):      0
     self_schema_id:      0xe0c0
     self_schema_id(dup): 0xe0c0
 
   0xe0d0 — Trash Table
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x6 (6)
     u32[8] (+0x20):      0
     self_schema_id:      0xe0d0
     self_schema_id(dup): 0xe0d0
 
   0xe0e0 — System Directory Entry List (legacy)
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x9 (9)
     u32[8] (+0x20):      1
     self_schema_id:      0xe0e0
     self_schema_id(dup): 0xe0e0
 
   0xe0f0 — System File Stream (legacy)
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0xb (11)
     u32[8] (+0x20):      1
     self_schema_id:      0xe0f0
     self_schema_id(dup): 0xe0f0
 
   0xe100 — Container Index Table
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0xa (10)
     u32[8] (+0x20):      0
     self_schema_id:      0xe100
     self_schema_id(dup): 0xe100
 
   0xe110 — Read Cache Metadata
-    descriptor_size:     0x50 (80)
-    key_desc_size:       0x18 (24)
+    definition_size:     0x50 (80)
+    descriptor_offset:   0x18 (24)
     key_rules_selector:  0x1 (1)
     u32[8] (+0x20):      0
     self_schema_id:      0xe110
@@ -271,7 +271,7 @@ Schema entry details
 Raw schema values
 ------------------------------------------------------------------------------
 
-  0x4 — Allocator Medium Table (legacy) (80 bytes)
+  0x4 — Legacy fixed-format (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0x1 0x0 0x4
     u32[10..19]: 0x4 0xffffffff 0x0 0x0 0x0 0x4000 0xffffffff 0x0 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -280,7 +280,7 @@ Raw schema values
     00000030  00 00 00 00 00 00 00 00 00 00 00 00 00 40 00 00
     00000040  ff ff ff ff 00 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x6 — Allocator Large Table (legacy) (80 bytes)
+  0x6 — Legacy variable-format (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0x3 0xe020 0x6
     u32[10..19]: 0x6 0xffffffff 0x0 0x200 0x0 0x4000 0x1000 0x32 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -289,7 +289,7 @@ Raw schema values
     00000030  00 00 00 00 00 02 00 00 00 00 00 00 00 40 00 00
     00000040  00 10 00 00 32 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x110 — Directory Entry List (80 bytes)
+  0x110 — File record table, older set (17134) (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0x9 0x1 0x110
     u32[10..19]: 0x110 0x0 0x190 0x80 0x0 0x4000 0x1000 0x1 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -298,7 +298,7 @@ Raw schema values
     00000030  90 01 00 00 80 00 00 00 00 00 00 00 00 40 00 00
     00000040  00 10 00 00 01 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x120 — File Stream (80 bytes)
+  0x120 — Data stream table, older set (17134) (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0xb 0x1 0x120
     u32[10..19]: 0x120 0x0 0x160 0x60 0x0 0x4000 0x1000 0xe 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -307,7 +307,7 @@ Raw schema values
     00000030  60 01 00 00 60 00 00 00 00 00 00 00 00 40 00 00
     00000040  00 10 00 00 0e 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x130 — $FILE_NAME (dir entry) (80 bytes)
+  0x130 — Directory (the B+-tree of its names) (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0x9 0x1 0x130
     u32[10..19]: 0x130 0x0 0x0 0x40 0x0 0x4000 0x1000 0x0 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -316,7 +316,7 @@ Raw schema values
     00000030  00 00 00 00 40 00 00 00 00 00 00 00 00 40 00 00
     00000040  00 10 00 00 00 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x140 — $FILE_NAME (long) (80 bytes)
+  0x140 — Security-descriptor table (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0x1 0x1 0x140
     u32[10..19]: 0x140 0x0 0x0 0xc0 0x0 0x4000 0x1000 0x81 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -325,7 +325,7 @@ Raw schema values
     00000030  00 00 00 00 c0 00 00 00 00 00 00 00 00 40 00 00
     00000040  00 10 00 00 81 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x150 — Volume Information (80 bytes)
+  0x150 — Volume-information table (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0x1 0x1 0x150
     u32[10..19]: 0x150 0x0 0x0 0xc0 0x200 0x4000 0x1000 0x0 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -334,7 +334,7 @@ Raw schema values
     00000030  00 00 00 00 c0 00 00 00 00 02 00 00 00 40 00 00
     00000040  00 10 00 00 00 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x160 — Reparse Index (80 bytes)
+  0x160 — Reparse index (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0x9 0x1 0x160
     u32[10..19]: 0x160 0x0 0x0 0xc0 0x0 0x4000 0x1000 0x0 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -343,7 +343,7 @@ Raw schema values
     00000030  00 00 00 00 c0 00 00 00 00 00 00 00 00 40 00 00
     00000040  00 10 00 00 00 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x170 — Reparse Point (80 bytes)
+  0x170 — Directory own-row table, older set (17134) (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0x9 0x1 0x170
     u32[10..19]: 0x170 0x0 0x190 0x80 0x0 0x4000 0x1000 0x9 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -352,7 +352,7 @@ Raw schema values
     00000030  90 01 00 00 80 00 00 00 00 00 00 00 00 40 00 00
     00000040  00 10 00 00 09 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x180 — $DATA (80 bytes)
+  0x180 — File record table (format < 3.6) (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0x9 0x1 0x180
     u32[10..19]: 0x180 0x0 0x280 0x80 0x0 0x4000 0x1000 0x1 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -361,7 +361,7 @@ Raw schema values
     00000030  80 02 00 00 80 00 00 00 00 00 00 00 00 40 00 00
     00000040  00 10 00 00 01 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x190 — schema of type 0x90 (80 bytes)
+  0x190 — Directory own-row table (format < 3.6) (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0x9 0x1 0x190
     u32[10..19]: 0x190 0x0 0x280 0x80 0x0 0x4000 0x1000 0x9 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00
@@ -370,7 +370,7 @@ Raw schema values
     00000030  80 02 00 00 80 00 00 00 00 00 00 00 00 40 00 00
     00000040  00 10 00 00 09 00 00 00 01 00 00 00 4b 00 00 00
 
-  0x1a0 — schema of type 0xa0 (80 bytes)
+  0x1a0 — Data stream table (format < 3.11) (80 bytes)
     u32[0..9]:  0x50 0x18 0x0 0x0 0x0 0x0 0x38 0xb 0x1 0x1a0
     u32[10..19]: 0x1a0 0x0 0x178 0x60 0x0 0x4000 0x1000 0xe 0x1 0x4b
     00000000  50 00 00 00 18 00 00 00 00 00 00 00 00 00 00 00

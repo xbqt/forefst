@@ -181,7 +181,7 @@ and an Insider build) and on disk.
 
 The inline ceiling is the driver's format gate (`RefsAddAllocationForResidentWrite`: 2 KiB from format 3.11, the
 128 KiB error branch below it) and the conversion-trigger callers of `RefsConvertToNonResident`, read in Windows 11 24H2
-(the symbol is present in Insider builds too, and absent from Windows 10 1803). On disk, no inline named stream measured
+(the symbol is present in the first to fourth Insider builds too, and absent from Windows 10 1803). On disk, no inline named stream measured
 reaches 2,048 bytes and the extent-backed ones of 2 KiB or more start at exactly 2,048; every extent-backed ADS
 of a 2 KiB – 2 MB size sweep was reconstructed byte-exact (a 1,920-byte one inline, a 2,048-byte one
 extent-backed). The 128 KiB branch is not exercised on disk: every named stream found on the format ≤ 3.10 volumes

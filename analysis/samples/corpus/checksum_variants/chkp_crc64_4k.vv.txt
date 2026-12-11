@@ -1,4 +1,4 @@
-# refsanalysis win11refsmini.raw chkp -vv   (refsanalysis.py 1.14.0; gen_corpus_samples.sh)
+# forefst win11refsmini.raw structure chkp -vv   (forefst.py 1.14.3; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ==============================================================================
@@ -17,7 +17,7 @@ ReFS Checkpoint Analysis with Container-Table Translation
 SUPB
 ------------------------------------------------------------------------------
   Volume GUID                    d2f386c7-2a6c-491c-addf-8fd1c98ca1ce
-  Superblock version             1
+  Superblock generation          1
   Checkpoint references          2
 
 CHKP (the copy in use)
@@ -90,11 +90,11 @@ Container Table
   2   Container Allocator            0x20      0x5aa00      0x22a00   MSB+ translated
   3   Schema Table                    0x1      0x50014       0x8014   MSB+ translated
   4   Parent-Child Table              0x3      0x11400       0x1400   MSB+ translated
-  5   Object ID Table dup             0x4      0x13400       0x3400   MSB+ translated
+  5   Object ID Table copy 2          0x4      0x13400       0x3400   MSB+ translated
   6   Block RefCount                  0x5      0x5800c      0x2000c   MSB+ translated
   7   Container Table                 0xb       0x4800       0x4800   MSB+ real (bootstrap)
-  8   Container Table dup             0xc       0x7c00       0x7c00   MSB+ real (bootstrap)
-  9   Schema Table dup                0x6      0x50018       0x8018   MSB+ translated
+  8   Container Table copy 2          0xc       0x7c00       0x7c00   MSB+ real (bootstrap)
+  9   Schema Table copy 2             0x6      0x50018       0x8018   MSB+ translated
   10  Container Index                 0xe      0x50004       0x8004   MSB+ translated
   11  Integrity State                 0xf      0x58008      0x20008   MSB+ translated
   12  Small Allocator                0x22       0x6200       0x6200   MSB+ real (bootstrap)
@@ -142,7 +142,7 @@ Detailed root records
     Translation:        translated
     Evidence:           CmsObjectTable::InitializeParentChildTable, root 4
 
-  [5] Object ID Table dup
+  [5] Object ID Table copy 2
     Virtual LCN tuple:  0x13400, 0x13401, 0x13402, 0x13403
     Physical LCN tuple: 0x3400, 0x3401, 0x3402, 0x3403
     Absolute offset:    0x4400000
@@ -166,7 +166,7 @@ Detailed root records
     Translation:        real (bootstrap)
     Evidence:           CmsVolumeContainer::Initialize, root 7 — BOOTSTRAP
 
-  [8] Container Table dup
+  [8] Container Table copy 2
     Virtual LCN tuple:  0x7c00, 0x7c01, 0x7c02, 0x7c03
     Physical LCN tuple: 0x7c00, 0x7c01, 0x7c02, 0x7c03
     Absolute offset:    0x8c00000
@@ -174,7 +174,7 @@ Detailed root records
     Translation:        real (bootstrap)
     Evidence:           CmsVolumeContainer::Initialize, root 8 — BOOTSTRAP
 
-  [9] Schema Table dup
+  [9] Schema Table copy 2
     Virtual LCN tuple:  0x50018, 0x50019, 0x5001a, 0x5001b
     Physical LCN tuple: 0x8018, 0x8019, 0x801a, 0x801b
     Absolute offset:    0x9018000

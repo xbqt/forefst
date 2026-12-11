@@ -29,14 +29,14 @@ from test_1132_red_a_verdicts import _lint_red             # noqa: E402
 # appended to a copy of the tool in a scratch tree (the a_verdicts lint machinery, imported by name).
 _PLANTS_DISCARD = {
     # ra cmd_all: a section's return code is never read
-    "ra-handler-rc-dropped": ("refsanalysis.py", '''
+    "ra-handler-rc-dropped": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_ra_handler_rc_dropped(image, partition_start):
             handler = _HANDLERS.get("summary")
             handler(image, [], partition_start)
             return 0
     '''),
     # ra cmd_all: a section's SystemExit is caught and its code dropped
-    "ra-handler-systemexit-dropped": ("refsanalysis.py", '''
+    "ra-handler-systemexit-dropped": ("archive/refsanalysis-1.14.0/refsanalysis.py", '''
         def _red_plant_ra_handler_systemexit_dropped(image, partition_start):
             try:
                 rc = cmd_summary(image, [], partition_start)
