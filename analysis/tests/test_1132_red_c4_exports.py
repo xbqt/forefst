@@ -8,13 +8,13 @@ M2), the directory rule for every exporter and the index's content.
 B11  No export writes over an earlier one: `export metadata` takes a new or empty directory, a bulk export a directory
      that holds none of the record files (holes.json, an index, a manifest, a recovery log); otherwise `<dir>_2`,
      `_3`, ..., said on stderr. A content file whose name is taken is renamed `.dupN` and the rename is recorded:
-     `export_index.csv` (ObjectRef, FullPath, ContentFile, SHA256, RenameReason) for resident-all, recyclebin and
+     `export_index.csv` (FileRef, FullPath, ContentFile, SHA256, RenameReason) for resident-all, recyclebin and
      snapshots; SHA256 and RenameReason in `export deleted`'s deleted_files.csv/.json and recovery_manifest.json.
 N164 `export deleted` writes its index when no entry reaches the content writer (only `--orphans` rows; every entry
      left out by `--no-system`).
 N266 `export snapshots DIR --json` exits 1 with a usage message and writes nothing; `snapshots --json` applies
      `--file` and `--snapshot`.
-N319 ($I/$R half) the recycle-bin export's index carries the $R file's ObjectRef and path.
+N319 ($I/$R half) the recycle-bin export's index carries the $R file's FileRef and path.
 """
 import csv
 import json
@@ -45,10 +45,10 @@ def _csv_rows(p):
 
 
 def _objrefs_of_files(img, s):
-    """{FullPath: ObjectRef} from `files --csv` (the form the index must carry)."""
+    """{FullPath: FileRef} from `files --csv` (the form the index must carry)."""
     out = os.path.join(s, "files.csv")
     rc, o, e = _run(FOREFST, img, "files", "--csv", out, cwd=s)
-    return {r["FullPath"]: r["ObjectRef"] for r in _csv_rows(out)}
+    return {r["FullPath"]: r["FileRef"] for r in _csv_rows(out)}
 
 
 # ═══ B11 -- the directory rule (unit) ═════════════════════════════════════════════════════════════════════════
@@ -95,7 +95,7 @@ def test_b11_index_place_says_why_a_name_is_taken(tmp_path):
     ix.write()
     rows = _csv_rows(str(d / "export_index.csv"))
     assert [r["ContentFile"] for r in rows] == ["a/f.txt.dup1", "b.txt"]
-    assert rows[0]["SHA256"] == _sha(b"one") and rows[0]["ObjectRef"] == "0x702:0x2" and rows[0]["FullPath"] == "a/f.txt"
+    assert rows[0]["SHA256"] == _sha(b"one") and rows[0]["FileRef"] == "0x702:0x2" and rows[0]["FullPath"] == "a/f.txt"
 
 
 # ═══ B11 -- export metadata (synthetic volume: fast) ═══════════════════════════════════════════════════════════
@@ -196,7 +196,7 @@ def test_b11_resident_all_index_rows_are_files_objectrefs_and_the_written_bytes(
         written = sorted(k for k in _snapshot_dir(d) if k not in ("export_index.csv", "holes.json"))
         assert sorted(r["ContentFile"] for r in rows) == written and len(rows) == 8, (rows, written)
         refs = _objrefs_of_files(img, s)
-        bad = [r for r in rows if refs.get(r["FullPath"]) != r["ObjectRef"] or not r["ObjectRef"]
+        bad = [r for r in rows if refs.get(r["FullPath"]) != r["FileRef"] or not r["FileRef"]
                or _file_sha(os.path.join(d, r["ContentFile"])) != r["SHA256"] or r["RenameReason"]]
         assert not bad, bad
 
@@ -223,7 +223,7 @@ def test_n319_recyclebin_index_names_the_r_file_its_objectref_and_hash():
         r = rows[0]
         assert re.match(r"\$RECYCLE\.BIN/S-1-5-[0-9-]+/\$R\w+\.jpg$", r["FullPath"]), r
         refs = _objrefs_of_files(img, s)
-        assert r["ObjectRef"] and refs.get(r["FullPath"]) == r["ObjectRef"], (r, refs.get(r["FullPath"]))
+        assert r["FileRef"] and refs.get(r["FullPath"]) == r["FileRef"], (r, refs.get(r["FullPath"]))
         assert _file_sha(os.path.join(d, r["ContentFile"])) == _RB_WIN_SHA
 
 
@@ -236,10 +236,10 @@ def test_n164_only_orphans_rows_are_indexed():
         rc, out, err = _run(FOREFST, img, "export", "deleted", d, "--no-slack", "--orphans", cwd=s)
         rows = _csv_rows(os.path.join(d, "deleted_files.csv")) if os.path.isfile(
             os.path.join(d, "deleted_files.csv")) else None
-        assert rows is not None and [r["RecoverySource"] for r in rows] == ["orphan"], _ctx(rc, out, err)
-        # acceptance 1.14.0 (N318): an orphan directory's own OID is its ObjectRef; RecoveredFrom (the directory an
-        # entry was found in) is not known for an orphan
-        assert rows[0]["ObjectRef"] == "0x723:0x0" and rows[0]["RecoveredFrom"] == "", rows[0]
+        assert rows is not None and [r["FoundIn"] for r in rows] == ["orphan"], _ctx(rc, out, err)
+        # acceptance 1.14.0 (N318): an orphan directory's own OID is its FileRef; FoundInPath (the directory an
+        # entry was found in; `RecoveredFrom` until 1.14.3) is not known for an orphan
+        assert rows[0]["FileRef"] == "0x723:0x0" and rows[0]["FoundInPath"] == "", rows[0]
 
 
 def test_n164_every_entry_left_out_by_no_system_still_writes_the_index():
@@ -269,34 +269,34 @@ def test_n266_export_snapshots_with_json_is_refused_and_writes_nothing():
     with _scratch("c4snap") as s:
         d = os.path.join(s, "out")
         rc, out, err = _run(FOREFST, img, "export", "snapshots", d, "--json", cwd=s)
-        assert rc == 1 and "--json lists the snapshots" in err and not os.path.exists(d), _ctx(rc, out, err)
+        assert rc == 1 and "list the snapshots; they do not extract them" in err and not os.path.exists(d), _ctx(rc, out, err)
 
 
 def _snap_json(img, *args):
     rc, out, err = _run(FOREFST, img, "snapshots", "--json", *args)
-    return rc, jdoc(json.loads(out[out.find("{"):]))      # K21: internal names
+    return rc, json.loads(out[out.find("{"):])            # 1.15.0 (parity, part 2): the output names; one row per version
 
 
 def test_n266_snapshots_json_applies_file():
     img = _image_or_skip(SNAP)
     rc, d = _snap_json(img, "--file", "lasttest")
-    assert rc == 0 and [x["path"] for x in d["files"]] == ["testsnapshots/lasttest.txt"], d["files"]
+    assert rc == 0 and sorted({x["FullPath"] for x in d["Rows"]}) == ["testsnapshots/lasttest.txt"], d["Rows"]
 
 
 def test_n266_snapshots_json_applies_snapshot():
     img = _image_or_skip(SNAP)
     rc, d = _snap_json(img, "--file", "lasttest", "--snapshot", "2")
-    assert [s["name"] for s in d["files"][0]["snapshots"]] == ["sameaslastversion"], d["files"]
+    assert [x["SnapshotName"] for x in d["Rows"]] == ["sameaslastversion"], d["Rows"]
     rc, d = _snap_json(img, "--snapshot", "firstversion")
-    assert [(x["path"], [s["name"] for s in x["snapshots"]]) for x in d["files"]] == [
-        ("testsnapshots/test.txt", ["firstversion"])], d["files"]
+    assert [(x["FullPath"], x["SnapshotName"]) for x in d["Rows"]] == [
+        ("testsnapshots/test.txt", "firstversion")], d["Rows"]
 
 
 def test_n266_control_snapshots_json_without_filters_lists_every_version():
     img = _image_or_skip(SNAP)
     rc, d = _snap_json(img)
-    assert d["files_with_snapshots"] == len(d["files"]) == 5 and d["total_snapshots"] == 10 == sum(
-        len(x["snapshots"]) for x in d["files"])
+    assert d["FilesWithSnapshots"] == len({x["FullPath"] for x in d["Rows"]}) == 5 and d["TotalSnapshots"] == 10 == len(
+        d["Rows"])
 
 
 def test_n266_export_snapshots_index_names_each_version():
@@ -307,6 +307,6 @@ def test_n266_export_snapshots_index_names_each_version():
         rows = _csv_rows(os.path.join(d, "export_index.csv"))
         on_disk = sorted(k for k in _snapshot_dir(d) if k not in ("export_index.csv", "holes.json"))
         assert sorted(r["ContentFile"] for r in rows) == on_disk and rows, (rows, on_disk, _ctx(rc, out, err))
-        assert all(r["SHA256"] == _file_sha(os.path.join(d, r["ContentFile"])) and r["ObjectRef"] for r in rows)
+        assert all(r["SHA256"] == _file_sha(os.path.join(d, r["ContentFile"])) and r["FileRef"] for r in rows)
         arg = [r for r in rows if r["FullPath"] == "testsnapshots/arg.txt [version test2]"]
-        assert len(arg) == 1 and arg[0]["ObjectRef"] == "0x73c:0x2", rows
+        assert len(arg) == 1 and arg[0]["FileRef"] == "0x73c:0x2", rows

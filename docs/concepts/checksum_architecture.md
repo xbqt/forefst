@@ -215,6 +215,11 @@ measured) this checksum lives **inline in the file's own extent map**:
   4 of checksum, and 4 up to the boundary that are not part of the checksum;
 - the algorithm is **CRC32-C** (Castagnoli, `0x82F63B78`) over the full 4096-byte cluster.
 
+On a 64 KiB-cluster volume (measured on a CRC64 and a SHA-256 volume) the row carries **four checksums per
+cluster, one per 16 KiB**, of the volume's type: four CRC64 values (32 bytes per cluster) on a CRC64 volume, four
+SHA-256 digests (128 bytes) on a SHA-256 volume. The row's flag bit says that the run carries checksums, not which
+algorithm: that is the volume's.
+
 Not every run of an integrity file carries CRCs: most integrity files measured also hold runs whose rows (flags
 0x40, row size 24) have none — typically the first cluster is checksummed and the rest of the file is one run
 without. A file's CRC check covers only its checksummed clusters.
@@ -348,4 +353,5 @@ off these pages, in the project's records: `analysis/site_values.md` in the repo
 
 See [how this was verified](../methodology.md) for the method.
 
-<!-- findings: FS_CHKP_005, FS_SUPB_001, FS_SUPB_005, FS_SUPB_007, FS_SUPB_RA_002, FS_SUPB_RA_003, GN_PREF_002 -->
+<!-- findings: CT_DRNT_002, FS_CHKP_005, FS_SUPB_001, FS_SUPB_005, FS_SUPB_007, FS_SUPB_RA_002, FS_SUPB_RA_003, GN_PREF_002,
+               MD_DATA_RA_001 -->

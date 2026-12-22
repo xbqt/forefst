@@ -14,7 +14,7 @@ WSL keeps these facts in two places of the file's record:
 ## Step 1: the special files, by reparse tag
 
 ```text
-$ forefst.py win11refs2gtargeted.raw files --filter wsl | cut -d, -f2,16,35,36
+$ forefst.py win11refs2gtargeted.raw files --filter wsl | cut -d, -f3,17,36,37
 FullPath,FileAttributes,ReparseTag,ReparseTagHex
 wsltests/testblk,Archive|ReparsePoint|EA,IO_REPARSE_TAG_LX_BLK,0x80000026
 wsltests/testchr,Archive|ReparsePoint|EA,IO_REPARSE_TAG_LX_CHR,0x80000025
@@ -54,7 +54,7 @@ The type in the mode word agrees with the reparse tag. It does so on every recor
 ## Step 3: every file with Linux metadata, by EA
 
 ```text
-$ forefst.py win11refs2gtargeted.raw files --filter ea | cut -d, -f2,17,35
+$ forefst.py win11refs2gtargeted.raw files --filter ea | cut -d, -f3,18,36
 FullPath,FileAttributesHex,ReparseTag
 wsltests/file_normal.txt,0x40020,
 wsltests/file_setgid.txt,0x40020,

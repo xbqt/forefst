@@ -1,4 +1,4 @@
-# forefst win11refsmini.raw structure boot -vv   (forefst.py 1.14.3; gen_corpus_samples.sh)
+# forefst win11refsmini.raw structure boot -vv   (forefst.py 1.15.0; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ReFS Boot Sector / FSRS

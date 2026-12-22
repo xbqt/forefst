@@ -11,7 +11,7 @@ The project consists of:
 
 And if you want a complete introduction to the project: <a href="https://xbpt.gitlab.io/refs/" target="_blank"><strong>xbpt.gitlab.io/refs</strong></a>.
 
-**Known issues in 1.14.3:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [docs/tools/known_issues.md](docs/tools/known_issues.md).
+**Known issues in 1.15.0:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [docs/tools/known_issues.md](docs/tools/known_issues.md).
 
 ## Quick start
 
@@ -57,7 +57,7 @@ forefst/
 │   ├── methodology.md        #   how every claim was verified
 │   └── KNOWLEDGE_MAP.md      #   topic -> authoritative-source index
 ├── analysis/                 # lab materials + verification harness (the tools don't depend on it)
-│   ├── reference_table.csv   #   the live claim register (519 findings)
+│   ├── reference_table.csv   #   the live claim register (536 findings)
 │   ├── lab/                  #   VM setup, disk generation, activity generator + baseline
 │   ├── samples/              #   captured tool output + samples/corpus/ (sample disk images: see Test images)
 │   └── reports/              #   verification scripts, results, per-claim audit/ harness
@@ -84,12 +84,12 @@ One structural difference comes first, because it reframes the whole workflow: *
 | To… | NTFS (typical workflow) | ReFS (forefst) |
 |---|---|---|
 | Per-file metadata → CSV / body / JSON | `$MFT` parser | `files` — 42 columns, Timeline Explorer-ready |
-| Change journal | `$UsnJrnl:$J` (+ `$MFT` for paths) | `usn` — names and FileIDs resolve from the volume itself |
+| Change journal | `$UsnJrnl:$J` (+ `$MFT` for paths) | `usn` — names and FileRefs resolve from the volume itself |
 | Transaction log → user actions | `$LogFile` (no maintained open parser) | `mlog --parse` → CREATE / WRITE / RENAME / MOVE / DELETE |
 | Timestomp detection | `$SI` vs `$FN`, sub-second zeros | `timestomp` — USN corroboration + hard-link `$SI` divergence (ReFS has no `$FILE_NAME` twin) |
 | Security descriptors | `$SDS` parser | `security` (+ `--audit` tamper check) |
 | Recycle Bin | `$I` / `$R` parser | `recyclebin` |
-| Deleted files | TSK / carving | `deleted` → `export deleted [--carve]`, with a per-entry recoverability verdict |
+| Deleted files | TSK / carving | `deleted` → `export deleted [--carve]`; each entry says what content can be had back, and why |
 | Extract content / ADS | TSK `icat` | `extract`, `export ads` |
 | Prior versions | VSS tooling | `snapshots` — CoW stream snapshots |
 | Super-timeline | assembled in Timeline Explorer / mactime / Plaso | `timeline` — USN + MLog + `$SI` MACB, merged |
@@ -98,7 +98,7 @@ One structural difference comes first, because it reframes the whole workflow: *
 **A few things that will feel familiar — and one that won't:**
 
 - `Created`, `Modified`, `Changed`, and `Accessed` are the `0x10` (`$SI`) set. There is deliberately no `0x30` set: ReFS keeps no `$FILE_NAME` timestamp copy, so timestomping is eventually caught by [other signals](docs/concepts/timestomp_detection.md).
-- The `files` and `usn` outputs are **joinable** on `ObjectRef` (`HomeOID:FileID`, the USN record's 128-bit file reference), so you can pivot from a file row straight into its change-journal history.
+- The `files` and `usn` outputs are **joinable** on `FileRef` (`HomeOID:FileOrdinal`, the USN record's 128-bit file reference), so you can pivot from a file row straight into its change-journal history.
 
 Deep dives: [NTFS vs ReFS](docs/concepts/ntfs_comparison.md) · [Tool-to-artifact map](docs/tools/tool_artifact_map.md) · [Driver builds analysed](docs/methodology/driver_builds.md).
 
@@ -120,7 +120,7 @@ Deep dives: [NTFS vs ReFS](docs/concepts/ntfs_comparison.md) · [Tool-to-artifac
 | Resolve symlinks / junctions / WSL reparse points | `forefst.py disk.raw reparse -v` |
 | Decode `$RECYCLE.BIN` (`$I` metadata + `$R` payload) | `forefst.py disk.raw recyclebin` |
 | Extract one file's content, or dump all its attributes | `forefst.py disk.raw extract /path` · `details /path` |
-| Address a file by its stable identity, independent of path | `forefst.py disk.raw details --id <HomeOID>:<FileID>` |
+| Address a file by its stable identity, independent of path | `forefst.py disk.raw details --id <HomeOID>:<FileOrdinal>` |
 | Decode one on-disk structure, field by field (the boot sector to the heat engine table) | `forefst.py disk.raw structure chkp -vv` · `structure all` |
 
 refsanalysis, the tool built during the master's thesis to analyse the structures, is archived at 1.14.0 in
@@ -140,25 +140,27 @@ $ python3 forefst.py disk.raw deleted
   ── What was found, and what can be recovered ──
                                     bytes in  carve     metadata  directory  empty  total
                                     the row   possible  only
-    DELETED                               0        13        29         18      0     60
-    DELETED, OR RENAMED                   0        16        50          0      3     69
-    RENAMED                               0         0       121         58      4    183
-    SAME FILE, OTHER CREATION TIME        0         0        24          0      0     24
-    STILL PRESENT (the file is live)      4*        0       643         55    110    812
-    * the file is live: those bytes are not written; `extract` gives its current content
+    DELETED                               0         0        42         18      0     60
+    DELETED OR RENAMED                    0         4        50          0      3     57
     bytes in the row: `export deleted` writes them as the row holds them. carve possible: the row's extent
       map survives; `export deleted --carve` (or --full) reads those clusters, best effort -- they may hold
       other data since. metadata only: the name, times and attributes, no content.
+  Not listed: 1130 older rows of files that still exist (415 live under another name or place; 24
+              same file, other creation time; 691 still present). Add --with-live to list them.
 
   ── DELETED: 60 (the identity the row records is live nowhere) ──
     RECOVER        CREATED                       NAME                             FOUND IN
-    carve          2026-05-23T07:38:45.3130591Z  xbpt_draft_alpha_606314.cfg      test2/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_config_541148
+    metadata only  2026-05-23T07:38:44.6963596Z  xbpt_backup_report_125235.md     test2
+    ...
+  ── DELETED OR RENAMED: 57 (no live file has this name + creation time; a rename is not ruled out) ──
+    RECOVER        CREATED                       NAME                                           FOUND IN
+    carve          2026-05-23T06:32:43.5609892Z  FVE2.{09cf57b8-9e6c-43d4-ae1f-0408882a397d}.1  System Volume Information
     ...
   ...
-  To recover: `export deleted DIR --carve` carves the 29 whose extent map survives (best effort).
+  To recover: `export deleted DIR --carve` carves the 4 whose extent map survives (best effort).
 ```
 
-ReFS deletion recovery has **five methods** — the Trash table, a checkpoint differential, an orphan-object scan, stream-snapshot reconstruction, and a B+-tree node-slack scan. The `deleted` command runs three of them by default (Trash, checkpoint diff, node-slack on the live pages); **`--full`** extends the node-slack scan to the orphan pages of the whole volume (it reads the whole volume once), and `--orphans` adds the orphan-object scan. Stream-snapshot reconstruction — the one exact-content path — is exposed separately as `snapshots`, because it also recovers prior versions of files that still exist. Each entry says what it is — DELETED; DELETED, OR RENAMED; RENAMED; SAME FILE, OTHER CREATION TIME; STILL PRESENT — and what decided it, and what can be recovered from it: the bytes a row holds inline, an extent map a carve can use (`export deleted --full` carves it, best effort, as `content/<name>.carved`), or the metadata only. `export deleted DIR` writes the index (`deleted_files.csv` / `.json`) and the content.
+ReFS deletion recovery has **five methods** — the Trash table, a checkpoint differential, an orphan-object scan, stream-snapshot reconstruction, and a B+-tree node-slack scan. The `deleted` command runs three of them by default (Trash, checkpoint diff, node-slack on the live pages); **`--full`** extends the node-slack scan to the orphan pages of the whole volume (it reads the whole volume once), and `--orphans` adds the orphan-object scan. Stream-snapshot reconstruction — the one exact-content path — is exposed separately as `snapshots`, because it also recovers prior versions of files that still exist. Each entry says what it is — DELETED, or DELETED OR RENAMED — and what decided it, and what content can be had back (`exact`, `best-effort` or `none`, with the reason): the bytes a row holds inline, an extent map a carve can use (`export deleted --full` carves it, best effort, as `content/<name>.carved`; not when live files' extents hold all its clusters now), or the metadata only. The older rows of files that still exist are counted, and listed with `--with-live`. `export deleted DIR` writes the index (`deleted_files.csv` / `.json`) and the content.
 
 ## How it was built
 

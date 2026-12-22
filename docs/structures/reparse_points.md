@@ -20,7 +20,7 @@ the index entry. `0x540` and `0x541` are the two copies of one failover pair —
 |--------|------|-------|-------------|
 | 0x00 | 4 | Marker (read as 2 x u16) | Written as the u32 0x80000001; the table's comparator reads it as two u16: `+0x00` (1) is compared first, and bit 15 of `+0x02` selects the binary comparison of the key's words that sorts the table |
 | 0x04 | 4 | Reparse tag (u32) | `IO_REPARSE_TAG_*` value — the primary sort key. The tag multiset matches the on-disk reparse tags exactly |
-| 0x08 | 8 | Entry ordinal (u64) | The low half of the reparse-bearing object's 16-byte reference: for a file, its id in its home directory; for a directory (a junction, a directory symlink), 0. Driver: `[fcb+0x58]+0xf8`. |
+| 0x08 | 8 | Entry ordinal (u64) | The low half of the reparse-bearing object's 16-byte reference: for a file, its file ordinal in its home directory; for a directory (a junction, a directory symlink), 0. Driver: `[fcb+0x58]+0xf8`. |
 | 0x10 | 8 | Home directory OID, or the directory's own OID (u64) | For a file, the OID of the directory it was **created in** — the home half of its [FileRef](../concepts/file_ids.md); ReFS files have no own OID. For a directory (a junction, a directory symlink), its own OID. Driver: `[fcb+0x58]+0x100`. This is the *creation* directory, frozen: it equals the current parent for a file that has never been moved, and stays at the creation directory when the file is relocated. Disk-verified that every file's index row sits at its creation directory: for every never-moved file measured, and for every relocated reparse object measured (home ≠ current parent), indexed at the creation directory with none at the current parent. |
 
 The rows are sorted in the key's binary order: the u16 at `+0x00`, then the tag, then the reference's words (low half
@@ -38,21 +38,8 @@ index against.
 
 ## WSL Linux symlink payload (LX_SYMLINK, tag 0xA000001D)
 
-The general per-file buffer layout and the full reparse-tag table are on the
-[$REPARSE_POINT](../attributes/REPARSE_POINT.md) page. One tag-specific payload is recorded only here —
-the WSL Linux-symlink buffer, which carries a UTF-8 target rather than the UTF-16LE substitute/print-name
-pair used by Windows symlinks:
-
-| Offset | Size | Field | Description |
-|--------|------|-------|-------------|
-| 0x00 | 4 | Flags / version (u32) | WSL version flags |
-| 0x04 | var | Target path | UTF-8 Linux-style path, no NUL terminator (length = ReparseDataLength − 4) |
-
-WSL writes a *Windows* `IO_REPARSE_TAG_SYMLINK` (0xA000000C) when the link target is representable as a
-Windows path (a relative name that resolves), and a *Linux* `LX_SYMLINK` (0xA000001D) when it is not — an
-absolute Linux path (`ln -s /etc/passwd`) or an ext4 symlink copied with `cp -a`. In the Linux form the
-version field is `2` and the UTF-8 target begins at buffer+0x0C (data+0x04), with `ReparseDataLength = 4 +
-len(target)`.
+A WSL Linux symlink's reparse data has a form of its own (a UTF-8 target). It is a file's reparse data, not a row of
+this index: its layout is on the [$REPARSE_POINT](../attributes/REPARSE_POINT.md#wsl-linux-symlink-payload-lx_symlink-tag-0xa000001d) page.
 
 ## Driver functions
 
@@ -83,13 +70,13 @@ len(target)`.
 - [Schema Table](schema_table.md) — the reparse index's schema 0x160
 - [System OIDs](system_oids.md) — OIDs 0x540 and 0x541
 - [Object Table](object_table.md) — OID resolution for the reparse-index tables
-- [File IDs](../concepts/file_ids.md) — the FileRef the index key's 0x08..0x17 records (for a directory, 0 and its own OID)
+- [File references](../concepts/file_ids.md) — the FileRef the index key's 0x08..0x17 records (for a directory, 0 and its own OID)
 - [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) — the reparse tag mirrored at `$SI+0x54`
 
 ## Where a split record keeps its reparse buffer
 
 When the object's record has been split out of its name row, the reparse tag is mirrored at `backing +0x7C`
-of the file's own type-0x40 backing record, the one keyed by (owner directory, file id):
+of the file's own type-0x40 backing record, the one keyed by (owner directory, file ordinal):
 
 - on v3.14 the `REPARSE_DATA_BUFFER` goes with the record, embedded in that backing;
 - on v3.7–v3.10 the backing carries only the tag mirror; the buffer was found only in copy-on-write copies of

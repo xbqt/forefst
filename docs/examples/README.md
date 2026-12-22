@@ -26,8 +26,8 @@ a release.
 |---------|------|
 | [find_a_deleted_file.md](find_a_deleted_file.md) | Run the deletion-recovery methods (Trash Table, checkpoint comparison, node-slack scan, orphan-page scan; stream snapshots where a volume has them) on one image |
 | [detect_timestomping.md](detect_timestomping.md) | Find back-dated files and corroborate each with the USN journal or a second hard-link name |
-| [read_a_hard_link_group.md](read_a_hard_link_group.md) | Resolve every name of one physical object via the home back-reference + child ordinal, checked by size and the backing's back-pointers |
-| [track_a_file_across_moves.md](track_a_file_across_moves.md) | Follow one file through a rename and a cross-directory move — the FileRef `(HomeOID, FileID)` stays fixed while name and parent change |
+| [read_a_hard_link_group.md](read_a_hard_link_group.md) | Resolve every name of one physical object via the HomeOID + child ordinal, checked by size and the backing's back-pointers |
+| [track_a_file_across_moves.md](track_a_file_across_moves.md) | Follow one file through a rename and a cross-directory move — the FileRef `(HomeOID, FileOrdinal)` stays fixed while name and parent change |
 | [identify_native_vs_upgraded.md](identify_native_vs_upgraded.md) | Classify volume state from CHKP flags (0x002 / 0x602 / 0x682) and the VBR fields an upgrade leaves unchanged |
 | [read_wsl_files.md](read_wsl_files.md) | Find the files WSL wrote and read their Linux type, mode, owner and device number, by reparse tag and by EA |
 | [read_the_change_journal.md](read_the_change_journal.md) | Know how far back the change journal reaches, whether it has wrapped, and which records came after the last checkpoint |

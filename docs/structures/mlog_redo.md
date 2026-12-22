@@ -1,7 +1,8 @@
 # MLog redo records
 
 The records the [MLog](mlog.md) holds, read for what they do: the redo opcodes and the driver handler each one
-calls, how a log payload's records are grouped into one action, and the time a row carries. The log's structure --
+calls, how the log's transactions are grouped into rows (one per operation), the action of a row, and the time it
+carries. The log's structure --
 its records' four layers, the control record, where the log lives and how it is replayed -- is on the
 [MLog](mlog.md) page.
 
@@ -141,8 +142,8 @@ under other names), 0x1A `RedoAddCompressionUnitOffsets`, 0x16 `RedoReadCacheInv
 
 A transaction's first record carries the **transaction-start flag** (record flags bit 0, at record+0x2C — the
 same flag the driver's replay tests) and its last record the **commit flag** (bit 1, set by
-`CmsMemLog::MergeTxLog`). A data record's payload holds one or more merged redo blocks; on the volumes measured
-each block held one transaction, so a block's records run from a start flag to a commit flag.
+`CmsMemLog::MergeTxLog`). A data record's payload holds one or more merged redo blocks; a block's records run from a
+start flag to a commit flag, except where a transaction too large for its payload continues in the next payload.
 
 ### Event timestamps — the time a row carries
 
@@ -150,32 +151,31 @@ Some operations carry their own time and some do not. A **create or write** embe
 `$STANDARD_INFORMATION` in its own records, so a time reads straight out of the transaction: the value that
 transaction wrote.
 
-A **rename or a permanent delete carries no time of its own**: the object's new `$SI` follows as a *separate*
-`$SI` update (a redo 0x04 record of the same object) in the **next** log record, and its times are read through that
-record's own value offsets. Do not read them at a fixed offset of the next block: the entry header is 8 bytes longer
+A **rename or a move carries no time of its own moment**: its own records hold the object's earlier times, and the
+object's new `$SI` follows as a *separate* `$SI` update (a redo 0x04 record of the same object) in a transaction
+after it, whose times are read through that record's own value offsets. A **permanent delete** carries no time. Do not read them at a fixed offset of the next block: the entry header is 8 bytes longer
 on logs an Insider build wrote, so the same offset lands on another of the four times there (on Created instead of
 Modified). Checked against the change journal, in our tests, on logs written by Windows 10 and 11 (the 56-byte entry
 header) and on logs an Insider build wrote.
 
-`mlog --parse` gives a row the latest time its payload's records carry (a `$SI` update gives the latest of its four
-times; a volume-information update its write time). Only when the payload carries none,
-and its action is a rename, a move, a deletion, a name removal or a table move, does it take the time of the next log
-record's `$SI` update of the same object (the CSV's `TimeSource` says "next log record's `$SI` update"). An `UPDATE`
-row (a directory entry changed without a rename or a deletion) takes none: no change-journal reason matches it, so a
-borrowed time could not be checked. On logs an Insider build wrote, a borrowed time is off by minutes or hours more
-often than on Windows 11 24H2 logs; check it against the change journal where the journal holds the operation. A payload can merge up to 15 redo blocks, so a
-row's time belongs to one of them, not necessarily to the action the row names. The same time flows into
-`timeline`.
+`mlog --parse` gives a row a time its **own records** carry (a `$SI` update gives the latest of its four times; a
+volume-information update its write time). A row is one operation, and the update that follows a name change
+belongs to the same row, so the row of a rename or a move takes that update's time: the CSV's `TimeSource` says `the
+updates that follow it`. No time is taken from another row. A name change that no update joins has no time, and
+neither has a deletion; such a row gives the times of the rows around it in the log's order (`TimeBefore`,
+`TimeAfter`), which are read from other rows and are not a proof of an interval. The rule that makes the rows, and
+the order of times, are on the [tool page](../tools/forefst.md#mlog--mlog-durable-transaction-log). The same rows and
+times flow into `timeline`.
 
 ### Concrete actions — grouping redo opcodes into what a user did
 
 One file operation is **not** one redo record. ReFS writes a file operation as a cluster of low-level B+-tree
 redo opcodes (open a table, insert a row, set a parent id, update a stream summary, allocate clusters…), often
-split across several transactions. `forefst mlog --parse` groups the opcodes of each log payload (which can merge up
-to 15 transactions) into a single **concrete action**: a move or a rename from the file's own records (its name link replaced) or the
+split across several transactions. `forefst mlog --parse` groups the log's transactions into **log rows**, one per
+operation, and gives each row a single **concrete action**: a move or a rename from the file's own records (its name link replaced) or the
 directories of the names removed and added, a deletion only from a record that destroys a table (`RedoDeleteTable`)
 — a bare `RedoDeleteRow` or reparent record decides nothing on its own. Every action is still backed by its raw redo records; `mlog --parse
--v` prints each one as `opcode  name  target_oid  @PLCN+offset  key` (`target_oid`: the table the record's key path names), so any field can be verified against the
+-v` prints each one as `opcode  name  table_oid  @PLCN.blk+offset  key` (`table_oid`: the table the record's key path names), so any field can be verified against the
 raw disk bytes. The action is **derived** from the records' opcode pattern (`mlog --info` lists the rules), not
 read from the log. Actions are reported in two groups.
 
@@ -183,8 +183,8 @@ read from the log. Actions are reported in two groups.
 
 | Action | How it is decided | Notes |
 |--------|-------------------|-------|
-| CREATE | a NEW name entry no removed name pairs with (where the payload also removes a name, only names whose file lost them -- its link row removed) — or the fragment that opens the table and sets its parent | new files, new directories, copies. A hard link also inserts a name and is not separable from CREATE per payload (the `-v` records distinguish it). |
-| DATA_OR_REPARSE_WRITE | a non-name row inserted together with an object-record or data update (`InsertRow` + `SetObjectRecordPayload`/`UpdateDataWithRoot`) | a data write, a reparse-point write or a marked-file creation: the records do not tell which. A file created in the same payload is CREATE. Data updates with no row insert show as MODIFY, or as STREAM_UPD when the payload holds a stream-summary record. |
+| CREATE | a NEW name entry no removed name pairs with (where the row also removes a name, only names whose file lost them -- its link row removed) — or the fragment that opens the table and sets its parent | new files, new directories, copies. A hard link also inserts a name and is not separable from CREATE by the row alone (the `-v` records distinguish it). |
+| DATA_OR_REPARSE_WRITE | a non-name row inserted together with an object-record or data update (`InsertRow` + `SetObjectRecordPayload`/`UpdateDataWithRoot`) | a data write, a reparse-point write or a marked-file creation: the records do not tell which. A file created in the same row is CREATE. Data updates with no row insert show as MODIFY, or as STREAM_UPD when the row holds a stream-summary record. |
 | RENAME | one file's name changed in the **same** directory, read from its own records ("MOVE vs RENAME" below) | shown as `(same parent 0x..: old → new)`; decided by the directories alone: `(names not paired; same parent 0x..)`. |
 | MOVE | moved to **another** directory, the name kept | shown as `(parent 0x<old> → 0x<new>)`; decided by the directories alone: `(names not paired; parent 0x<old> → 0x<new>)`, which says nothing of the name; with more than one directory on a side, `(names not paired; parents undetermined: old .., new ..)`. |
 | MOVE_AND_RENAME | moved to another directory under a **new name** | shown as `(parent 0x<old> → 0x<new>: old → new)`; a deletion to the Recycle Bin is one. |
@@ -195,11 +195,11 @@ read from the log. Actions are reported in two groups.
 
 | Group | Opcodes | Meaning |
 |-------|---------|---------|
-| STREAM_UPD | UpdateStreamSummary / UserPayload (0x1F/0x20) | a payload with a stream-summary record and no name change, table deletion, create fragment or reparent; it can hold a data write too |
+| STREAM_UPD | UpdateStreamSummary / UserPayload (0x1F/0x20) | a row with a stream-summary record and no name change, table deletion, create fragment or reparent; it can hold a data write too |
 | TABLE_REPARENTED | RedoReparentTable (0x05) that moves no name | the records do not show a move or rename: a table moved out of its name row (making a hard link does it) or into another table |
 | TABLE_REKEYED | RedoDeleteTable, then the table at the same place opened again and rows inserted into it, in the same transaction | the object is not deleted: refs.sys rebuilds an upgraded volume's old object this way, with new keys and a new schema id, when a mount that is not write-protected opens it; shown as `(object table rebuilt in place, schema 0x190 → 0x1f0)` for a directory (0x180 → 0x1e0 for a file). Its time is the latest time of its other records, or none: the rebuild writes the object's data back unchanged, with its earlier times, and a directory entry removed and inserted again in the same transaction carries those times too; neither dates the row |
 | ENTRY_REMOVE | a name removed with no new name for it, no table destroyed (`no entry added for it`); or a row removed that is not a directory entry (`a row removed, not a directory entry`) | the first: the deletion of that name (a file's or one of its hard links'); whether the file's own table was destroyed is shown only by a DELETE row |
-| ALLOCATE | RedoAllocate (0x06) with no row insert | cluster allocation; a payload that only frees clusters (0x07) is MODIFY |
+| ALLOCATE | RedoAllocate (0x06) with no row insert | cluster allocation; a row that only frees clusters (0x07) is MODIFY |
 | CONTAINER | AddContainer / MoveContainer (0x13/0x14) | container-table change |
 | TREE_UPDATE | tree-update records (0x12) and nothing else | no redo handler replays them; the driver's analysis pass reads them. In any other transaction 0x12 and 0x15 (no handler either) do not decide the action |
 | DEDUP | BreakWeakReferences / DuplicateCluster (0x28/0x29) | block-clone / dedup |
@@ -219,9 +219,9 @@ volume, one workload: a correspondence, not a rule):
 
 A rename and a move look almost identical in the log: the old name entry is removed (`RedoDeleteRow`) and a new one
 inserted (`RedoInsertRow`) -- or, for a file still embedded in its name row, `RedoReparentTable` alone moves it to the
-new name -- and the same records serve a rename and a move. Nor do the directories of a payload's name entries decide
-it: a payload can merge up to 15 redo blocks, and moving a file out of its name row (its first move or hard link)
-writes its name back into the same directory first. forefst reads one file's change from that file's own records:
+new name -- and the same records serve a rename and a move. Nor do the directories of the name entries decide
+it: moving a file out of its name row (its first move or hard link) writes its name back into the same directory
+first. forefst reads one file's change from that file's own records:
 
 - a file with its own record: its `$OBJ_LINK` row (the parent and the name, see [OBJ_LINK](../attributes/OBJ_LINK.md))
   is deleted as the old parent and name and inserted as the new, in one table and one transaction;
@@ -231,7 +231,7 @@ writes its name back into the same directory first. forefst reads one file's cha
 
 The same directory: **RENAME**; another directory, the name kept: **MOVE**; both: **MOVE_AND_RENAME**. A pair is read
 inside its own transaction first, so a name freed in one transaction and taken in another (an atomic save, a log
-rotation) hides neither file's change; the names left over are followed over the payload: a name inserted and removed
+rotation) hides neither file's change; the names left over are followed over the row's records: a name inserted and removed
 again, or removed and inserted again, is no change. A name removed with no new name for it is **ENTRY_REMOVE**. Where
 the file's records give no pair (a ReFS 3.4 directory carries no `$OBJ_LINK`; a few hundred rows on the 3.4 volumes measured
 and fewer on 3.14), the
@@ -259,10 +259,10 @@ in one of the directory's rows -- the name rows of a file's alternate data strea
 not one side of a rename or a move. The record's +0x20 does not name its table: it is the allocator clock (see the
 record layout above), and one value is shared by records of different tables.
 
-A row is one log payload. When the payload holds several changes, the class names the first and the detail names
-the others after `also`; a row shows its name in the directory that name entry was in (today's path of it); a move or a rename shows its old
-name, which names nothing after the change, so it has no path today (a row that is the renamed directory itself keeps
-its own); a row that changes only system tables has none either (their entries are not in the live tree). The detail
+A row is one operation (a log row). When the row holds several changes, the class names the first and the detail
+names the others after `also`; a row shows its name in the directory that name entry was in, with that directory's
+path today; a move or a rename shows its old name and its new one, each with its directory; a row that changes only
+system tables has no path today (their entries are not in the live tree). The detail
 is for reading: names can hold its separators (`, `, `→`); `--json`'s `Entries` is the machine form.
 
 Checked against two independent operation logs -- the public sample's Generate-FSActivity logs and a lab volume's
@@ -295,7 +295,7 @@ hold, read where the value's form puts them; a record whose value holds no time 
 | UpdateRow (0x03) of a whole row (two values: the key, the row) | value 1 | by the row: an index entry (72 or 84 bytes) its four times, `+0x10` to `+0x28`; the volume-information row (key 0x0520) `+0xA0`, else `+0x90`; a name row's embedded record or a directory's own row (key 0x30 / 0x10) its `$SI` times, `+0x28` to `+0x40` |
 
 Of the times read, the latest plausible FILETIME is the record's time (between 1968 and 2108); on the
-volume-information row, `+0xA0` comes first. The row of a log payload takes the latest of its records' times.
+volume-information row, `+0xA0` comes first. A transaction's time is the latest of its records' times.
 
 An UpdateRow with a third value rewrites part of a row: refs.sys passes value 2 to `CmsBPlusTable::UpdateInIndex` as
 the offset in the row where value 1 goes (Windows 11 24H2). Value 1 is then a fragment -- on the corpus, the size fields

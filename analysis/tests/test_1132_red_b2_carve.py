@@ -306,6 +306,12 @@ if mode == "deleted":
     F._scan_trash_table = lambda *a, **k: []
     F._build_live_identity = lambda *a, **k: {}
     F._slack_recover = lambda *a, **k: copy.deepcopy(spec["entries"])
+    # 1.15.0: the live tree is upstream too. The index of the live files' clusters is part of the run now (a deleted
+    # row's `Content` rests on it), so what it cannot read is the run's damage; this image holds no tree to read, so
+    # the harness gives the answer for a volume with no live file (1.14.3 built it as a held reading for the carve's
+    # statement, and its two unreadable pages here were said in that statement only).
+    F.build_oid_path_map = lambda *a, **k: {}
+    F._build_live_cluster_index = lambda *a, **k: F._LiveClusterIndex()
     fn = lambda: F.cmd_deleted(spec["image"], list(spec["args"]), 0)
 elif mode == "extract":
     tgt = spec["target"]
@@ -428,6 +434,7 @@ class Syn(object):
         if os.path.exists(jp):
             with open(jp) as fh:
                 rows = json.load(fh)
+            rows = rows["Rows"] if isinstance(rows, dict) else rows      # 1.15.0: {"Rows": [...], "Statements": [...]}
         return Result(rc=rc, out=so, err=se, rows=rows)
 
     def extract(self, target, extra=()):
@@ -521,7 +528,10 @@ _MANIFEST_KEYS_1131 = frozenset((
     "recoverable", "verdict", "reliability", "row_file", "content_file", "decoded_len", "carved_len",
     "carved_declared_size", "unwritten_zero_filled_bytes", "unwritten_nonzero_on_disk_bytes",
     "refused_all_unwritten", "unwritten_runs", "hole_runs", "declared_size", "later_file", "confidence_reason"))
-_LABELS_1131 = (F._RECOVER_LABEL["extent_backed"], F._T40_CARVE_LABEL)
+# the two carve labels as 1.13.1 wrote them (1.15.0 words a carve by where its clusters are now: `_RECOVER_LABEL`)
+_LABELS_1131 = ("metadata + carve (the data is in extents whose map survives; `export deleted --carve`)",
+                "metadata + carve (the data is in extents whose map survives; `export deleted --carve`) [extent map "
+                "from a type-0x40 backing recovered in slack — bytes may be stale]")
 
 _WHY_KEY = re.compile(r"(?i)(reason|why|refus|not_?carved|no_?carve|no_?file|skip|declin|withh|cap|limit|error|fail)")
 _WHY_TEXT = re.compile(r"(?i)(no (carve|carved|file|content|bytes)|not (carved|written)|nothing (to carve|readable|"
@@ -923,7 +933,7 @@ def test_b6_every_extent_backed_row_produces_a_file_or_states_why(syn, case):
         return                                   # one predicate: no longer promised a carve
     carved = rec.get("content_file")
     assert carved or _states_why_not(rec, r.text, e["name"]), (
-        "graded %r (%s) but no carve file and no stated reason" % (rec.get("reliability"), rec.get("verdict"))
+        "graded %r (%s) but no carve file and no stated reason" % (rec.get("content"), rec.get("verdict"))
         + r.ctx() + "\n--- record ---\n" + json.dumps(rec, indent=1))
 
 
@@ -1043,9 +1053,11 @@ def test_n130_misframed_cover_is_not_a_carve_candidate(syn):
     r = syn.deleted_view([e])
     rows = [row for row in r.rows if row.get("FileName") == "misframed.bin"]
     _fx(rows, "the remnant is not listed" + r.ctx())
-    assert rows[0].get("Reliability") != "BEST-EFFORT", (
-        "graded %r (%r): a cover that holds a misframed row is carve input" % (rows[0].get("Reliability"),
-                                                                              rows[0].get("Recoverability")))
+    # 1.15.0: `Content` / `ContentReason` (`Reliability` / `Recoverability` until 1.14.3); read with [] so that a
+    # column that is gone fails here in place of comparing None
+    assert rows[0]["Content"] != "best-effort", (
+        "graded %r (%r): a cover that holds a misframed row is carve input" % (rows[0]["Content"],
+                                                                              rows[0]["ContentReason"]))
 
 
 def _big_remnant(syn, n=32):
@@ -1194,10 +1206,15 @@ def test_n127_control_written_run_in_a_hole_keeps_the_note_and_exit_2(syn):
 
 
 def test_n127_control_unread_run_over_foreign_bytes_is_zero_filled_and_clean(syn):
-    """The win11refs15t64k shape: the never-written run's clusters hold foreign bytes; extract never reads them."""
+    """The win11refs15t64k shape: the never-written run's clusters hold foreign bytes; extract writes zeros for them
+    (as Windows reads them) and gives no hole note. 1.15.0 (the statements): that those clusters hold other bytes is
+    said, and it is a finding (exit 2; exit 0 until 1.14.3, with nothing said)."""
     tgt, want = _n127_target(syn, NW, foreign=True)
     r = syn.extract(tgt)
-    assert r.data == want and r.rc == 0, r.ctx()
+    assert r.data == want, r.ctx()
+    assert r.rc == 2 and "are in runs the file's map marks never written" in r.err \
+        and "non-zero bytes on the image" in r.err, r.ctx()
+    assert not any(_HOLES_NOTE.search(l) for l in r.err.splitlines()), r.ctx()
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -1379,7 +1396,9 @@ def _img_run(image, args, cwd, fsize=None, binary=False):
 
 def _export_carve(image, d, fsize=None, extra=()):
     out = os.path.join(d, "out")
-    rc, so, se = _img_run(image, ["export", "deleted", "--carve", out] + list(extra), d, fsize=fsize)
+    # 1.15.0: with --with-live -- the rows of files that still exist are in the outputs only under it, and the lab
+    # rows these tests name are such rows (what `export deleted --carve` wrote until 1.14.3)
+    rc, so, se = _img_run(image, ["export", "deleted", "--carve", "--with-live", out] + list(extra), d, fsize=fsize)
     mp = os.path.join(out, "recovery_manifest.json")
     _fx(os.path.exists(mp), "no recovery_manifest.json (rc %d)\n%s" % (rc, se[-3000:]))
     try:
@@ -1529,7 +1548,11 @@ def test_n127_image_labE_unread_runs_are_not_hole_bytes(fname):
     _keep(h.startswith(pre) and h.endswith(suf), "%s: output SHA-256 %s is not the Windows value %s...%s"
           % (fname, h, pre, suf))
     assert _hole_note_bytes(err) == 0, "hole note for bytes never read:\n" + err[-1500:]
-    assert rc == 0, "rc %d\n%s" % (rc, err[-1500:])
+    # 1.15.0 (the statements): a never-written run whose clusters hold non-zero bytes on the image is said, and is a
+    # finding (exit 2); e1_setlength_4096k.bin is the file of this lab that has such clusters
+    stated = "are in runs the file's map marks never written" in err and "non-zero bytes on the image" in err
+    assert stated == (fname == "e1_setlength_4096k.bin"), err[-1500:]
+    assert rc == (2 if stated else 0), "rc %d\n%s" % (rc, err[-1500:])
 
 
 def test_n127_image_control_labE_real_zeros_keep_exit_2():

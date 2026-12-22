@@ -1,12 +1,12 @@
 """E-6 (1.14.0): `files --cow-before OLD` is the comparison of two images of one volume -- one row per object that
-differs, by ObjectRef (created / removed / changed, with the fields), the same volume checked, created / removed only
+differs, by FileRef (created / removed / changed, with the fields), the same volume checked, created / removed only
 over complete walks, CSV = JSON. Expectations come from the GROUND TRUTH of each pair, never from the tool's output:
 
   E-6.1  win11refs8gtestmove_beforemove -> _aftermove against the session transcript (`moves.txt` beside the
         workspace: the commands after the disk was taken offline at its line 61823): the 1,111 files of
         `rm haha_9*` removed; the copies (testmove1/copied.txt, testmove2/copied.txt, testmove2/haha_100_copied.txt),
         hoho.txt, the 92 haha3_* files and the log directory with its three files created; the moves and same-directory
-        renames changed in FullPath only by their path, each one object (its ObjectRef is the change journal's file
+        renames changed in FullPath only by their path, each one object (its FileRef is the change journal's file
         reference of the move); hl.txt changed by its second name (HardLinkCount 1 -> 2); haha2_10021 (moved out and
         back) not changed in FullPath.
   E-6.2  the before image is the state at that offline: hahacp.txt and hahalast.txt present, haha_7000.txt absent,
@@ -121,7 +121,7 @@ def test_e6_1_moves_are_one_object_each_with_its_journal_reference():
         r = by_before.get(old)
         assert r is not None, "%s: no changed row" % old
         assert _paths(r, "After") == [new], (old, r)
-    # the journal's file reference of each move is the row's ObjectRef
+    # the journal's file reference of each move is the row's FileRef
     p = subprocess.run([sys.executable, "-B", TOOL, _img(AFTER), "usn", "--csv"], stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE, timeout=3600)
     assert p.returncode in (0, 2), p.stderr.decode()[-2000:]
@@ -132,7 +132,7 @@ def test_e6_1_moves_are_one_object_each_with_its_journal_reference():
             refs.setdefault(u[k_name], set()).add(u[k_ref])
     for old, new in MOVED.items():
         nm = new.rsplit("/", 1)[-1]
-        assert by_before[old]["ObjectRef"] in refs.get(nm, set()), (nm, by_before[old]["ObjectRef"], refs.get(nm))
+        assert by_before[old]["FileRef"] in refs.get(nm, set()), (nm, by_before[old]["FileRef"], refs.get(nm))
 
 
 def test_e6_1_the_hard_link_and_the_round_trip():

@@ -710,6 +710,9 @@ if _fill:
     forefst._WALK_DAMAGE.extend(("red-prefill", "entry %d" % i) for i in range(_fill))
 for _i in range(int(os.environ.get("D27_RECORD", "0"))):      # section 12: notes RECORDED by the tool's own function
     forefst._walk_note_damage("red-recorded", "entry %d" % _i)
+if _fill or int(os.environ.get("D27_RECORD", "0")):
+    # 1.15.0: `main` starts a command from the state at import (`_new_run`); what is planted above must stay
+    forefst._new_run = lambda: None
 _t = os.environ.get("D27_FAIL_VLCNS", "")
 # one VLCN list, or several separated by ";" (1.14.2 step 10: both copies of a failover pair, 0x540 and 0x541)
 targets = [[int(x, 16) for x in s.split(",")] for s in _t.split(";")] if _t else None

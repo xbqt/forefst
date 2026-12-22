@@ -110,8 +110,9 @@ $ forefst.py win11refstestmftecmd.raw timestomp --min INFO
                              MACB). No routine cause was observed on the corpus; which name is
                              authentic is NOT established, and its absence means nothing
     [HEURISTIC — $SI only, corroborate]
-      CHANGE_LATE            $SI change-time post-dates created/modified (SetFileTime/PowerShell/.NET
-                             can't reach change-time) — defeated by a native-API/raw-disk stomp
+      CHANGE_LATE            $SI change-time post-dates created/modified (the labs' .NET and PowerShell
+                             time-setting calls left it at the call's moment) — defeated by a tool
+                             that sets the change time too, or by a raw-disk edit
       PRE_FORMAT             created before the volume existed
       CREATE_GT_MODIFY       created after last write
       ROUND_TIMESTAMPS       created AND modified are whole-second (.0000000) — a tool often sets a
@@ -147,7 +148,7 @@ One flagged row (one object of the report's `Rows` list):
 $ forefst.py win11refstestmftecmd.raw timestomp --json
 [...]
     {
-      "ObjectRef": "0x76e:0x4",
+      "FileRef": "0x76e:0x4",
       "FullPath": "test/elvis_dir_index_149423/elvis_dir_victor_121923/elvis_dir_hotel_670324/elvis_dir_output_358165/xbpt_zulu_india_473528.csv",
       "RecordPlacement": "embedded",
       "DataResidency": "extents",
@@ -224,4 +225,3 @@ disagreement between its hard-link names.
  `FILE_CREATE` records the journal check uses
 - [$VOLUME_INFORMATION](../attributes/VOLUME_INFORMATION.md) — volume creation time at
  `+0x90`, the value `PRE_FORMAT` compares Created against
-- Master **§C.7** ($STANDARD_INFORMATION timestamps), **§C.13** (USN journal records)

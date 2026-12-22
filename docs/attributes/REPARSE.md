@@ -49,7 +49,7 @@ See [Reparse Points](../structures/reparse_points.md) for the per-tag detail and
 - [$REPARSE_POINT](REPARSE_POINT.md) — the per-file reparse data (type 0xC0)
 - [Reparse Points](../structures/reparse_points.md) — the OID 0x540 index-table layout and reparse-tag table
 - [System OIDs](../structures/system_oids.md) — OID 0x540 / 0x541
-- [File IDs](../concepts/file_ids.md) — the identity carried in each key (a file's creation OID + ordinal)
+- [File references](../concepts/file_ids.md) — the identity carried in each key (a file's creation OID + ordinal)
 
 ## Evidence
 

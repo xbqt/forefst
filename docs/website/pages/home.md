@@ -53,20 +53,22 @@ Eight ideas explain most of what ReFS writes to disk.
   - A modified copy is written to a new location, and the pointers above it are rewritten up to the checkpoint.
   - The superblock copies and the two checkpoint slots are the exception: they sit at fixed places and are rewritten
     there.
-  - This is what makes the volume crash-consistent and self-healing, and it is why superseded data stays on disk and
-    can be recovered.
+  - This is what makes the volume crash-consistent and self-healing, and it is why superseded table pages stay on
+    disk and can be recovered.
+  - It is a rule about tables. The content of an ordinary file kept in clusters is overwritten where it lies, so an
+    overwritten file does not keep its earlier content (the exceptions are on the page).
 
   See: [Copy-on-Write](copy_on_write.md)
 
 - **Objects and the Object Table.** Directories and system tables are objects; files are not.
   - An object has a **64-bit Object ID that only moves forward** where Windows 11 24H2 and the first three Insider builds write the volume (they keep its counter on it): the
     closest thing ReFS has to an inode.
-  - A file lives as rows inside its directory's tree and is identified by a **File ID**: its home directory's Object
+  - A file lives as rows inside its directory's tree and is identified by a **FileRef**, the value Windows reports as a file ID: its home directory's Object
     ID plus a per-directory birth ordinal, **fixed at creation**, so it stays the same when the file is renamed or
     moved to another directory.
   - The **Object Table** maps each Object ID to its location on disk: the ReFS counterpart of `$MFT`.
 
-  See: [Object Table](object_table.md) · [File IDs](file_ids.md)
+  See: [Object Table](object_table.md) · [File references](file_ids.md)
 
 - **Two-level virtual addressing.** Almost every address on the volume is virtual.
   - A file's data is described by *extents* (VCN → **VLCN**), and a separate **Container Table** translates those
@@ -139,7 +141,7 @@ It is the ReFS counterpart of MFTECmd: it reads an image directly and prints out
 - **List every file and directory** with full metadata.
   - MACB timestamps, sizes, attributes, owner and group **SID**, hard-link names, reparse targets, alternate data
     streams.
-  - As a **42-column CSV**, a **Sleuthkit body file** (for mactime and super-timelines) or **JSON**.
+  - As a **43-column CSV**, a **Sleuthkit body file** (for mactime and super-timelines) or **JSON**.
 - **Recover deleted files**, best effort, from what the metadata pages still hold.
   - `deleted` reads the Trash table, compares the volume's two checkpoints and scans the free space of the metadata
     pages in use; `deleted --full` also reads every old metadata page on the volume.

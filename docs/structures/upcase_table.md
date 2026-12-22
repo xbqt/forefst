@@ -88,8 +88,8 @@ at offset `0x4C` (`0x02` when case-sensitive, `0x00` otherwise). When that bit i
 instead of the default case-folded comparison. Files that differ only in case (`File.txt` / `file.txt`)
 therefore no longer collide on insertion — they coexist as separate directory entries.
 
-Each case variant is its own type-0x30 entry with a **distinct FileId** and its own
-[FileId-index](reverse_index.md) entry; they are **not** given distinct object IDs — a ReFS file has no
+Each case variant is its own type-0x30 entry with a **distinct file ordinal** and its own
+[reverse-index](reverse_index.md) entry; they are **not** given distinct object IDs — a ReFS file has no
 Object-Table OID of its own. The mode cannot be enabled on a directory that already holds names differing
 only by case (the driver rejects it).
 

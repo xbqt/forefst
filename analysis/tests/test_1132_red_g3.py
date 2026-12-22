@@ -633,11 +633,12 @@ def _cause_named(w):
 # R4: the lines of winsider's outputs that are a RECORD's own content, classified by the format the tool prints them in
 # (fd cmd_usn: "  USN %-10d %s" + the field lines; the stats' "Top files by record count" block; fd cmd_timeline:
 # "  %-23s  %-5s  %-10s  %-26s  %s" with Src USN / $SI / MLog) -- a name such as RestartAgent.exe is the record's, not
-# a statement. Everything else on stdout, and all of stderr, is a statement line.
+# a statement. Everything else on stdout, and all of stderr, is a statement line. 1.15.0 (the log rows): the third
+# column is the row's FileRef (0x<dir>:0x<ordinal>), or `t 0x<table>` for a log row that names no one file.
 _LIST_HEAD_NAME = re.compile(r"^  USN (\d+) +")
 # acceptance 1.14.0 (K5 / K20): a time is `2026-05-16T16:55:20.9805996Z`, an absent one `(none)`
 _TL_EVENT = re.compile(r"^  (?:\d{4}-\d\d-\d\dT[\d:.]+Z|\(none\)|\(undated\)|0x[0-9a-f]+) *  (?:USN|\$SI|MLog) *  "
-                       "(?:0x[0-9a-f]+|\u2014) *  ")
+                       "(?:0x[0-9a-f]+:0x[0-9a-f]+|t 0x[0-9a-f]+|\u2014) *  ")
 _JSON_KEY = re.compile(r'^( *)"([A-Za-z_]\w*)":')
 _INSTANCE_KEY = re.compile(r"(?i)instance|restart|recreat|sequence|epoch|boundar")
 
@@ -800,8 +801,8 @@ def _survivors_claimed_above(sentences, tail):
 
 # J.5 (A) (1.14.3): `details` names the record a LastUsn lands on when it is another file's, always labelled so: the text
 # line "(the change journal's record at this USN is another file's: NAME, REF, TIME)" and the JSON block "USNRecord"
-# with "AtThisUSN": "another file's" (its name, ObjectRef, time; never its reason). Only that labelled form is allowed.
-# The JSON shape (the other file's ObjectRef / FileName / Timestamp inside `USNRecord`, told apart by `AtThisUSN`) is
+# with "AtThisUSN": "another file's" (its name, FileRef, time; never its reason). Only that labelled form is allowed.
+# The JSON shape (the other file's FileRef / FileName / Timestamp inside `USNRecord`, told apart by `AtThisUSN`) is
 # the MAINTAINER'S DECISION F16 (2026-12-06, after the auditor proposed renaming them `OtherFile`), not a test fix: the
 # 60 guard cases were updated to it, and they still fail any mention of the other file outside this labelled form.
 _LABELLED_OTHER = re.compile(
@@ -1024,11 +1025,12 @@ D30_IDS = ["image-" + os.path.basename(k)[:-4] for k in D30]
 D30_FORMS =[("usn",), ("usn", "--list"), ("usn", "--info"), ("usn", "--csv"), ("usn", "--json")]
 D30_FORM_IDS = ["usn", "usn-list", "usn-info", "usn-csv-stderr", "usn-json-stderr"]
 # acceptance 1.14.0 (K21; N308: usn's CSV and JSON carry one key set; N313: timestomp's columns in every format)
-USN_CSV_HEADER = ("USN,Timestamp,Reason,ReasonHex,FileName,IsDirectory,ObjectRef,HomeOID,FileID,ParentOID,FullPath,"
-                  "FileAttributes,FileAttributesHex,RecordLength,SecurityId,SourceInfo,SourceInfoHex,ParentFileID,"
-                  "StreamOffset")                     # acceptance 1.14.0 E2 close (review S3): SourceInfo names + hex
+# 1.15.0 (the vocabulary): WindowsFileId128 after FileRef, FileOrdinal for FileID, no ParentFileID
+USN_CSV_HEADER = ("USN,Timestamp,Reason,ReasonHex,FileName,IsDirectory,FileRef,WindowsFileId128,HomeOID,FileOrdinal,"
+                  "ParentOID,ParentPathToday,FileAttributes,FileAttributesHex,RecordLength,SecurityId,SourceInfo,"
+                  "SourceInfoHex,StreamOffset")       # acceptance 1.15.0: ParentPathToday replaces FullPath
 USN_JSON_KEYS = set(USN_CSV_HEADER.split(","))
-TIMESTOMP_CSV_HEADER = ("ObjectRef,FullPath,RecordPlacement,DataResidency,Confidence,Basis,Signals,EvidenceRefs,"
+TIMESTOMP_CSV_HEADER = ("FileRef,FullPath,RecordPlacement,DataResidency,Confidence,Basis,Signals,EvidenceRefs,"
                         "Created,Modified,Changed,Accessed")
 _D30_PREMISE = {}
 
@@ -2159,6 +2161,8 @@ with open(img, "rb") as fh:
     for _i in range(int(os.environ["N368C_TIMES"])):
         forefst._walk(b"\0" * 0x4000, fh, 0x1000000, 0x1000, None, 3, None, [0x1E] * 4)
 sys.argv = ["forefst.py", img, "files", "--csv", out]
+# 1.15.0: `main` starts a command from the state at import (`_new_run`); the page planted above must stay
+forefst._new_run = lambda: None
 try:
     _rc = forefst.main()
     sys.exit(forefst.rc_escalate(0 if _rc is None else _rc))
@@ -3124,9 +3128,10 @@ def test_g3_matchers_accept_corrected_wording_and_reject_todays_lines():
     sc = _r4_classify(_Scan(), ("usn", "--list"), [lst[0] + "  [earlier instance]", "    Instance: earlier"] + lst[1:],
                       names)
     assert len(sc.mismatched) == 1 and [ln for ln in sc.statements if _BOUNDARY.search(ln)], sc.statements
-    ev = "  %-28s  %-5s  %-10s  %-26s  %s" % ("2026-05-11T10:42:46.0000000Z", "USN", "0x9717", "RestartAgent.exe",
+    # 1.15.0 (the log rows): the third column is a FileRef, or `t` and a table, or a dash
+    ev = "  %-28s  %-5s  %-14s  %-26s  %s" % ("2026-05-11T10:42:46.0000000Z", "USN", "0x9717:0x2", "RestartAgent.exe",
                                              "FILE_CREATE")                              # acceptance 1.14.0 (K5)
-    und = "  %-23s  %-5s  %-10s  %-26s  %s" % ("(undated)", "MLog", "—", "Restart…", "RENAME")
+    und = "  %-28s  %-5s  %-14s  %-26s  %s" % ("(none)", "MLog", "—", "Restart…", "RENAME (derived)")
     sc = _r4_classify(_Scan(), ("timeline",), [ev, und, "  the journal restarted at 2026-05-11 10:37:29"], {})
     assert sc.statements == ["  the journal restarted at 2026-05-11 10:37:29"], sc.statements
     _top = "  Top objects by record count (FileRef, records, the names its records carry):"
@@ -3212,7 +3217,9 @@ def test_g3_matchers_accept_corrected_wording_and_reject_todays_lines():
 # tools of `fixes/prefix_G3b/` (forefst 34ea7f97, refsanalysis e28d03ce) before any tool edit.
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-TIMELINE_CSV_HEADER = "Timestamp,TimeSource,Source,OID,Name,PathToday,Event"    # acceptance 1.14.0 (K21, P9, Q-C)
+# acceptance 1.14.0 (K21, P9, Q-C); 1.15.0 (the log rows): TimeBefore / TimeAfter, FileRef + TableOID where OID was
+TIMELINE_CSV_HEADER = ("Timestamp,TimeSource,TimeBefore,TimeAfter,Source,FileRef,WindowsFileId128,TableOID,FileName,"
+                       "ParentOID,ParentPathToday,Event")                  # acceptance 1.15.0
 TIMELINE_KEYS = frozenset(TIMELINE_CSV_HEADER.split(","))
 _TL_ROW = AV._CSV_TABLES[0][1]           # the timeline row rule: a time, "(none)", "(undated)" or 0x<hex> first
 
@@ -3303,12 +3310,12 @@ def _json_array_check(stream, keys):
     return n, None
 
 
-TIMELINE_ENVELOPE = ("SourceCounts", "Statements", "Events")       # N312 (1.14.0)
+TIMELINE_ENVELOPE = ("SourceCounts", "Events", "Statements")       # N312 (1.14.0); 1.15.0: `Statements` is the last key
 
 
 def _json_envelope_check(stream, keys):
-    """1.14.0 (N312): `timeline --json` is ONE object -- SourceCounts, Statements, then Events, an array of event
-    objects whose keys are `keys` -- and nothing else but whitespace; Events streamed as `_json_array_check` streams
+    """1.14.0 (N312): `timeline --json` is ONE object -- SourceCounts, then Events, an array of event objects whose
+    keys are `keys`, then Statements (1.15.0: the last key) -- and nothing else but whitespace; Events streamed as `_json_array_check` streams
     its array. Returns (events, error)."""
     js = _JStream(stream)
     if js.peek() != "{":
@@ -3339,9 +3346,10 @@ def _json_envelope_check(stream, keys):
             _v, err = js.value()
             if err:
                 return n, "%s %s" % (key, err)
-    if not (seen and seen[0] == "SourceCounts" and seen[-1] == "Events" and "Statements" in seen
-            and set(seen) <= set(TIMELINE_ENVELOPE) | {"USNRecordsRead", "MLogRowsUndated"}):
-        return n, "the envelope's keys are %r, not %r (+ USNRecordsRead / MLogRowsUndated)" % (seen, TIMELINE_ENVELOPE)
+    if not (seen and seen[0] == "SourceCounts" and seen[-1] == "Statements" and "Events" in seen
+            and set(seen) <= set(TIMELINE_ENVELOPE) | {"USNRecordsRead", "MLogRowsBeforeVolume"}):
+        # 1.15.0: MLogRowsBeforeVolume (the rows are shown with their time; the key was MLogRowsUndated)
+        return n, "the envelope's keys are %r, not %r (+ USNRecordsRead / MLogRowsBeforeVolume)" % (seen, TIMELINE_ENVELOPE)
     if js.peek() is not None:
         return n, "text after the JSON object: %r" % js.around()
     return n, None
@@ -3585,13 +3593,13 @@ def test_g3b_n9_summary_json_usn_journal_id_is_the_current_journals_id(rel):
         doc = json.loads(r.out)
     except ValueError as e:
         raise RedFixtureError("summary --json printed no JSON document: %s" % e)
-    # acceptance 1.14.0 (K21 / LB26: USNJournalIDs, USNJournalID; K12: the id a padded hex string)
-    cur = [e for e in doc.get("USNJournalIDs") or [] if e.get("IsCurrent") is True]
-    _keep(len(cur) == 1 and int(cur[0]["USNJournalID"], 16) == JID_NEW,
-          "USNJournalIDs must still mark the current journal 0x%016x: %r" % (JID_NEW, doc.get("USNJournalIDs"))
+    # acceptance 1.14.0 (K21 / LB26: USNJournalIds, USNJournalId; K12: the id a padded hex string)
+    cur = [e for e in doc.get("USNJournalIds") or [] if e.get("IsCurrent") is True]
+    _keep(len(cur) == 1 and int(cur[0]["USNJournalId"], 16) == JID_NEW,
+          "USNJournalIds must still mark the current journal 0x%016x: %r" % (JID_NEW, doc.get("USNJournalIds"))
           + r.ctx(rel))
-    raw = doc.get("USNJournalID")
-    _keep(isinstance(raw, str) and re.fullmatch(r"0x[0-9a-f]{16}", raw), "USNJournalID is the K12 form: %r" % (raw,)
+    raw = doc.get("USNJournalId")
+    _keep(isinstance(raw, str) and re.fullmatch(r"0x[0-9a-f]{16}", raw), "USNJournalId is the K12 form: %r" % (raw,)
           + r.ctx(rel))
     v = jint(raw)
     assert v == JID_NEW, ("usn_journal_id is 0x%016x, the id of an earlier journal instance; the current journal's id "
@@ -3612,7 +3620,7 @@ def test_g3b_n9_control_the_most_common_file_id_is_the_current_journals(rel, jid
         BJ._labbeforef_journal(_img(rel))
     r = _run(rel, "summary", "--json", keep_out=True)
     doc = json.loads(r.out)
-    v = doc.get("USNJournalID")                                   # acceptance 1.14.0 (K21, K12)
+    v = doc.get("USNJournalId")                                   # acceptance 1.14.0 (K21, K12)
     assert isinstance(v, str) and re.fullmatch(r"0x[0-9a-f]{16}", v) and jint(v) == jid, "%r" % (v,) + r.ctx(rel)
 
 
@@ -3651,10 +3659,10 @@ def test_g3b_n9_summary_json_without_the_current_id_presents_no_files_id_as_the_
         doc = json.loads(p.stdout.decode("utf-8", "replace"))
     except ValueError as e:
         raise RedFixtureError("summary --json printed no JSON document: %s\n%s" % (e, err[-2000:]))
-    ctx = "\n[%s summary --json, current id unknown] rc=%d USNJournalID=%r USNJournalIDs=%r" % (
-        rel, p.returncode, doc.get("USNJournalID"), doc.get("USNJournalIDs"))
-    ids = doc.get("USNJournalIDs") or []
-    assert "USNJournalID" not in doc, ("the current journal's id is not known, yet USNJournalID presents a file's "
+    ctx = "\n[%s summary --json, current id unknown] rc=%d USNJournalId=%r USNJournalIds=%r" % (
+        rel, p.returncode, doc.get("USNJournalId"), doc.get("USNJournalIds"))
+    ids = doc.get("USNJournalIds") or []
+    assert "USNJournalId" not in doc, ("the current journal's id is not known, yet USNJournalId presents a file's "
                                        "id as the journal's") + ctx
     assert ids and all(e.get("IsCurrent") is None for e in ids) and sum(e.get("FileCount", 0) for e in ids) > 0, (
         "every id the files carry is listed with its file count, none marked current (N195)") + ctx
@@ -3860,9 +3868,11 @@ def test_g3b_supb_verify_control_the_intact_base_signatures_row():
 def test_g3b_matchers_accept_corrected_wording_and_reject_todays_lines():
     """Not a RED: the G3b helpers on today's lines and on the corrected forms."""
     # the streaming JSON check: an export alone passes; prose before it, text after it, a bad element do not
-    ev = {"Timestamp": "2026-09-27T08:12:42.6135580Z", "TimeSource": "USN record", "Source": "USN", "OID": "0x706",
-          "Name": "m5.txt", "PathToday": None, "Event": "FILE_CREATE"}                  # acceptance 1.14.0
-    good = json.dumps([ev, dict(ev, Name="b, \"quoted\" ] name")], indent=2, ensure_ascii=False) + "\n"
+    ev = {"Timestamp": "2026-09-27T08:12:42.6135580Z", "TimeSource": "USN record", "TimeBefore": None,
+          "TimeAfter": None, "Source": "USN", "FileRef": "0x706:0x3", "WindowsFileId128": "0x00000000000007060000000000000003",
+          "TableOID": None, "FileName": "m5.txt", "ParentOID": "0x705", "ParentPathToday": "LAB",
+          "Event": "FILE_CREATE"}                                                      # acceptance 1.15.0
+    good = json.dumps([ev, dict(ev, FileName="b, \"quoted\" ] name")], indent=2, ensure_ascii=False) + "\n"
     assert _json_array_check(io.StringIO(good), TIMELINE_KEYS) == (2, None)
     assert _json_array_check(io.StringIO("[]\n"), TIMELINE_KEYS) == (0, None)
     for bad in ("  Journal instances: the journal was re-created: its numbering restarted at USN 0.\n" + good,
@@ -3871,21 +3881,25 @@ def test_g3b_matchers_accept_corrected_wording_and_reject_todays_lines():
         n, e = _json_array_check(io.StringIO(bad), TIMELINE_KEYS)
         assert e is not None, bad[:80]
     # a large export streams through the chunked reader (elements split across the 1 MiB chunks)
-    big = json.dumps([dict(ev, Name="n%06d" % i) for i in range(30000)], indent=2) + "\n"
+    big = json.dumps([dict(ev, FileName="n%06d" % i) for i in range(30000)], indent=2) + "\n"
     assert len(big) > 3 << 20 and _json_array_check(io.StringIO(big), TIMELINE_KEYS) == (30000, None)
     # 1.14.0 (N312): the timeline envelope, Events streamed the same way
-    env = json.dumps({"SourceCounts": {"USN": 2}, "Statements": ["a, ] b"], "Events": [ev, ev]}, indent=2) + "\n"
+    env = json.dumps({"SourceCounts": {"USN": 2}, "Events": [ev, ev],
+                      "Statements": [{"Kind": "note", "Topic": "t", "Basis": "read", "Text": "a, ] b"}]}, indent=2) + "\n"
     assert _json_envelope_check(io.StringIO(env), TIMELINE_KEYS) == (2, None)
     for bad in (good, env + "x", env.replace('"Statements"', '"Notes"'), env[:-4],
-                json.dumps({"SourceCounts": {}, "Statements": [], "Events": [dict(ev, Src=1)]})):
+                json.dumps({"SourceCounts": {}, "Events": [dict(ev, Src=1)], "Statements": []}),
+                json.dumps({"SourceCounts": {}, "Statements": [], "Events": [ev]})):       # (the order before 1.15.0)
         assert _json_envelope_check(io.StringIO(bad), TIMELINE_KEYS)[1] is not None, bad[:80]
-    bigenv = json.dumps({"SourceCounts": {}, "Statements": [], "Events": [dict(ev, Name="n%06d" % i)
-                                                                         for i in range(30000)]}, indent=2)
+    bigenv = json.dumps({"SourceCounts": {}, "Events": [dict(ev, FileName="n%06d" % i) for i in range(30000)],
+                         "Statements": []}, indent=2)
     assert _json_envelope_check(io.StringIO(bigenv), TIMELINE_KEYS) == (30000, None)
     # the timeline row rule and header are AV's (one rule)
     assert AV._CSV_TABLES[0][0] == TIMELINE_CSV_HEADER
-    assert _TL_ROW(["2026-09-27T08:12:42.6135580Z", "USN record", "USN", "0x706", "m5.txt", "", "FILE_CREATE"])
-    assert not _TL_ROW(["  Journal instances: the journal was re-created", "x", "y", "z", "w", "v", "u"])
+    assert _TL_ROW(["2026-09-27T08:12:42.6135580Z", "USN record", "", "", "USN", "0x706:0x3",
+                    "0x00000000000007060000000000000003", "", "m5.txt", "0x705", "LAB", "FILE_CREATE"])
+    assert not _TL_ROW(["  Journal instances: the journal was re-created", "x", "y", "z", "w", "v", "u", "t", "s", "r",
+                        "q", "p"])
     # supb --verify rows: today's hole line refused, the corrected one accepted
     today = ["all_checkpoint_signatures  FAIL    #1=??, #2=CHKP",
              "chkp_1_checksum            WARN    LCN 0x13f8 (offset 0x23f8000): unreadable: it carries no CHKP signature: "

@@ -46,7 +46,7 @@ format or on the driver that wrote the row, the description says so, and
 | 0x48 | 8 | UsnJournalId | a FILETIME identifying the journal instance the file's LastUsn belongs to: one value per journal instance; a volume whose journal was replaced can hold files still carrying an earlier instance's id |
 | 0x50 | 4 | PackedEaSize / ReparseTagLow16 | the packed EA size on a row written by a 3.10 or 3.14 driver; the reparse tag's low 16 bits on a row written by a 3.4 to 3.9 driver (see [Differences between versions](#differences-between-versions)) |
 | 0x54 | 4 | ReparseTag | `IO_REPARSE_TAG_*` (0 if none) |
-| 0x58 | 8 | NextFileId | on a file's record (embedded or split), the file's id in its directory (its child-creation ordinal); on a directory's own row, the directory's id counter, only below format 3.11, so 0 on a native 3.14 own row. A moved file's value is not always its id: see [NextFileId ordinal](#nextfileid-ordinal) |
+| 0x58 | 8 | NextFileOrdinal | on a file's record (embedded or split), the file's ordinal in its directory (its child-creation ordinal); on a directory's own row, the directory's ordinal counter, only below format 3.11, so 0 on a native 3.14 own row. A moved file's value is not always its ordinal: see [NextFileOrdinal](#nextfileordinal) |
 | 0x60 | 8 | Reference ordinal | the ordinal of the file's own FileRef when the file sits outside that reference's directory, else 0 (when a move sets it: [Differences between versions](#differences-between-versions)) |
 | 0x68 | 8 | Reference directory | the directory of that FileRef (where the file was created), set with 0x60, else 0. The file's identity is (0x68 : 0x60) when set, which is what Windows reports as its file ID |
 | 0x70 | 4 | HardLinkCount | the file's link count as the driver last wrote it: 1 in an embedded record, the number of the file's names in a type-0x40 backing. See [HardLinkCount](#hardlinkcount) |
@@ -75,7 +75,7 @@ differ from format 3.7 and later; the others are identical.
 | 0x48 | 8 | UsnJournalId | a FILETIME identifying the journal instance the file's LastUsn belongs to |
 | **0x50** | **4** | **ReparseTagLow16** | **the reparse tag's low 16 bits** (from 3.10, the packed EA size: see [Differences between versions](#differences-between-versions)) |
 | 0x54 | 4 | ReparseTag | `IO_REPARSE_TAG_*` (0 if none) |
-| **0x58** | **8** | **NextFileId** | **non-zero on every 3.4 record: a file's record holds its own id, and a directory's own row holds the directory's counter, as the Windows 10 driver writes it: the next id to give** (see [NextFileId ordinal](#nextfileid-ordinal)) |
+| **0x58** | **8** | **NextFileOrdinal** | **non-zero on every 3.4 record: a file's record holds its own ordinal, and a directory's own row holds the directory's counter, as the Windows 10 driver writes it: the next ordinal to give** (see [NextFileOrdinal](#nextfileordinal)) |
 | **0x60** | **8** | **Reference ordinal** | **the ordinal of the file's own FileRef when a move left the record outside that reference's directory, else 0. A 3.4 volume has no hard-link support, so a moved record stays embedded and carries its reference here** |
 | **0x68** | **8** | **Reference directory** | **the directory of that FileRef (where the file was created), set with 0x60, else 0. The file's identity is (0x68 : 0x60) when set** |
 | **0x70** | **4** | **HardLinkCount** | **1 on every 3.4 record: the format has no hard links and no type-0x40 backings, and the 3.4 driver (Windows 10 1803) writes a constant 1: it keeps no link count** |
@@ -95,9 +95,9 @@ The 3.4 layout ends at 0x73: there is no NextStreamSetId (0x74 from 3.7).
 - **0x50.** The low 16 bits of the reparse tag on 3.4 to 3.9; the packed EA size from 3.10. A row keeps what its
   writer stored, so a volume upgraded from an older format can hold both: there, take the EA size from
   [$EA_INFORMATION](EA_INFORMATION.md).
-- **0x58.** A directory's own row holds the directory's NextFileId counter only below format 3.11 (0 on a native
-  3.14 own row): the next id to give as the Windows 10 driver writes it, the highest id given as the 3.7 to 3.14 drivers
-  write it. Every file's record holds its own id on every format.
+- **0x58.** A directory's own row holds the directory's `NextFileOrdinal` counter only below format 3.11 (0 on a native
+  3.14 own row): the next ordinal to give as the Windows 10 driver writes it, the highest ordinal given as the 3.7 to 3.10
+  drivers write it. Every file's record holds its own ordinal on every format.
 - **0x60 / 0x68.** The driver compares the reference's directory with the current parent and writes the reference
   here when they differ.
   - A move on a volume with hard-link support splits the record and leaves 0 here (the home is carried at
@@ -201,25 +201,25 @@ format 3.14):
   journal") only when the journal is active and the on-disk UsnJournalId matches the current journal: a stale-epoch
   check like NTFS's journal-id validation.
 
-## NextFileId ordinal
+## NextFileOrdinal
 
-`$SI+0x58` (also ExternalFileId_1 on 3.4) is the directory child-creation ordinal.
+`$SI+0x58` is the directory child-creation ordinal.
 
-- A directory's own row holds the directory's id counter, `NextFileId`, and what it holds depends on the driver
-  that wrote the row. As the Windows 10 driver (format 3.4) writes it: **the next id to give** (the highest id in use
-  + 1, unless a later child was deleted). As the 3.7 to 3.10 drivers write it: **the highest id given**
-  (equal to the largest surviving child's id unless a later child was deleted). Each child's own record (embedded
-  name row or type-0x40 backing) carries its id at `$SI+0x58`.
+- A directory's own row holds the directory's ordinal counter, `NextFileOrdinal`, and what it holds depends on the driver
+  that wrote the row. As the Windows 10 driver (format 3.4) writes it: **the next ordinal to give** (the highest ordinal in use
+  + 1, unless a later child was deleted). As the 3.7 to 3.10 drivers write it: **the highest ordinal given**
+  (equal to the largest surviving child's ordinal unless a later child was deleted). Each child's own record (embedded
+  name row or type-0x40 backing) carries its ordinal at `$SI+0x58`.
 - `RefsMoveFile` (the unified create/rename/link path) gives the new child the counter + 1 and stores that back in
   the parent directory's counter.
 - It is persisted to the directory's own row only when the volume version is below 0x30b (3.11), so on native 3.14
   the own row reads 0 while the object-record payload carries it. On a volume upgraded to 3.14, an own row not
   rewritten since the upgrade keeps the older driver's value.
-- **The first id is 1** in a directory written by the Windows 10 driver, **2** in one written by a 3.7 to 3.14 driver (the
-  counter starts at 1 and is raised before each id is given); ids are near-contiguous from there.
+- **The first ordinal is 1** in a directory written by the Windows 10 driver, **2** in one written by a 3.7 to 3.14 driver (the
+  counter starts at 1 and is raised before each ordinal is given); ordinals are near-contiguous from there.
 - **A moved file's +0x58 is not its identity.** On a volume without hard-link support a file moved out of its home
-  directory keeps its record in its name row; there `+0x58` is normally its id in the new directory, but not always
-  (on a corpus volume, moved files were found holding their original id, which another file of the directory also
+  directory keeps its record in its name row; there `+0x58` is normally its ordinal in the new directory, but not always
+  (on a corpus volume, moved files were found holding their original ordinal, which another file of the directory also
   holds). The
   file's identity is `+0x68` : `+0x60`.
 - The counter is increment-only: a deleted child's ordinal is never re-used (it stays a permanent gap). So a file's
@@ -287,7 +287,7 @@ driver from updating a time on that handle once a caller has set that time in a 
 | ReparseTag (0x54) | symlinks, junctions (mount points), app-execution aliases and WSL special files |
 | PackedEaSize (0x50) | presence of extended attributes, on rows written by a 3.10 or 3.14 driver |
 | Internal flags (0x24, 3.14) | a case-sensitive directory (bit 1); the data held in the record (bit 3); a symbolic link's or junction's redirection trust (bit 5) |
-| NextFileId ordinal (0x58) | a file's creation order within its home directory (every format; the directory's own counter only below 3.11) — corroborating for timeline reasoning |
+| NextFileOrdinal (0x58) | a file's creation order within its home directory (every format; the directory's own counter only below 3.11) — corroborating for timeline reasoning |
 
 **Timestomping detection.** A file has one record and one `$SI`. Each name of a split record (every hard-linked
 file) also carries a cached copy of the four times in its name row, refreshed only when the file is opened through
@@ -338,7 +338,7 @@ The four 8-byte FILETIMEs sit at `0x00` / `0x08` / `0x10` / `0x18`; `SecurityId`
 
 ## Evidence
 
-The `$SI` layout and the USN / NextFileId fields are read from the drivers (the v3.14-era builds:
+The `$SI` layout and the USN / NextFileOrdinal fields are read from the drivers (the v3.14-era builds:
 `RefsComputeStandardInformationFromFcb`, `RefsComputeStandardInformationInternalFromFcb`,
 `RefsWriteFcbUsnRecordToJournal`, `RefsMoveFile`; the 3.4 driver: `RefsUpdateStandardInformation`,
 `RefsMapStandardInfo`) and decoded on disk across the corpus.

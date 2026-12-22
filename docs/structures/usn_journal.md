@@ -18,17 +18,21 @@ operation"*) do **not** occur on a ReFS journal.
 
 The parser implements only the **V3 field layout**. A V2 or V4 record (a non-ReFS journal, or crafted or damaged
 input) is stepped over as a record and **not decoded** — V3 offsets would fabricate its fields — and the tool
-states how many such records it refused.
+states how many such records it refused. Only bytes laid out as a record of that version count: for V2, the name
+inside the record at an even offset past its header; for V4, extents of 16 bytes inside the record; for both, a USN
+equal to the record's offset in the journal. Bytes that only hold a 2 or a 4 where the version would be are
+unparseable bytes, reported with the others (a journal created again can hold old bytes in the ring space it has
+not written yet).
 
 ## USN_RECORD_V3 layout
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 4 | Record length (u32) | Total record size = `pad8(0x4C + UTF-16 name byte length)`: at least 80 (0x50), every record 8-byte aligned, **80–408 B** observed (see below) |
+| 0x00 | 4 | Record length (u32) | Total record size = `pad8(0x4C + UTF-16 name byte length)`: at least 80 (0x50), every record 8-byte aligned; records of at least 408 B have been seen (see below) |
 | 0x04 | 2 | Major version (u16) | 3 on every ReFS record (the 128-bit File ID requires the V3 layout) |
 | 0x06 | 2 | Minor version (u16) | Always 0 |
-| 0x08 | 16 | File ID (u128) | See 128-bit File ID structure below |
-| 0x18 | 16 | Parent file ID (u128) | Same format: the parent directory **when the record was written** (see below) |
+| 0x08 | 16 | FileReferenceNumber (u128) | The file's FileRef in the long form: see the 128-bit structure below |
+| 0x18 | 16 | ParentFileReferenceNumber (u128) | Same format: the parent directory **when the record was written** (see below) |
 | 0x28 | 8 | USN (u64) | The record's own USN = its **virtual byte offset** in the journal (see below) |
 | 0x30 | 8 | Timestamp (FILETIME) | 100 ns ticks since 1601-01-01 |
 | 0x38 | 4 | Reason (u32) | See Reason codes below |
@@ -40,15 +44,15 @@ states how many such records it refused.
 | 0x4C | var | File name (UTF-16LE) | — |
 
 **Record length.** The size is dominated by the name, and there is no ceiling below the 592 B that a 255-character
-name gives. On the Insider boot volume measured (two captures of it) the maximum is **408 B** and more than a
+name gives. On the Insider boot volume measured (two captures of it) records of at least **408 B** are present and more than a
 thousand records exceed 312 B in each capture. The long ones are legitimate WinSxS component names, so do not
 treat a record above 312 B as malformed.
 
-**Parent file ID.** Unlike the File ID at 0x08 — the file's fixed identity — it tracks where the name lives, so it
+**ParentFileReferenceNumber.** Unlike the FileReferenceNumber at 0x08 — the file's fixed identity, its FileRef — it tracks where the name lives, so it
 **changes when the file is moved** to another directory. Its ordinal (lower 8 bytes) is always **0**: a directory
 is addressed as `OID:0`, so the parent reference reduces to the parent directory's own OID. It can be **absent**:
-a few hundred records on each of three lab volumes carry an empty name AND parent OID `0x0`, so a reader must
-handle a record with neither.
+a record can carry an empty name AND parent OID `0x0` (seen as the second record of a deletion whose reference
+to the file outlived the deleting handle: the table below), so a reader must handle a record with neither.
 
 **USN.** Monotonic **within one numbering of the journal**, and it can far exceed the `$J` stream size because the
 journal is an in-place ring (below). It is **not globally unique on the volume**: the numbering can restart at USN 0,
@@ -76,7 +80,7 @@ the parent pair at `+0x18`/`+0x20` is likewise ordinal `0` then parent OID `0x70
 "Upper/lower half of a u128" describes the numeric value, not the byte order, and reading the first 8 bytes as
 the OID gets both fields wrong.
 
-This File ID is exactly the `(HomeOID, ordinal)` FileRef described in [File IDs](../concepts/file_ids.md).
+This 128-bit value, which Windows calls a file ID, is exactly the FileRef `HomeOID:FileOrdinal` described in [File references](../concepts/file_ids.md).
 The upper 8 bytes name the creation directory and the lower 8 bytes the object's ordinal there:
 
 - on a volume with hard-link support, that directory's [B+-tree](btree_node.md) holds the file's record — in its
@@ -84,12 +88,12 @@ The upper 8 bytes name the creation directory and the lower 8 bytes the object's
 - on a volume without hard-link support, a moved file's record moves whole to the new directory, and the creation
   directory keeps a forwarding row (type 0x20) to it.
 
-The File ID is **stable in two senses**. It is *temporally* stable — the ordinal is never re-used within
-its directory, so a deleted file's File ID is never reassigned to a later file. It is also *spatially*
-stable — **renaming or moving a file does not change its File ID.** The upper half is the *creation*
-directory, not the current parent, so when a file is moved the File ID (0x08) stays fixed while the Parent
-file ID (0x18) changes to the new directory. Across every real cross-directory move measured on the corpus's v3.14
-volumes, the File ID was unchanged. A USN record therefore points to the same file across the whole
+The FileRef is **stable in two senses**. It is *temporally* stable — the ordinal is never re-used within
+its directory, so a deleted file's FileRef is never reassigned to a later file. It is also *spatially*
+stable — **renaming or moving a file does not change its FileRef.** The upper half is the *creation*
+directory, not the current parent, so when a file is moved the FileReferenceNumber (0x08) stays fixed while the
+ParentFileReferenceNumber (0x18) changes to the new directory. Across every real cross-directory move measured on the corpus's v3.14
+volumes, the FileRef was unchanged. A USN record therefore points to the same file across the whole
 journal, through any number of renames and moves.
 
 ## Reason codes
@@ -167,6 +171,11 @@ record also carries the reasons before it in the same open, as above):
 | A move that replaces an existing file that has one name | the replaced file's FILE_DELETE + CLOSE, then the rename records |
 | A hard link added, or one of a file's two names deleted | HARD_LINK_CHANGE + CLOSE, with the name added or removed |
 | A file or an empty directory deleted | FILE_DELETE + CLOSE |
+| A file deleted while a reference to it outlives the handle | HARD_LINK_CHANGE + CLOSE with the name, then FILE_DELETE + CLOSE with no name and a parent of 0 when the last reference closes. Seen once in our tests: a file stored in clusters, overwritten in place with a flush and deleted at once, the two records about 2.5 s apart; the same file deleted without the flush, or five seconds after it, gave the single FILE_DELETE + CLOSE with its name |
+| A write through a hard link's second name | the DATA_OVERWRITE records under the file's first name and that name's directory. Seen once in our tests |
+| `Remove-Item -Force` on a hidden file's second name | a BASIC_INFO_CHANGE pair (the attributes without the hidden bit) before the HARD_LINK_CHANGE + CLOSE. Seen once in our tests |
+| Attributes set to the value a file already has | no record. Seen once in our tests |
+| A file wiped by an overwrite tool that renames it many times before deleting it | the renames, then HARD_LINK_CHANGE + CLOSE, and no FILE_DELETE record up to the journal's end. Seen once in our tests; not read in the driver |
 | NTFS compression or an object id requested | refused by ReFS, no record |
 
 Setting the end of file to a smaller or equal size posts DATA_TRUNCATION, a larger one DATA_EXTEND, so even an empty file
@@ -180,8 +189,8 @@ An operation is identified by its combination of reason codes, not by a single f
 
 | Operation | USN signature |
 |-----------|---------------|
-| Rename (same directory) | Two records, RENAME_OLD_NAME (0x1000) with the old name, then RENAME_NEW_NAME (0x2000) with the new; same File ID **and** same Parent file ID, only the name differs |
-| Move (to another directory) | RENAME_OLD_NAME + RENAME_NEW_NAME; **same File ID**, but the **Parent file ID changes** (old directory → new directory) — the file's identity is preserved, only its location moves |
+| Rename (same directory) | Two records, RENAME_OLD_NAME (0x1000) with the old name, then RENAME_NEW_NAME (0x2000) with the new; same FileRef **and** same parent, only the name differs |
+| Move (to another directory) | RENAME_OLD_NAME + RENAME_NEW_NAME; **same FileRef**, but the **parent changes** (old directory → new directory) — the file's identity is preserved, only its location moves |
 | Sparse flag set | Basic info change (0x8000); file attributes change from 0x20 to 0x220 |
 | EFS encrypt/decrypt | Transient `EFS0.LOG` in system directory (OID 0x701); reason 0x40000 |
 | $RECYCLE.BIN creation | Not a deletion signal: on a test volume captured repeatedly, `$RECYCLE.BIN` is in the root from the first capture, before any file was deleted |
@@ -313,8 +322,8 @@ measured in labs):
 
 A mount where the journal's parameters (`$Max`) are missing or damaged gives a new id without a restart. The driver
 writes the journal position into the checkpoint with a shutdown, a volume-snapshot flush and the last checkpoint of a
-dismount; in our tests a shutdown, and taking the disk offline (which dismounted the volume), wrote it, so the next
-mount kept the id and the numbering.
+dismount; in our tests a shutdown, and usually taking the disk offline (which dismounted the volume), wrote it, so the
+next mount kept the id and the numbering.
 After a crash or a power loss the newest checkpoint has no position, and the next writable mount restamps the journal;
 an image taken while the volume was mounted can lack it too (in our tests a flush alone, with the disk online, did not write
 it either). After the first and the third case the earlier records stay in `$J` past the new journal's last record,
@@ -401,7 +410,7 @@ Available via `forefst.py <image> usn`:
 |------|-------------|
 | Default | An activity **summary** (record count, reason-code distribution, time span) |
 | `--list` (or `-v`) | The on-screen record list with reason codes and file names |
-| `--csv [FILE]` | Export as CSV (a file export also prints the summary stats) |
+| `--csv [FILE]` | Export as CSV (the activity summary is the text view's) |
 | `--json [FILE]` | Machine-readable JSON output |
 | `--info` | Journal metadata instead of records: the `$J` extents and declared lengths, `$Max`, the record count |
 | `--stats` | The activity summary (what bare `usn` shows) |
@@ -420,33 +429,32 @@ The `--csv` and `--json` exports share one field set (19 columns, in this order;
 | 3 | `Reason` | The reason flags' names (`FILE_CREATE\|CLOSE`) |
 | 4 | `ReasonHex` | The reason bitmask in hex |
 | 5 | `FileName` | The file or directory name the record carries (empty for a record that carries none) |
-| 6 | `IsDirectory` | `true` for a directory's record (FileID 0: a directory self-reference) |
-| 7 | `ObjectRef` | `HomeOID:FileID` — the same value as `files`' `ObjectRef` (a directory `OID:0x0`) |
-| 8 | `HomeOID` | The creation (home) directory for a file, unchanged by a move; the object's **own** OID for a directory |
-| 9 | `FileID` | The entry ordinal (lower half of the File ID); `0x0` for a directory |
-| 10 | `ParentOID` | The parent directory's OID when the record was written |
-| 11 | `FullPath` | The record's parent directory resolved **against the volume as it is in this image**, joined with the file name the record carries; one of the labels below in place of a parent that has no path. **Read the caution below before relying on it.** |
-| 12 | `FileAttributes` | The attribute names |
-| 13 | `FileAttributesHex` | The attribute word in hex |
-| 14 | `RecordLength` | The on-disk record length |
-| 15 | `SecurityId` | 0 on every ReFS record (see the layout above) |
-| 16 | `SourceInfo` | The USN source flags' names (`0x0` where none is recorded; see the layout above) |
-| 17 | `SourceInfoHex` | The same word in hex |
-| 18 | `ParentFileID` | The ordinal of the parent reference: 0 on ReFS (a parent is a directory, addressed as `OID:0`) |
+| 6 | `IsDirectory` | `true` when the record's own attributes carry the directory bit (0x10). A directory's file ordinal is 0; a record where the two disagree is counted and stated |
+| 7 | `FileRef` | `HomeOID:FileOrdinal` — the same value as `files`' `FileRef` (a directory `OID:0x0`) |
+| 8 | `WindowsFileId128` | The same reference in the long form Windows prints as a file ID: `0x` and 32 hex digits, the OID then the file ordinal, 16 digits each. Only another notation of `FileRef` |
+| 9 | `HomeOID` | The creation (home) directory for a file, unchanged by a move; empty for a directory, which is pointed to by its own OID (its `FileRef` is `OID:0x0`) |
+| 10 | `FileOrdinal` | The file ordinal (the second half of the FileRef); `0x0` for a directory |
+| 11 | `ParentOID` | The parent directory's OID when the record was written |
+| 12 | `ParentPathToday` | The path of the record's parent directory (`ParentOID`) **in the volume as it is in this image**, `.` for the root; one of the labels below in place of a parent that has no path. It is not joined to the file name. **Read the caution below before relying on it.** |
+| 13 | `FileAttributes` | The attribute names |
+| 14 | `FileAttributesHex` | The attribute word in hex |
+| 15 | `RecordLength` | The on-disk record length |
+| 16 | `SecurityId` | 0 on every ReFS record (see the layout above) |
+| 17 | `SourceInfo` | The USN source flags' names (`0x0` where none is recorded; see the layout above) |
+| 18 | `SourceInfoHex` | The same word in hex |
 | 19 | `StreamOffset` | Where the record lies in `$J`: its byte offset in the stream, in hex |
 
 `usn --info` checks a file's journal pointer only at the end of the journal: it compares the highest `LastUsn` the
 files hold with the last record, so a `LastUsn` inside the journal's range that names no record, or another object's
 record, draws no warning (after the restart described in the layout above, a few files of the lab volume point at another
 object's record and a few dozen at none). Before citing a file's `LastUsn` as its last journal event, find that USN in the
-export and check that the record's `ObjectRef` is the file's.
+export and check that the record's `FileRef` is the file's.
 
-### Caution: `FullPath` is resolved against the CURRENT volume, not against the moment of the event
+### Caution: `ParentPathToday` is resolved against the CURRENT volume, not against the moment of the event
 
-The journal is a historical record; the `FullPath` column is not. It is built by looking the record's
-`ParentOID` up in the directory tree **as that tree exists in the image being read**, and joining the
-result with the file name stored in the record. Two consequences follow, and both matter when the
-column is used as evidence:
+The journal is a historical record; the `ParentPathToday` column is not. It is built by looking the record's
+`ParentOID` up in the directory tree **as that tree exists in the image being read**. Two consequences follow,
+and both matter when the column is used as evidence:
 
 - **A parent that no longer exists cannot be resolved.** The column then shows `<oid 0x…>` — the
   directory's object is gone from the Object Table, so there is no path to give. On a real Windows
@@ -465,27 +473,28 @@ column is used as evidence:
   image; a few carry no name at all. How many of those parents were renamed or moved after the event was not measured. That path is
   where the parent is today, so it is where the event happened only if the
   parent was not renamed or moved since:
-- **A parent that was renamed or moved after the event resolves to its CURRENT location.** The row then
-  joins a present-day directory path to a historical file name, and the combination was never a real
-  path at any moment.
+- **A parent that was renamed or moved after the event resolves to its CURRENT location.** The column
+  then gives a path the directory did not have at the event. This is why the tool does not join it to the
+  record's name: a present-day directory path joined to a historical file name can be a path that never
+  existed at any moment.
 
-So `FullPath` gives where the file would be today, given where its parent is today, not where the file
-was when the event happened. For that, use `ParentOID` together with the journal's own record of
+So `ParentPathToday` gives where the parent is today, not where the file was when the event happened. For that, use `ParentOID` together with the journal's own record of
 directory creates, renames and deletes. Reconstructing the tree as it stood at event time is the correct
 method, and the tool does not do it yet. Rebuilt that way from the journal's own creates, renames and links, the path
 at event time was found for all but one logged operation of a generated volume whose workload log gives every path
 (measured once: one volume, one key). It needs a journal without a gap: a restart joins two numberings.
 
-Directories **do** get USN records: a directory self-reference has FileID 0, which is why `IsDirectory` reads
-`true`. `SecurityId` and `ParentFileID` are 0 on every ReFS record and are kept for the record layout's
-completeness; `SourceInfo` carries the source flags the record holds (see the layout above).
+Directories **do** get USN records: a directory's record carries the directory attribute, which `IsDirectory` reads, and
+its file ordinal is 0. `SecurityId` is 0 on every ReFS record and is kept for the record layout's completeness. The
+second half of the parent reference is 0 too (a parent is a directory, addressed by its OID), so the export carries
+`ParentOID` alone, and `usn` states it if a record holds another value; `SourceInfo` carries the source flags the record holds (see the layout above).
 
 ## Cross-references
 
 - [Directory Entries](directory_entries.md) — per-file LastUsn at value offset **0x68** of the embedded record (or of a split record's type-0x40 backing); value+0x58 holds FileSize; UsnJournalId at 0x70
 - [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) — per-file LastUsn at **$SI+0x40**, UsnJournalId at $SI+0x48 ($SI+0x30 is not a USN: in a file's record it holds a cached copy of the file size, and it is 0 in a directory's own row)
 - [System OIDs](system_oids.md) — OID 0x520 hosts the Change Journal file entry
-- [File IDs](../concepts/file_ids.md) — how the 128-bit File ID maps to a B+-tree location
+- [File references](../concepts/file_ids.md) — how the FileRef maps to a B+-tree location
 
 ## Evidence
 
@@ -499,13 +508,13 @@ and 23H2 drivers, the create path is read in the driver only. The `$Max` fields 
 corpus.
 
 The tool's journal records equal Windows' own exports (`fsutil usn readjournal`) field by field on every volume
-compared. The `USN_RECORD_V3` layout and the 128-bit File ID split (upper = the creation/home directory OID, lower =
+compared. The `USN_RECORD_V3` layout and the 128-bit reference's split (upper = the creation/home directory OID, lower =
 entry ordinal) are decoded from the disk across the corpus; the reason-code names are Microsoft's, and the codes
 are read from the records. That the upper half is the *creation* directory and is **frozen across rename and
-move** — while the Parent file ID at 0x18 follows the parent — is disk-proven on the cross-directory `RENAME_OLD_NAME`/`RENAME_NEW_NAME`
-pairs measured on v3.14 volumes (File ID unchanged in every case) and corroborated in the driver
-(`RefsMoveFile` migrates only the FileId-resolution index, never the stored reference). The record length range and the
-`pad8` rule are measured corpus-wide (driver minimum 80 (0x50), observed 80–408 B, 8-byte aligned). The
+move** — while the ParentFileReferenceNumber at 0x18 follows the parent — is disk-proven on the cross-directory `RENAME_OLD_NAME`/`RENAME_NEW_NAME`
+pairs measured on v3.14 volumes (FileRef unchanged in every case) and corroborated in the driver
+(`RefsMoveFile` migrates only the reverse index, never the stored reference). The record length's
+`pad8` rule is the driver's own arithmetic where it builds a record, and it holds on every record measured (minimum 80 (0x50), records of at least 408 B seen, 8-byte aligned). The
 USN ↔ `$SI+0x40` LastUsn link is both decompiled and disk-proven — on a real Windows installation's volume every in-window
 LastUsn of the current journal resolves to a `$J` record naming that file (after a restart at USN 0, stale
 pointers do not). Journal activation, the OID 0x520 Change Journal entry,
@@ -529,4 +538,4 @@ the claim register.
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
-<!-- findings: AP_CHJN_001, AP_CHJN_002, AP_CHJN_004, FS_OTBL_005, GN_ARCH_RA_002, MD_EFS_RA_001, MD_EFS_RA_002, MD_LK_RA_003, MD_LK_RA_004, MD_SF_RA_002, MD_SI_RA_013, MD_SI_RA_015, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_003, MD_USN_RA_004, MD_USN_RA_007, MD_USN_RA_008, MD_USN_RA_009, MD_USN_RA_010, MD_USN_SA_001, MD_USN_SA_003, MD_USN_SA_004, MD_USN_SA_005, MD_USN_SA_006, MD_USN_RA_011, MD_USN_RA_012 -->
+<!-- findings: AP_CHJN_001, AP_CHJN_002, AP_CHJN_004, FS_OTBL_005, GN_ARCH_RA_002, MD_EFS_RA_001, MD_EFS_RA_002, MD_LK_RA_003, MD_LK_RA_004, MD_SF_RA_002, MD_SI_RA_013, MD_SI_RA_015, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_003, MD_USN_RA_004, MD_USN_RA_007, MD_USN_RA_008, MD_USN_RA_009, MD_USN_RA_010, MD_USN_RA_011, MD_USN_RA_012, MD_USN_RA_016, MD_USN_RA_017, MD_USN_SA_001, MD_USN_SA_003, MD_USN_SA_004, MD_USN_SA_005, MD_USN_SA_006 -->

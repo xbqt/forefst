@@ -2,7 +2,7 @@
 # ----------------------------------------------------------------------------
 
 ── reparse  (173 objects, 247 names) — symlinks / junctions / WSL links ──
-  OBJECTREF        TAG                                      TARGET                                   PATH
+  FILEREF          TAG                                      TARGET                                   PATH
   0x778:0xa        0xa000000c (IO_REPARSE_TAG_SYMLINK)      r:\testintegrity\xbpt_foxtrot_india_714766.ini testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805/xbpt_symlink_gamma_582874.lnk
   0x76f:0x1c       0xa000000c (IO_REPARSE_TAG_SYMLINK)      r:\testintegrity\elvis_dir_log_202031\elvis_dir_record_340186\elvis_dir_gamma_109016\elvis_dir_config_541148\xbpt_index_zulu_828859.bak testintegrity/xbpt_symlink_hotel_632659.lnk
   0x76f:0x20       0xa000000c (IO_REPARSE_TAG_SYMLINK)      r:\testintegrity\xbpt_yankee_audit_433793.xml testintegrity/xbpt_symlink_output_831744.lnk

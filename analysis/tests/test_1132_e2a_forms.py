@@ -359,7 +359,8 @@ def test_k7_cluster_size_is_never_hex(outs):
 # K1, K9, K10, K14 (machine): identifiers, LCNs, offsets, flags and tags are lower-case 0x strings
 # ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-_HEX_KEY = re.compile(r"(?i)(^|_|[a-z])(oid|lcn|plcn|vlcn|vcn|offset|off|fileid|file_id|ref|securityid|security_id|"
+_HEX_KEY = re.compile(r"(?i)(^|_|[a-z])(oid|lcn|plcn|vlcn|vcn|offset|off|fileid|file_id|fileordinal|file_ordinal|fileid128|ref|"
+                      r"securityid|security_id|"
                       r"attrs|attributes|flags|tag|serial|signature|journalid|journal_id|lsn|mask|control|magic|"
                       r"checksum|cksum|hash|crc|stored|computed|marker)"   # N539 / N553 (d) (1.14.0): a checksum,
                                                                                  # a hash, a marker word
@@ -372,9 +373,11 @@ _NOT_HEX_KEY = re.compile(r"(?i)count|size|len|bytes|clusters|total|num|pct|name
 def test_k1_k9_k10_k14_control_the_key_rule():
     for k in ("oid", "HomeOID", "lcn", "checkpoint_used_lcn", "disk_offset", "file_attrs", "security_id",
               "SecurityId", "dir_oid", "reparse_tag", "control", "journal_id", "PageOffset",
-              "PrimaryChecksumStored", "ChecksumComputed", "sd_hash", "Marker"):
+              "PrimaryChecksumStored", "ChecksumComputed", "sd_hash", "Marker",
+              "FileOrdinal", "NextFileOrdinal", "ExternalFileOrdinal", "WindowsFileId128"):     # 1.15.0
         assert _HEX_KEY.search(k) and not _NOT_HEX_KEY.search(k), k
-    for k in ("file_size", "extent_count", "covered_clusters", "has_reparse", "pages_valid_sig", "data_len"):
+    for k in ("file_size", "extent_count", "covered_clusters", "has_reparse", "pages_valid_sig", "data_len",
+              "ParentOrdinalNonzeroCount", "DirectoryAttributeDisagreementCount"):               # 1.15.0
         assert not (_HEX_KEY.search(k) and not _NOT_HEX_KEY.search(k)), k
 
 
@@ -540,7 +543,7 @@ def _all_dicts(o):
 def test_k2_a_directorys_reference_is_oid_colon_0x0(outs):
     bad = []
     for fid, rec in _dir_records(outs):
-        for key in ("id", "ObjectRef", "object_ref", "file_ref"):
+        for key in ("id", "FileRef", "ObjectRef", "object_ref", "file_ref"):
             v = rec.get(key)
             if isinstance(v, str) and v and not re.fullmatch(r"0x[0-9a-f]+:0x0", v):
                 bad.append("%s %s=%r" % (fid, key, v))
@@ -587,7 +590,7 @@ def test_n167_the_bodyfile_inode_is_the_objectref_and_unique(outs):
     rows = [ln.split("|") for ln in out.splitlines() if ln.count("|") == 10]
     assert rows, "no bodyfile rows"
     bad = [r for r in rows if not re.fullmatch(r"0x[0-9a-f]+:0x[0-9a-f]+", r[2])]
-    assert not bad, "an inode that is not the ObjectRef: %r" % [r[1:4] for r in bad[:5]]
+    assert not bad, "an inode that is not the FileRef: %r" % [r[1:4] for r in bad[:5]]
     by_inode = {}
     for r in rows:
         by_inode.setdefault(r[2], set()).add(r[1])
@@ -595,7 +598,7 @@ def test_n167_the_bodyfile_inode_is_the_objectref_and_unique(outs):
     rc2, out2, err2 = outs["files-csv"]
     refs = {}
     for r in csv.DictReader(io.StringIO(out2)):
-        refs.setdefault(r.get("ObjectRef"), set()).add(r.get("FullPath"))
+        refs.setdefault(r.get("FileRef"), set()).add(r.get("FullPath"))
     clash = [i for i, names in by_inode.items() if len(names) > 1 and len(refs.get(i, ())) < len(names)]
     assert not clash, "an inode shared by different objects: %r" % clash[:5]
 
@@ -630,19 +633,22 @@ def test_k19_a_boolean_in_text_is_a_word(outs):
 _PADDED_HEX = re.compile(r"\b0x0[0-9a-f]+\b")
 # R4: the fixed-width words keep their width -- serial / journal id / LSN / raw FILETIME / log positions (16 digits),
 # signature / tag / format magic / NTSTATUS / CRC-32 (8), a 16-bit checksum (4, on a line naming the checksum), a byte
-# (2, in a byte listing or an `old -> new` byte change)
+# (2, in a byte listing or an `old -> new` byte change); 1.15.0: WindowsFileId128, the FileRef as Windows prints it
+# (32 digits: 16 of OID, 16 of file ordinal)
 _CKSUM_LINE = re.compile(r"(?i)checksum|cksum|stored|computed|crc")
 
 
 def _padded_ok(tok, line):
     n = len(tok) - 2
-    return n in (8, 16) or (n == 4 and _CKSUM_LINE.search(line)) or (n == 2 and "->" in line)
+    return n in (8, 16, 32) or (n == 4 and _CKSUM_LINE.search(line)) or (n == 2 and "->" in line)
 
 
 def test_r4_control_the_padding_scanner():
     assert [m.group(0) for m in _PADDED_HEX.finditer("  0   Object ID Table   0x02   0x10c08")] == ["0x02"]
     assert not _padded_ok("0x02", "  0   Object ID Table   0x02") and _padded_ok("0x0000000a", "tag 0x0000000a")
     assert _padded_ok("0x0a", "  0x14: 0x0a -> 0x0b") and not _padded_ok("0x00", "Signature   0x00   53 55 50 42")
+    assert _padded_ok("0x0000000000000743000000000000000b", "WindowsFileId128:   0x0000000000000743000000000000000b")
+    assert not _padded_ok("0x00000000000007430", "FileRef:   0x00000000000007430")          # 17 digits: no such word
 
 
 def test_r4_text_identifiers_offsets_and_flag_words_are_unpadded(outs):

@@ -66,8 +66,9 @@ def test_b9a_control_the_flag_is_off_when_the_backing_has_none(tmp_path):
 
 
 def _ref(d):
-    """The details record's reference -- ObjectRef (1.14.0), or the 1.13.1 key, so the REDs fail on the defect."""
-    return d.get("ObjectRef") or d.get("object_ref") or d.get("file_ref")
+    """The details record's reference -- FileRef (1.15.0), ObjectRef (1.14.x), or the 1.13.1 key, so the REDs fail on the
+    defect."""
+    return d.get("FileRef") or d.get("ObjectRef") or d.get("object_ref") or d.get("file_ref")
 
 
 def _backing_rows(*fids):
@@ -106,7 +107,7 @@ def test_b9c_case_sensitive_directory_each_spelling_is_its_own_file(tmp_path):
         pytest.skip("win11bidule.raw not in this tree")
     p = D._run(img, "files", "--csv")
     rows = {r["FullPath"]: r for r in csv.DictReader(io.StringIO(p[1]))}
-    want = {n: rows[n]["ObjectRef"] for n in ("tests/testdir/HI.txt", "tests/testdir/hi.txt")}
+    want = {n: rows[n]["FileRef"] for n in ("tests/testdir/HI.txt", "tests/testdir/hi.txt")}
     assert want["tests/testdir/HI.txt"] != want["tests/testdir/hi.txt"], want
     for n, ref in want.items():
         rc, out, err = D._run(img, "details", "/" + n, "--json")

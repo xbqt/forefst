@@ -4,7 +4,7 @@
           scan a status x recoverability table first, then one line per entry -- RECOVER, CREATED, NAME, FOUND IN --
           with the details under `-v` (`RC1D/G2/DRAFT_DELETED_VIEW_2026-11-11.md`, `RC1D/G2/DESIGN.md` section 3).
   N555    (b) a Trash row's key is the object's own reference {+0x00, +0x08} (two static readings,
-          `RC1D/G2/TRASH_KEY_READING_1.md` / `_2.md`; 3 of 3 deletions on disk), so its ObjectRef is
+          `RC1D/G2/TRASH_KEY_READING_1.md` / `_2.md`; 3 of 3 deletions on disk), so its FileRef is
           `<+0x08>:<+0x00>` -- a file's `<directory>:<ordinal>`, a directory's `<oid>:0x0`; 1.14.0-dev wrote
           `<+0x08>:0x0`, the file's DIRECTORY. (a) the walk's Trash set is empty at every caller, so its deleted mark
           (body file, `details`, `search`, `files`' "(N deleted)") never fired: removed.
@@ -34,8 +34,12 @@ _T, _S = D._T, D._S
 _row, _name_key, _file_value, _dir_value = D._row, D._name_key, D._file_value, D._dir_value
 _syn, _syn_csv, _ctx = D._syn, D._syn_csv, D._ctx
 
-_STATUSES = ("DELETED", "DELETED, OR RENAMED", "RENAMED", "SAME FILE, OTHER CREATION TIME", "STILL PRESENT")
-_TABLE_ROW = re.compile(r"^\s+(DELETED, OR RENAMED|DELETED|RENAMED|SAME FILE, OTHER CREATION TIME|STILL PRESENT)"
+# 1.15.0: the status words of the break (RENAMED is LIVE UNDER ANOTHER NAME OR PLACE; no comma in DELETED OR RENAMED);
+# the runs of this file ask for every row (`--with-live`, added by the shared runner: `D.with_live`)
+_LIVE_ELSEWHERE = "LIVE UNDER ANOTHER NAME OR PLACE"
+_STATUSES = ("DELETED", "DELETED OR RENAMED", _LIVE_ELSEWHERE, "SAME FILE, OTHER CREATION TIME", "STILL PRESENT")
+_TABLE_ROW = re.compile(r"^\s+(DELETED OR RENAMED|DELETED|LIVE UNDER ANOTHER NAME OR PLACE|"
+                        r"SAME FILE, OTHER CREATION TIME|STILL PRESENT)"
                         r"[^\d\n]*?((?:\s+\d+\*?){6})\s*$", re.M)
 
 
@@ -121,9 +125,9 @@ def test_g2_view_table_counts_every_status_by_what_can_be_recovered(vw):
     t, _ = _table(vw["out"])
     assert set(t) == set(_STATUSES), (t, _ctx(0, vw["out"]))
     assert t["DELETED"] == (0, 0, 1, 1, 0, 2), t
-    assert t["RENAMED"] == (0, 0, 0, 1, 0, 1), t
+    assert t[_LIVE_ELSEWHERE] == (0, 0, 0, 1, 0, 1), t
     assert t["STILL PRESENT"] == (0, 0, 0, 1, 0, 1), t
-    assert t["DELETED, OR RENAMED"] == t["SAME FILE, OTHER CREATION TIME"] == (0, 0, 0, 0, 0, 0), t
+    assert t["DELETED OR RENAMED"] == t["SAME FILE, OTHER CREATION TIME"] == (0, 0, 0, 0, 0, 0), t
 
 
 def test_g2_view_table_comes_before_the_entries_and_the_rollup_is_gone(vw):
@@ -151,7 +155,7 @@ def test_g2_view_one_line_per_entry_recover_created_name_found_in(vw):
 
 def test_g2_view_renamed_line_names_the_live_file(vw):
     """RENAMED: 'oldname' is live as 'newdir': the line says so after the name."""
-    n, lines = _status_section(vw["out"], "RENAMED")
+    n, lines = _status_section(vw["out"], _LIVE_ELSEWHERE)
     d = dict(_entries(lines))
     assert n == 1 and "oldname" in d, lines
     assert d["oldname"][0] == "directory" and d["oldname"][3].startswith("[now: newdir"), d
@@ -161,10 +165,11 @@ def test_g2_view_details_only_under_v(vw):
     """The default view prints no per-entry block ('Found in a page of', 'Recoverable:'), and a line that says what
     -v adds; `deleted -v` prints the table and every entry's block."""
     out, outv = vw["out"], vw["outv"]
-    assert "Found in a page of" not in out and "Recoverable:" not in out, _ctx(0, out)
+    assert "Found in a page of" not in out and "Content: " not in out, _ctx(0, out)
     assert re.search(r"^\s+-v: .*locator.*both times.*copies", out, re.M), _ctx(0, out)
     assert vw["rcv"] == 0 and "What was found, and what can be recovered" in outv, _ctx(vw["rcv"], outv, vw["errv"])
-    assert "Found in a page of: ." in outv and "Recoverable: directory entry" in outv, _ctx(0, outv)
+    assert "Found in a page of: ." in outv and "Content: not-applicable -- a directory holds no file data" in outv, \
+        _ctx(0, outv)
 
 
 def test_g2_view_no_recover_line_when_nothing_holds_content(vw):
@@ -181,14 +186,15 @@ def test_g2_footer_makes_no_seconds_claim(vw):
 def test_g2_view_columns_cover_every_verdict():
     """Each verdict `_deleted_recoverability` returns lands in one column of the table: inline bytes (a live file's
     starred), a carve, metadata only, a directory, empty."""
-    want = {"recoverable_inline": 0, "live_file_inline": 0, "extent_backed": 1, "map_not_carveable": 2,
+    want = {"recoverable_inline": 0, "inline_not_whole": 0, "live_file_inline": 0, "extent_backed": 1,
+            "extent_in_live": 2, "map_not_carveable": 2,
             "metadata_only": 2, "content_zero_or_absent": 2, "live_file_map": 2, "fragment_only": 2, "directory": 3,
-            "empty": 4, "empty_symlink": 4}
+            "empty": 4, "empty_symlink": 4}                # 1.15.0: a row that is not whole; clusters live files hold
     assert F._VIEW_COLUMN == want, F._VIEW_COLUMN
     assert F._VIEW_STARRED == {"live_file_inline"}, F._VIEW_STARRED
 
 
-# ═══ N555 (b): the Trash row's ObjectRef ═════════════════════════════════════════════════════════════════════
+# ═══ N555 (b): the Trash row's FileRef ═════════════════════════════════════════════════════════════════════
 
 def _trash_vol(tmp_path, key):
     v = D.DirVol()
@@ -207,25 +213,25 @@ def _trash_text(out):
     (struct.pack("<QQ", 0, 0x705), "0x705:0x0"),          # a directory: {0, its own OID} (both readings)
 ])
 def test_g2_trash_row_object_ref_is_the_objects_reference(tmp_path, key, ref):
-    """The text and the CSV give the Trash row's ObjectRef as `<+0x08>:<+0x00>` (not `<+0x08>:0x0`, nor 'OID')."""
+    """The text and the CSV give the Trash row's FileRef as `<+0x08>:<+0x00>` (not `<+0x08>:0x0`, nor 'OID')."""
     path = _trash_vol(tmp_path, key)
     rc, out, err = _syn(path, "deleted", "--trash")
     keyline = [ln for ln in _trash_text(out).splitlines() if ln.strip().startswith("Key (")]
-    assert rc == 0 and len(keyline) == 1 and ("(ObjectRef %s)" % ref) in keyline[0] and "(OID " not in keyline[0], \
+    assert rc == 0 and len(keyline) == 1 and ("(FileRef %s)" % ref) in keyline[0] and "(OID " not in keyline[0], \
         _ctx(rc, out, err)
     rc, out, err, rows = _syn_csv(path, "deleted", "--no-slack")
-    tr = [r for r in rows if r["RecoverySource"] == "Trash table"]
-    assert len(tr) == 1 and tr[0]["ObjectRef"] == ref and tr[0]["RawKey"] == key.hex(), (tr, _ctx(rc, out, err))
+    tr = [r for r in rows if r["FoundIn"] == "Trash table"]
+    assert len(tr) == 1 and tr[0]["FileRef"] == ref and tr[0]["RawKey"] == key.hex(), (tr, _ctx(rc, out, err))
 
 
 def test_g2_trash_row_with_another_key_length_has_no_object_ref(tmp_path):
-    """A key that is not 16 bytes is not a reference: no ObjectRef, the raw key kept."""
+    """A key that is not 16 bytes is not a reference: no FileRef, the raw key kept."""
     key = struct.pack("<QI", 2, 0x70B)
     path = _trash_vol(tmp_path, key)
     rc, out, err, rows = _syn_csv(path, "deleted", "--no-slack")
     tt = _trash_text(out)
-    tr = [r for r in rows if r["RecoverySource"] == "Trash table"]
-    assert rc == 0 and "ObjectRef" not in tt and len(tr) == 1 and tr[0]["ObjectRef"] == "" \
+    tr = [r for r in rows if r["FoundIn"] == "Trash table"]
+    assert rc == 0 and "FileRef" not in tt and len(tr) == 1 and tr[0]["FileRef"] == "" \
         and tr[0]["RawKey"] == key.hex(), (tt, tr)
 
 
@@ -296,7 +302,7 @@ def _dvol(tmp_path, dirs):
 def test_g2_view_renamed_line_carries_each_fact_it_has(vw):
     """Review 2: a RENAMED entry whose own times differ from the live file's gives both facts after the name -- the
     live name, then the times that differ."""
-    _, lines = _status_section(vw["out"], "RENAMED")
+    _, lines = _status_section(vw["out"], _LIVE_ELSEWHERE)
     d = dict(_entries(lines))
     assert d["oldname"][3] == "[now: newdir]  [earlier version: Created, Modified, Changed, Accessed differ]", d
 

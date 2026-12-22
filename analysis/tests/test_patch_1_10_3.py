@@ -20,15 +20,17 @@ def test_zeroed_inline_region_is_not_recovered_content():
     """
     assert "content_zero_or_absent" in F._RECOVER_LABEL, "the outcome must exist as its own verdict"
 
-    src = inspect.getsource(F._deleted_recoverability)
+    # 1.15.0: the verdict's body is `_deleted_recoverability_core` (the wrapper adds the earlier-version note), and
+    # the grade word is `Content` (`_CONTENT_OF`: exact / best-effort / none / not-applicable; `Reliability` is gone)
+    src = inspect.getsource(F._deleted_recoverability_core)
     # the guard must sit BEFORE the recoverable_inline return, or it can never fire
     guard = src.index("not any(decoded)")
-    inline = src.index('return ("recoverable_inline"')
+    inline = src.index('"recoverable_inline", label, decoded)')
     assert guard < inline, "the empty-content guard must precede the recoverable_inline verdict"
 
-    assert F._RELIABILITY.get("content_zero_or_absent") != "EXACT", \
-        "a remnant with no content must never be reported as EXACT"
-    assert F._RELIABILITY.get("recoverable_inline") == "EXACT"
+    assert F._CONTENT_OF.get("content_zero_or_absent") == "none", \
+        "a remnant with no content must never be reported as exact"
+    assert F._CONTENT_OF.get("recoverable_inline") == "exact"
 
 
 def test_content_zero_or_absent_label_states_the_ambiguity():

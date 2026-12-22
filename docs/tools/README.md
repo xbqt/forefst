@@ -39,14 +39,14 @@ How forefst is built, and which driver behaviour each step follows: [Internals](
 | **Change history** | `usn` ([USN Journal](../structures/usn_journal.md)) · `mlog` ([MLog](../structures/mlog.md)) · `timeline` ([Artifact Timeline](../concepts/artifact_timeline.md)) · `timestomp` ([Timestomping Detection](../concepts/timestomp_detection.md)) |
 | **Recovery & content** | `extract` · `deleted` ([Deletion Recovery](../concepts/deletion_recovery.md)) · `recyclebin` (`$RECYCLE.BIN` `$I` metadata) · `snapshots` ([Snapshots](../concepts/snapshots_versioning.md)) · `dataruns` |
 | **Security & metadata** | `security` ([Security Descriptors](../structures/security_descriptors.md)) · `reparse` ([Reparse Points](../structures/reparse_points.md)) · `integrity` ([Integrity Streams](../concepts/integrity_streams.md)) · `export` · `verify-bundle` (check an `export metadata` bundle) |
-| **Structures** | `structure boot` ([VBR](../structures/vbr.md)) · `supb` ([SUPB](../structures/supb.md)) · `chkp` ([CHKP](../structures/chkp.md)) · `containers` ([Container Table](../structures/container_table.md)) · `objects` ([Object Table](../structures/object_table.md)) · `schema` ([Schema Table](../structures/schema_table.md)) · `parentchild` ([Parent-Child](../structures/parent_child_table.md)) · `allocators` ([allocators](../structures/allocators.md)) · `upcase` ([Upcase](../structures/upcase_table.md)) · `heat` ([heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30)) · `all` |
+| **Structures** | `structure boot` ([VBR](../structures/vbr.md)) · `supb` ([SUPB](../structures/supb.md)) · `chkp` ([CHKP](../structures/chkp.md)) · `containers` ([Container Table](../structures/container_table.md)) · `objects` ([Object Table](../structures/object_table.md)) · `schema` ([Schema Table](../structures/schema_table.md)) · `parentchild` ([Parent-Child](../structures/parent_child_table.md)) · `allocators` ([allocators](../structures/allocators.md)) · `upcase` ([Upcase](../structures/upcase_table.md)) · `heat` ([heat engine table](../structures/heat_engine_table.md)) · `all` |
 
-`details` addresses a file by path or by its FileRef (`--id HomeOID:FileID`), and a directory or system object by path
+`details` addresses a file by path or by its FileRef (`--id HomeOID:FileOrdinal`), and a directory or system object by path
 or OID.
 
 Per-subcommand flags and examples are on the [forefst.py](forefst.md) page, or from the tool's built-in `--help`
 (`forefst.py <image> <cmd> --help`). What the tools do not read or do not
-check in this release, with what to do: [Known issues in 1.14.3](known_issues.md). What a script that reads their
+check in this release, with what to do: [Known issues in 1.15.0](known_issues.md). What a script that reads their
 output must change from one release to the next: [Migrating between releases](migration.md).
 
 ## Constraints and provenance
@@ -62,8 +62,9 @@ What they write:
 
 Work on a copy of the evidence regardless.
 
-They are exercised across the same corpus the reference rests on. Every release runs a fixed set of commands on every
-image of that corpus (129 disk images for 1.14.3):
+They are exercised across the same corpus the reference rests on. Each release runs a fixed set of commands on a tier
+of that corpus (61 disk images for 1.15.0: the medium tier and the largest Windows system volume), and every form of
+every command on eight small images. The fixed set:
 
 - 49 `forefst.py` command lines (the `files` listings, `summary`, `deleted`, the USN and MLog commands, `timeline`,
   `timestomp`, `integrity`, 13 `structure` forms and others, most in text and JSON) and 4 of the archived

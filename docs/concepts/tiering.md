@@ -66,7 +66,7 @@ disk). Physical placement is carried out through the
 selects is the per-container scheme described under [Compression](compression.md).
 
 The heat engine's own record on the volume is the
-[heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30) (OID 0x30): its I/O metrics in
+[heat engine table](../structures/heat_engine_table.md) (OID 0x30): its I/O metrics in
 10-minute generations, per container. It is written even on a volume formatted with heat gathering disabled, so that
 setting does not tell whether the table holds generations.
 
@@ -103,7 +103,7 @@ can report Fast/Slow Tier data while not yet writing any heat schema on disk.
 | `fsutil refsinfo` Fast/Slow Tier Fill % | **v3.7** | `fsutil refsinfo` (behavioral) |
 | `fsutil refsinfo` Fast/Slow Tier Rate | **v3.7** | `fsutil refsinfo` (behavioral) |
 | Heat Engine persistence schema `0xe130` | **v3.10** | schema `0xe130` (driver and disk) |
-| `CmsVolumeHeatEngine` class in driver | v3.14 (Windows 11 24H2) and the first three Insider builds; absent from Windows 10 1803 | driver class |
+| `CmsVolumeHeatEngine` class in driver | the v3.10 era: in the Windows 11 23H2 driver, in 24H2 and the first three Insider builds; absent from Windows 10 1803, Windows 11 21H2 and 22H2 | driver class |
 
 The `fsutil` (behavioral) tier rows are single-mount observations; the **v3.7** first-appearance rests on a single
 v3.7 image, so treat that boundary as indicative rather than firm. The schema/class rows (`0xe130`,
@@ -117,7 +117,7 @@ Insider-only subsystem.
 ## Tooling
 
 The whole-volume tier state is exposed by Windows on a live mount. On the disk, the `0xe130` rows are the
-[heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30) (OID 0x30), which holds generations on
+[heat engine table](../structures/heat_engine_table.md) (OID 0x30), which holds generations on
 most volumes of 3.10 and later; `forefst.py <image> structure heat` lists them, and no other command reads
 them.
 
@@ -143,7 +143,7 @@ For offline images the parseable signals are the presence of schema `0xe130` in 
 - [Driver Architecture](architecture.md) — where `CmsVolumeHeatEngine` sits in the three-tier (`Cms*`) engine; its method counts per build are on [Driver Interface](driver_architecture.md)
 - [Schema Table](../structures/schema_table.md) — registration of schema `0xe130`
 - [Volume Information](../structures/volume_info.md) — `$VOLUME_INFORMATION` flag `0x200` (heat gathering disabled)
-- [Heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30) — OID 0x30, the heat engine's I/O metrics by generation
+- [Heat engine table](../structures/heat_engine_table.md) — OID 0x30, the heat engine's I/O metrics by generation
 - [Version Detection](version_detection.md) — using schema and `fsutil`-field presence to bound format age
 
 ## Evidence

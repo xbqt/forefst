@@ -41,10 +41,14 @@ Kept only here.
 Was:
 
 >   volume (26100.9444): on a CRC64 volume, 1 (CRC-32C) with 4 KiB clusters and 2 (CRC64) with larger ones. Read as one u32 with
+>   `+0x38`, an integrity stream on a 4 KiB-cluster CRC64 volume gives 0x10002; no corpus volume holds an integrity stream on 64 KiB
+>   clusters, so the CRC64 case is the driver's alone.
 
 Now:
 
 >   volume (Windows 11 24H2): on a CRC64 volume, 1 (CRC-32C) with 4 KiB clusters and 2 (CRC64) with larger ones. Read as one u32 with
+>   `+0x38`, an integrity stream on a 4 KiB-cluster CRC64 volume gives 0x10002. On a 64 KiB-cluster volume the value was not read
+>   (the rows of an integrity stream there carry four checksums per cluster: [Extent records](../structures/extent_descriptors.md)).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -148,9 +152,6 @@ Now:
 
 >   it encrypts a stream and clears it when it decrypts it (read in Windows 11 24H2 and
 >   the first Insider build); the Windows 10 1803 driver keeps the word before the sizes.
->
-> The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
-> off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -675,9 +676,6 @@ Now:
 >
 > - Every snapshot entry in our tests (> 100) is in an embedded record's name-row value, with `val[0x02] = 0x1C00`; no other 0xB0
 >   row carries bit 0x0400. Bit 0x1000 is also on extent-backed ADS rows, ~99 % of them on files with no snapshot entry.
->
-> The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
-> off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
 Kept only here.
 
@@ -719,7 +717,7 @@ Now:
 > | 0x48 | 8 | UsnJournalId | a FILETIME identifying the journal instance the file's LastUsn belongs to |
 > | **0x50** | **4** | **ReparseTagLow16** | **the reparse tag's low 16 bits** (from 3.10, the packed EA size: see [Differences between versions](#differences-between-versions)) |
 > | 0x54 | 4 | ReparseTag | `IO_REPARSE_TAG_*` (0 if none) |
-> | **0x58** | **8** | **NextFileId** | **non-zero on every 3.4 record: a file's record holds its own id, and a directory's own row holds the directory's counter, as the Windows 10 driver writes it: the next id to give** (see [NextFileId ordinal](#nextfileid-ordinal)) |
+> | **0x58** | **8** | **NextFileOrdinal** | **non-zero on every 3.4 record: a file's record holds its own ordinal, and a directory's own row holds the directory's counter, as the Windows 10 driver writes it: the next ordinal to give** (see [NextFileOrdinal](#nextfileordinal)) |
 > | **0x60** | **8** | **Reference ordinal** | **the ordinal of the file's own FileRef when a move left the record outside that reference's directory, else 0. A 3.4 volume has no hard-link support, so a moved record stays embedded and carries its reference here** |
 > | **0x68** | **8** | **Reference directory** | **the directory of that FileRef (where the file was created), set with 0x60, else 0. The file's identity is (0x68 : 0x60) when set** |
 > | **0x70** | **4** | **HardLinkCount** | **1 on every 3.4 record: the format has no hard links and no type-0x40 backings, and the 3.4 driver (Windows 10 1803) writes a constant 1: it keeps no link count** |
@@ -1129,7 +1127,7 @@ Was:
 
 Now:
 
-> - The File ID was unchanged across every real cross-directory move measured.
+> - The FileRef was unchanged across every real cross-directory move measured.
 
 Kept only here.
 
@@ -1555,8 +1553,8 @@ Now:
 > the Windows 11 23H2 and 24H2 drivers (not by 22H2 or older, which write no heat-engine code), each set to its default
 > when it is 0, together with the settings word at `0xD0`. The volume's I/O-metrics control code can change the three
 > (within bounds: the window 3,600 to 1,814,400 seconds, 5 to 50 records, a generation of 10 to 3,600 seconds); a value
-> of 0 means the default. The heat engine keeps window / generation generations of metrics in its table
-> ([System OIDs](../structures/system_oids.md)).
+> of 0 means the default. The heat engine keeps as many generations of metrics as the window holds, the window divided
+> by the generation length (720 with the defaults), in its table ([Heat Engine Table](../structures/heat_engine_table.md)).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -1939,13 +1937,15 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+>   B+-tree node-slack scan over the **live pages only** (the pages the tree walk already reads). It recovers the
 >   common in-tree deletions in seconds on a small volume and in minutes on a large one (209 s on the 60 GiB Windows
 >   Insider boot volume of the corpus).
 
 Now:
 
->   common in-tree deletions in seconds on a small volume and in minutes on a large one (a few minutes on a 60 GiB Windows
->   system volume).
+>   B+-tree node-slack scan over the **live pages only** (the pages the tree walk already reads), and reads every live
+>   file's extent map once to say where a deleted file's clusters are now. It recovers the common in-tree deletions;
+>   on a large volume it takes minutes.
 
 Kept only here.
 
@@ -1957,7 +1957,8 @@ Was:
 
 Now:
 
-> | `deleted` (default), `--trash`, `--no-slack`, `--orphans`, `--search`, `--csv`/`--json` | **Fast** — seconds on small volumes; a few minutes on a 60 GiB system volume | Only pages the tree walk already touches |
+> | `--trash`, `--no-slack`, `--orphans`, `--search`, `--csv`/`--json`, `--rows` | **Fast** | Only pages the tree walk already touches |
+> | `deleted` (default) | **Moderate** | The pages the tree walk touches, and every live file's extent map once |
 
 Kept only here.
 
@@ -1969,7 +1970,7 @@ Was:
 
 Now:
 
-> | `--full`, `--scan-pages` | **Slow**, with the volume's size — measured on this project's host: seconds on volumes up to 8 GiB, a few minutes on 60 GiB ones, **25.5 min on a 2 TiB volume** (about 1.44 GB/s); about 3.2 h projected for 15 TiB | Every cluster on the volume, looking for orphan `MSB+` pages |
+> | `--full`, `--scan-pages` | **Slow**, with the volume's size and its number of directories (each directory's root page is checked) — measured on this project's host: seconds on volumes up to 8 GiB, about 9 min of processing besides the reading on a 60 GiB Windows system volume with tens of thousands of directories, **25.5 min on a mostly empty 2 TiB volume** (about 1.44 GB/s); about 3.2 h projected for 15 TiB | Every cluster on the volume, looking for orphan `MSB+` pages |
 
 Kept only here.
 
@@ -2745,7 +2746,7 @@ Was:
 Now:
 
 >   count. Over the backings measured it reads greater than 1 on **most of them**, and it equals
->   the number of size-matched names for that `(home, file_id, size)` on **nearly every one**.
+>   the number of size-matched names for that `(home, ordinal, size)` on **nearly every one**.
 
 Kept only here.
 
@@ -2820,7 +2821,7 @@ Was:
 
 Now:
 
-> `fsutil` counts them. In name rows `$SI+0x70` is never above 1; in backings it is above 1
+> `fsutil` counts them. In name rows `$SI+0x70` was never above 1 on the volumes measured; in backings it is above 1
 > on most rows. The size-matched resolution was validated by an independent oracle reading each name's
 
 Kept only here.
@@ -2909,10 +2910,14 @@ Also kept in: the source the text names, where it names one.
 
 Was:
 
+> and the containers instead, and standard Windows APIs (including `fsutil`) do not expose them (`refsutil compression
+> /q` does). [Compression](compression.md) decodes the parameter record and the algorithm numbers (LZ4 / ZSTD / LZ4QAT
 > on the 26100 drivers; 17134 numbers other codecs).
 
 Now:
 
+> and the containers instead; `refsutil compression /q` reports them (whether other Windows tools do was not examined
+> here). [Compression](compression.md) decodes the parameter record and the algorithm numbers (LZ4 / ZSTD / LZ4QAT
 > on the Windows 11 24H2 drivers; Windows 10 1803 numbers other codecs).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -2973,24 +2978,16 @@ Was:
 
 > - The NTFS side is measured on the corpus's two NTFS volumes (`win11ntfstestmftecmd`, `win11ntfs`) with a minimal
 >   reader: MFT records of 1,024 bytes, each with valid update-sequence fixups (1,567 and 786 records); MFT entry 9 is
-
-Now:
-
-> - The NTFS side is measured on two NTFS volumes with a minimal
->   reader: MFT records of 1,024 bytes, each with valid update-sequence fixups; MFT entry 9 is
-
-Kept only here.
-
----
-
-Was:
-
+>   `$Secure`, with the `$SDS` stream and the `$SDH` / `$SII` indexes; a user file's record could hold at most 716 to
 >   721 bytes of data inline; the journal's 9,088 records are all `USN_RECORD_V2`, each with a 64-bit reference (a
 >   48-bit record number and a 16-bit sequence); 225 and 132 in-use records carry a sequence number above 1 (an NTFS
 
 Now:
 
->   721 bytes of data inline; the journal's records are all `USN_RECORD_V2`, each with a 64-bit reference (a
+> - The NTFS side is measured on two NTFS volumes with a minimal
+>   reader: MFT records of 1,024 bytes, each with valid update-sequence fixups; MFT entry 9 is
+>   `$Secure`, with the `$SDS` stream and the `$SDH` / `$SII` indexes; a user file's record held up to at least 716 bytes
+>   of data inline (716 and 721 on the two volumes); the journal's records are all `USN_RECORD_V2`, each with a 64-bit reference (a
 >   48-bit record number and a 16-bit sequence); hundreds of in-use records carry a sequence number above 1 (an NTFS
 
 Kept only here.
@@ -3099,7 +3096,8 @@ Was:
 
 Now:
 
-> untouched) and on the volumes measured, where the highest value equals the checkpoint's own log position.
+> untouched) and on the clean volumes measured, where the highest value equals the checkpoint's own log position (a volume
+> that was not dismounted can carry higher values).
 
 Kept only here.
 
@@ -3691,7 +3689,7 @@ Was:
 
 Now:
 
-> | `CmsVolumeHeatEngine` class in driver | v3.14 (Windows 11 24H2) and the first three Insider builds; absent from Windows 10 1803 | driver class |
+> | `CmsVolumeHeatEngine` class in driver | the v3.10 era: in the Windows 11 23H2 driver, in 24H2 and the first three Insider builds; absent from Windows 10 1803, Windows 11 21H2 and 22H2 | driver class |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -3720,7 +3718,7 @@ Was:
 
 Now:
 
-> [heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30) (OID 0x30), which holds generations on
+> [heat engine table](../structures/heat_engine_table.md) (OID 0x30), which holds generations on
 > most volumes of 3.10 and later; `forefst.py <image> structure heat` lists them, and no other command reads
 > them.
 
@@ -5137,11 +5135,13 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> | 0xA0 | 4 | flags word | `0x07` on a v3.4-format volume, `0x0F` from v3.7 on — version-keyed, not constant (its bits below) |
 > | 0xA4 | 2 | format | ReFS 3.14 (refs.sys 26100 and Insider): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (refs.sys 17134): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX |
 
 Now:
 
-> | 0xA4 | 2 | format | ReFS 3.14 (Windows 11 24H2): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX. **Windows Insider:** the 3.14 values |
+> | 0xA0 | 4 | flags word | `0x07` on a v3.4-format volume, `0x0F` from v3.7 on and on a volume upgraded from 3.4 once its allocation counts have moved to the allocator — not constant (its bits below) |
+> | 0xA4 | 2 | format | ReFS 3.14 (Windows 11 24H2): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT. **Windows Insider:** the 3.14 values. 0 on every 3.4 to 3.10 volume measured: the Windows 10 1803 driver keeps no compression parameters in this root data (its codec table numbers 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX), and the Windows 11 21H2, 22H2 and 23H2 drivers were not read for it |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5214,6 +5214,8 @@ Was:
 > | 0x60 | 8 | Allocated size (u64) | Roundup-to-cluster on most rows; inline byte count for tiny files. A cached copy like 0x58, and stale with it: `wpndatabase.db-wal` on `winsider` carries 3,211,264 against a stream of 3,271,312 bytes, whose own allocation — and the extent map — is 3,276,800. While the copy is current it is the file's allocation, and it can be **below the file size** on a sparse file, which counts only the clusters it has allocated (53 embedded rows over 117 images, every one carrying the sparse attribute). Neither allocation field of the `$DATA` record reproduces it alone — it follows the disk allocation on a sparse file and the total allocation where blocks are shared ([extent records](extent_descriptors.md)). |
 > | 0x68 | 8 | LastUsn (u64) | File's last USN = virtual byte offset of its most recent `$UsnJrnl:$J` record (OID 0x520). 0 if the journal is inactive. This (offset 0x68) is the per-file USN. |
 > | 0x70 | 8 | UsnJournalId (u64) | The id of the change journal the file's LastUsn belongs to: the journal instance's id, which can change (`fsutil usn createjournal` over an existing journal keeps it; `deletejournal` then `createjournal` gives a new one, the new journal's creation time); 0 when no journal has recorded a change to the file. |
+> | 0x78 | 8 | PackedEaSize / ReparseTag (2 x u32) | `$SI+0x50` and `$SI+0x54` |
+> | 0x80 | 8 | NextFileId (u64) | In a file's record, the file's own ordinal, assigned by its directory at creation: the low half of its 128-bit file id (`$SI+0x58`) |
 
 Now:
 
@@ -5221,6 +5223,8 @@ Now:
 > | 0x60 | 8 | Allocated size (u64) | Roundup-to-cluster on most rows; inline byte count for tiny files. A cached copy like 0x58, and stale with it: on an actively-appended file it can carry less than the stream's own allocation (and its extent map). While the copy is current it is the file's allocation, and it can be **below the file size** on a sparse file, which counts only the clusters it has allocated (every such row measured carries the sparse attribute). Neither allocation field of the `$DATA` record reproduces it alone — it follows the disk allocation on a sparse file and the total allocation where blocks are shared ([extent records](extent_descriptors.md)). |
 > | 0x68 | 8 | LastUsn (u64) | File's last USN = virtual byte offset of its last `$UsnJrnl:$J` record that carries CLOSE and not FILE_DELETE (the Change Journal file in the FS Metadata directory, OID 0x520), for a file closed when the volume was captured. 0 if the journal is inactive. This (offset 0x68) is the per-file USN. |
 > | 0x70 | 8 | UsnJournalId (u64) | The id of the change journal the file's LastUsn belongs to: the journal's id, which can change ([USN journal](usn_journal.md#why-the-numbering-restarts-or-the-id-changes)): `fsutil usn createjournal` over an existing journal keeps it; `deletejournal` then `createjournal` gives a new one, the new journal's creation time; a mount whose checkpoint carries no journal position gives a new one, the mount's time. 0 when no journal has recorded a change to the file. |
+> | 0x78 | 8 | PackedEaSize / ReparseTag (2 x u32) | `$SI+0x50` and `$SI+0x54`: at 0x78 the packed EA size on a row written by a 3.10 or 3.14 driver, the reparse tag's low 16 bits on a row written by a 3.4 to 3.9 driver (decide per row: [Standard Information](../attributes/STANDARD_INFORMATION.md)); at 0x7C the reparse tag |
+> | 0x80 | 8 | NextFileOrdinal (u64) | In a file's record, the file's own ordinal, assigned by its directory at creation: the second half of its FileRef (`$SI+0x58`) |
 
 Kept only here.
 
@@ -5253,23 +5257,15 @@ Kept only here.
 Was:
 
 > - **84 bytes** when a 26100 or Insider driver wrote it on a volume of format 3.9 or later, and on the corpus's volumes
-
-Now:
-
-> - **84 bytes** when a Windows 11 24H2 driver or the first or third Insider build wrote it on a volume of format 3.9
->   or later, and on the corpus's volumes
-
-Also kept in: driver_register.md (the builds read); the master's per-build notes.
-
----
-
-Was:
-
+>   formatted at 3.10 or later;
 > - **72 bytes** when a 26100 or Insider driver wrote it below 3.9, and on the corpus's volumes formatted at 3.4, 3.7 and
+>   3.9 by their own drivers. The entry keeps that size after an upgrade, so an upgraded volume holds both sizes (see
+>   [Key flags](#key-flags)).
 
 Now:
 
-> - **72 bytes** when a Windows 11 24H2 driver or the first or third Insider build wrote it below 3.9, and on the corpus's volumes formatted at 3.4, 3.7 and
+> Its size, 84 or 72 bytes, is set when the entry is written, by the writing driver and the volume's format at that
+> moment, and kept after an upgrade, so an upgraded volume holds both sizes (the rule is under [Key flags](#key-flags)).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -5291,12 +5287,12 @@ Now:
 >
 > The same rows as the 84-byte form up to 0x47; the entry ends there, with no EA size.
 >
-> **72-byte form** (72 bytes; format 3.4 to 3.9):
+> **72-byte form** (72 bytes; written by the drivers of formats 3.4 to 3.9, and by the Windows 11 24H2 driver below 3.9):
 >
 > | Offset | Size | Field | Description |
 > |--------|------|-------|-------------|
-> | 0x00 | 8 | Child ordinal (u64) | 0 in a directory's entry (a directory is identified by its OID at 0x08). In a file's entry, the file's per-directory ordinal (`$SI+0x58` of its record), shared by all hard-link names of one file and never reused within its home directory. The same value recurs in sibling directories, so alone it is **not a globally-unique FileId**: pair it with value+0x08. It also keys the type-0x40 backing record. See [Hard links](#hard-links). |
-> | 0x08 | 8 | Home-dir backref (u64) | In a directory's entry, the directory's own OID. In a file's entry, the OID of the directory the file was **first created in** — not necessarily its current parent. Frozen for the life of the object: it is unchanged by a rename or a move to another directory, and is shared by every hard-link name of the file. Together with value+0x00 it is the file's `(HomeOID, FileID)` identity (see [File IDs](../concepts/file_ids.md)). |
+> | 0x00 | 8 | Child ordinal (u64) | 0 in a directory's entry (a directory is identified by its OID at 0x08). In a file's entry, the file's per-directory ordinal (`$SI+0x58` of its record), shared by all hard-link names of one file and never reused within its home directory. The same value recurs in sibling directories, so alone it is **not a globally-unique identity**: pair it with value+0x08. It also keys the type-0x40 backing record. See [Hard links](#hard-links). |
+> | 0x08 | 8 | HomeOID, or a directory's own OID (u64) | In a directory's entry, the directory's own OID. In a file's entry, the OID of the directory the file was **first created in** — not necessarily its current parent. Frozen for the life of the object: it is unchanged by a rename or a move to another directory, and is shared by every hard-link name of the file. Together with value+0x00 it is the file's `(HomeOID, FileOrdinal)` identity (see [File references](../concepts/file_ids.md)). |
 > | 0x10 | 8 | Creation time | FILETIME |
 > | 0x18 | 8 | Modification time | FILETIME |
 > | 0x20 | 8 | Metadata change time | FILETIME |
@@ -5610,11 +5606,13 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> next record at the next generation's block 0), and when a log is begun to follow an earlier one, which keeps the
 > offset (`MlLogOpenLog`; refs.sys 26100.9818). So a generation is not a count of laps: on one sample volume
 
 Now:
 
-> offset (`MlLogOpenLog`; Windows 11 24H2). So a generation is not a count of laps: on one sample volume
+> next record at the next generation's block 0), and when a writable mount opens the log (`MlLogOpenLog`; Windows 11 24H2):
+> the new generation keeps the offset. So a generation is not a count of laps: on one sample volume
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6081,9 +6079,9 @@ Was:
 
 Now:
 
-> A **rename or a permanent delete carries no time of its own**: the object's new `$SI` follows as a *separate*
-> `$SI` update (a redo 0x04 record of the same object) in the **next** log record, and its times are read through that
-> record's own value offsets. Do not read them at a fixed offset of the next block: the entry header is 8 bytes longer
+> A **rename or a move carries no time of its own moment**: its own records hold the object's earlier times, and the
+> object's new `$SI` follows as a *separate* `$SI` update (a redo 0x04 record of the same object) in a transaction
+> after it, whose times are read through that record's own value offsets. A **permanent delete** carries no time. Do not read them at a fixed offset of the next block: the entry header is 8 bytes longer
 > on logs an Insider build wrote, so the same offset lands on another of the four times there (on Created instead of
 > Modified). Checked against the change journal, in our tests, on logs written by Windows 10 and 11 (the 56-byte entry
 > header) and on logs an Insider build wrote.
@@ -6333,7 +6331,7 @@ Was:
 
 Now:
 
-> | `RefsGetNextFileIdFromObjectTable` | Reads a directory's 8-byte Object-Table payload — its next file id — through `MsGetObjectRecordPayload` (Windows 11 24H2). |
+> | `RefsGetNextFileIdFromObjectTable` | Reads a directory's 8-byte Object-Table payload — its next file ordinal — through `MsGetObjectRecordPayload` (Windows 11 24H2; the repair path). At open the driver reads the payload from format 3.11, and the directory's own-row `$SI+0x58` below it. |
 > | `UpdateObjectTableWorker` | Writes a changed table's new root reference and root data into its Object Table row, during the checkpoint's tree update (`UpdateBoundTrees` → `CommitBoundSetUpdate` on Windows 11 24H2; on Windows 10 1803 through `PrepareBoundSetUpdate` → `UpdateObjectTableForBoundSet` → `UpdateObjectTable`). |
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
@@ -6607,8 +6605,9 @@ Now:
 
 > - An object created under an older format keeps its old id until **a mount that is not write-protected** opens it on a
 >   volume of format 3.6 or later. The driver then moves its table to the current id: it rewrites the id, or re-keys the
->   table's rows when the key format changed, and it writes no time (read on the Windows 11 24H2 driver; in our tests the converted directories kept their times and their rows'
->   values byte for byte, and listing a directory converted that directory but not the directories listed in it). Only the new
+>   table's rows when the key format changed. The re-key writes no time (read on the Windows 11 24H2 driver; in our tests the converted directories kept their times and their rows'
+>   values byte for byte, and listing a directory converted that directory but not the directories listed in it); the
+>   id rewrite was not read for times. Only the new
 >   root page's checkpoint clock and, while the log holds it, the conversion's log record date it. In the driver's code
 >   (read on Windows 11 24H2 and the first Insider build; not tested on a write-protected device), a mount of a device
 >   that answers "write-protected" (a write blocker that does so, for example) converts nothing; by that reading a
@@ -6716,11 +6715,30 @@ Also kept in: the source the text names, where it names one.
 
 Was:
 
+> Present from v3.10 onwards. The driver creates it at mount when it is absent, so an upgraded volume gets it at its
+> first mount by a 3.10 or later driver. It is the table in which the driver's heat engine (`CmsVolumeHeatEngine`) keeps
+> its I/O metrics, one generation at a time: a generation is opened every 600 seconds by default and kept when the volume
+> had I/O in it, and a dismount closes one more. At most 720 generations are kept (five days of 10-minute generations);
+> the oldest are trimmed.
+>
+> | Row | Size | Content |
+> |-----|------|---------|
+> | Key | 16 bytes | The value's first 16 bytes: the generation's time (FILETIME), then the u64 below |
+> | Generation totals | 80 bytes | Two per generation: +0x08 is 0 or 1 (the driver's read/write type), then seven 64-bit totals |
+> | Container metrics | 44 bytes | One per container and direction with I/O: +0x08 is the container number × 2 plus the read/write bit, then two counters and a 32-bit map |
+>
+> The table's root data holds the number of generations (u32 at +0x04).
+>
+> **What it tells.** The generation times record when the volume had I/O: on a volume mounted for hours they step by
+> 600 seconds, and a mount of a few minutes leaves about one generation. Each container row says which
+> part of the volume had I/O in that generation. The one volume measured that was formatted with heat gathering
 > disabled holds generations too (3). The table can be empty: it holds no generation on 16 of the 112 corpus volumes of 3.10 and later. Not
+> decoded: what the counters and the map count, and which read/write value is which.
 
 Now:
 
-> disabled holds generations too (3). The table can be empty: it holds no generation on some volumes of 3.10 and later. Not
+> Present from v3.10 onwards: the table in which the driver's heat engine keeps its I/O metrics, one generation at a
+> time. Its rows, its root data and what it tells are on its own page: [Heat Engine Table](heat_engine_table.md).
 
 Kept only here.
 
@@ -6740,13 +6758,14 @@ Also kept in: driver_register.md (the builds read); the master's per-build notes
 
 Was:
 
+> The heat engine table (OID 0x30) is read in the driver's heat engine (`CmsVolumeHeatEngine::Initialize`, `Persist`,
 > `TrimPersistedEntries`, on every symbolled 26100 and Insider build held) and measured on all 112 corpus volumes of 3.10 and
 > later: schema 0xe130 at its root, two total rows per generation, the generation count in its root data, and 600-second
+> steps on the volumes mounted for hours.
 
 Now:
 
-> `TrimPersistedEntries`, in Windows 11 24H2 and the first three Insider builds) and measured on every test volume of 3.10 and
-> later: schema 0xe130 at its root, two total rows per generation, the generation count in its root data, and 600-second
+> The heat engine table (OID 0x30): see [Heat Engine Table](heat_engine_table.md).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6772,11 +6791,15 @@ Also kept in: the source the text names, where it names one.
 
 Was:
 
+> Otherwise `RefsDeleteAllMinstoreStreams` and `RefsDeleteObject` delete it in place, in the same transaction (the
 > Windows 11 driver, refs.sys 26100 and Insider; the ReFS 3.4 driver reparents through another routine, whose
+> condition is not read).
 
 Now:
 
-> Windows 11 driver, Windows 11 24H2 and the first Insider build; the ReFS 3.4 driver reparents through another routine, whose
+> Otherwise `RefsDeleteAllMinstoreStreams` and `RefsDeleteObject` delete it in place, in the same transaction
+> (Windows 11 24H2 and the first Insider build; the ReFS 3.4 driver reparents through another routine, whose condition
+> is not read).
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 
@@ -6988,23 +7011,17 @@ Was:
 
 > move** — while the Parent file ID at 0x18 follows the parent — is disk-proven on 1,858 cross-directory `RENAME_OLD_NAME`/`RENAME_NEW_NAME`
 > pairs across nine v3.14 volumes (File ID unchanged in every case) and corroborated in the driver
-
-Now:
-
-> move** — while the Parent file ID at 0x18 follows the parent — is disk-proven on the cross-directory `RENAME_OLD_NAME`/`RENAME_NEW_NAME`
-> pairs measured on v3.14 volumes (File ID unchanged in every case) and corroborated in the driver
-
-Kept only here.
-
----
-
-Was:
-
+> (`RefsMoveFile` migrates only the FileId-resolution index, never the stored reference). The record length range and the
+> `pad8` rule are measured corpus-wide (driver minimum 80 (0x50), observed 80–408 B, 8-byte aligned). The
 > USN ↔ `$SI+0x40` LastUsn link is both decompiled and disk-proven — on `winsider` 13,550 of 13,550 in-window
 > LastUsns of the current journal resolve to a `$J` record naming that file (after a restart at USN 0, stale
 
 Now:
 
+> move** — while the ParentFileReferenceNumber at 0x18 follows the parent — is disk-proven on the cross-directory `RENAME_OLD_NAME`/`RENAME_NEW_NAME`
+> pairs measured on v3.14 volumes (FileRef unchanged in every case) and corroborated in the driver
+> (`RefsMoveFile` migrates only the reverse index, never the stored reference). The record length's
+> `pad8` rule is the driver's own arithmetic where it builds a record, and it holds on every record measured (minimum 80 (0x50), records of at least 408 B seen, 8-byte aligned). The
 > USN ↔ `$SI+0x40` LastUsn link is both decompiled and disk-proven — on a real Windows installation's volume every in-window
 > LastUsn of the current journal resolves to a `$J` record naming that file (after a restart at USN 0, stale
 
@@ -7072,7 +7089,7 @@ Now:
 > The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 > off these pages, in the project's records: `analysis/site_values.md` in the repository.
 >
-> <!-- findings: AP_CHJN_001, AP_CHJN_002, AP_CHJN_004, FS_OTBL_005, GN_ARCH_RA_002, MD_EFS_RA_001, MD_EFS_RA_002, MD_LK_RA_003, MD_LK_RA_004, MD_SF_RA_002, MD_SI_RA_013, MD_SI_RA_015, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_003, MD_USN_RA_004, MD_USN_RA_007, MD_USN_RA_008, MD_USN_RA_009, MD_USN_RA_010, MD_USN_SA_001, MD_USN_SA_003, MD_USN_SA_004, MD_USN_SA_005, MD_USN_SA_006, MD_USN_RA_011, MD_USN_RA_012 -->
+> <!-- findings: AP_CHJN_001, AP_CHJN_002, AP_CHJN_004, FS_OTBL_005, GN_ARCH_RA_002, MD_EFS_RA_001, MD_EFS_RA_002, MD_LK_RA_003, MD_LK_RA_004, MD_SF_RA_002, MD_SI_RA_013, MD_SI_RA_015, MD_USN_RA_001, MD_USN_RA_002, MD_USN_RA_003, MD_USN_RA_004, MD_USN_RA_007, MD_USN_RA_008, MD_USN_RA_009, MD_USN_RA_010, MD_USN_RA_011, MD_USN_RA_012, MD_USN_RA_016, MD_USN_RA_017, MD_USN_SA_001, MD_USN_SA_003, MD_USN_SA_004, MD_USN_SA_005, MD_USN_SA_006 -->
 >
 
 Also kept in: the source the text names, where it names one.
@@ -7295,15 +7312,20 @@ Kept only here.
 Was:
 
 >   (`RedoDeleteTable` — opcode 0x0f, and 0x2d on Insider 29683 — shown `(object table destroyed)`). A row is a whole
+>   log payload, so the destroyed table is not necessarily the directory or file the row names, and a move in the same
+>   payload as a table deletion is labelled `DELETE`. A name removed with no new name for it is `ENTRY_REMOVE`
 
 Now:
 
 >   (`RedoDeleteTable` — opcode 0x0f, and 0x2d on the third and fourth Insider builds — shown `(object table destroyed)`)
 >   and the table is not rebuilt at its place in the same transaction. On a volume upgraded to ReFS 3.14, refs.sys
 >   rebuilds an old object's table with new keys and a new schema id when a mount that is not write-protected opens
->   it: that payload is `TABLE_REKEYED` (`object table rebuilt in place, schema 0x190 → 0x1f0`), and the object is
+>   it: that row is `TABLE_REKEYED` (`object table rebuilt in place, schema 0x190 → 0x1f0`), and the object is
 >   not deleted. Its time is the latest time of its other records, or none: the rebuild writes the object's data back
->   with its earlier times, which do not date the row (a row left with no time is not on the timeline). A row is a whole
+>   with its earlier times, which do not date the row. A `DELETE` row shows the entry its transaction removes: the
+>   deleted name, in its directory. It has no time of its own (`TimeBefore` and `TimeAfter` give the two times around
+>   it), and a row that holds a table deletion and a move or rename is labelled `DELETE`, the pair named after
+>   `also`. A name removed with no new name for it is `ENTRY_REMOVE`
 
 Also kept in: driver_register.md (the builds read); the master's per-build notes.
 

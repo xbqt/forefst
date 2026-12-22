@@ -53,8 +53,8 @@ Body file format (Sleuthkit/mactime compatible):
 """
 
 from __future__ import annotations
-import argparse, atexit, bisect, collections, copy, csv, datetime, errno, hashlib, io, json, os, re, shutil, socket, \
-    struct, sys, tempfile, textwrap
+import argparse, array, atexit, bisect, collections, copy, csv, datetime, errno, hashlib, io, json, os, re, shutil, \
+    socket, struct, sys, tempfile, textwrap
 
 # ─── Shared utilities (formerly in refs_common.py) ───────────────────
 SECTOR = 512
@@ -310,7 +310,7 @@ def validate_image(path, die_fn=None, partition_start=None):
 
 # ─── Constants ────────────────────────────────────────────────────────
 PROG = "forefst"
-VERSION = "1.14.3"
+VERSION = "1.15.0"
 # Phase 3 (4.D): directory walks default to FULL depth (no artificial cap); `--depth N` overrides. The real
 # recursion depth equals the actual directory nesting (ReFS trees are shallow — tens of levels), so this
 # constant is never the binding limit; it just means "don't truncate". main() also raises the interpreter
@@ -350,7 +350,7 @@ FILE_ATTR_SIMPLE = {
 
 # Canonical well-known SID name table (richer BUILTIN\ form) — refsanalysis imports this and
 # deleted its own copy. Names are the authoritative BUILTIN\/mandatory-level/app-package
-# strings (previously only in refsanalysis); surfacing them enriches forefst's OwnerSid.
+# strings (previously only in refsanalysis); surfacing them enriches forefst's OwnerSID.
 WELL_KNOWN_SIDS = {
     "S-1-0-0": "Nobody", "S-1-1-0": "Everyone", "S-1-2-0": "LOCAL",
     "S-1-3-0": "CREATOR OWNER", "S-1-3-1": "CREATOR GROUP",
@@ -449,6 +449,26 @@ def ft_iso(ft):
     except OverflowError:
         return "0x%016x" % ft
     return dt.strftime("%Y-%m-%dT%H:%M:%S") + ".%07dZ" % (ft % 10 ** 7)
+
+
+def iso_ft(text):
+    """`ft_iso`'s inverse: the FILETIME of a time in the tool's own form (`2026-05-16T16:55:20.9805996Z`, or the raw
+    `0x%016x` of a value past 9999); 0 for an empty value or a text that is not in that form."""
+    t = str(text or "").strip()
+    if t.startswith("0x"):
+        try:
+            return int(t, 16)
+        except ValueError:
+            return 0
+    m = re.match(r"^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)\.(\d{7})Z$", t)
+    if not m:
+        return 0
+    y, mo, d, h, mi, sec, frac = (int(x) for x in m.groups())
+    try:
+        whole = datetime.datetime(y, mo, d, h, mi, sec) - _FT_EPOCH_1601
+    except ValueError:
+        return 0
+    return (whole.days * 86400 + whole.seconds) * 10 ** 7 + frac
 
 
 def ft_text(ft):
@@ -554,15 +574,14 @@ def timestomp_intrinsic_flags(create, modify, change, access,
     """Intrinsic ($SI-only) timestamp-anomaly indicators for one file.
 
     Returns a list of short flag strings. These are SUGGESTIVE, not proof. The
-    metadata-change time ($SI+0x10) is an ordinary timestamp, but the high-level
-    APIs timestomp tools usually use (Win32 SetFileTime, PowerShell, .NET) expose
-    only Creation/Write/Access — NOT the change time — so after such a stomp the FS
-    leaves the change time at the real write moment while B/M/A are back-dated:
-    `change >> max(create, modify)` (CHANGE_LATE) is the tell. This is a heuristic
-    against common tooling, NOT tamper-proof: the change time CAN be set via the
-    native NtSetInformationFile(FILE_BASIC_INFORMATION.ChangeTime) or a raw-disk
-    edit, which defeats CHANGE_LATE. Also trips on a creation-time-preserving copy
-    (robocopy /COPY:T, restore) or a legitimate late rename/ACL change on an aged
+    metadata-change time ($SI+0x10) is an ordinary timestamp. After the time-setting
+    calls the labs made (.NET property setters, PowerShell; each set Created,
+    Modified or Accessed), the change time held the moment of the call (E171), while
+    B/M/A were back-dated: `change >> max(create, modify)` (CHANGE_LATE) is the tell
+    for such a call. A heuristic, NOT tamper-proof: a tool that sets the change time
+    too, or a raw-disk edit, defeats CHANGE_LATE (FEATURES_1.15 section 15.1: no
+    statement about an API no lab traced). Also trips on a copy or restore that keeps
+    the creation time, or a legitimate late rename/ACL change on an aged
     file. Corroborate with the USN journal (`timestomp` reads it).
 
     B4 (1.14.0, PLAN section 7.4): no signal compares Created with the volume's modify time ($VOLUME_INFORMATION
@@ -683,7 +702,7 @@ def parse_sid(data, offset):
     sub_count = data[offset + 1]
     # A structurally valid SID has revision == 1 (SID_REVISION) and <= 15 sub-authorities
     # (SID_MAX_SUB_AUTHORITIES). Reject impossible values so a corrupt SD can't emit a fake
-    # 'S-88-...' into the OwnerSid column (review E13). reference_table FS_SECD_RA_001: all SDs revision=1.
+    # 'S-88-...' into the OwnerSID column (review E13). reference_table FS_SECD_RA_001: all SDs revision=1.
     if revision != 1 or sub_count > 15: return "(invalid)", 0
     authority = int.from_bytes(data[offset+2:offset+8], "big")
     sid_len = 8 + sub_count * 4
@@ -1055,7 +1074,7 @@ def _say_boot_sector_copy(rec):
     k = (rec.get("key"), t)
     if k not in _BOOT_SECTOR_SAID:
         _BOOT_SECTOR_SAID.add(k)
-        print("[%s] WARNING: %s." % (PROG, t), file=sys.stderr)
+        _eprint("finding", "boot sector copy", "[%s] WARNING: %s." % (PROG, t))
     if t not in _findings(_BOOT_SECTOR_FINDING):
         _finding(_BOOT_SECTOR_FINDING, t)
 
@@ -1360,8 +1379,8 @@ def _say_volume_truncation(f, ps, cs):
     if key in _TRUNCATION_SAID:
         return
     _TRUNCATION_SAID.add(key)
-    print("[%s] note: %s" % (PROG, volume_truncation_text(ext["image_end"], ext["volume_end"],
-                                                          len(ext["backup_supb_missing"]))), file=sys.stderr)
+    _eprint("note", "image truncated", "[%s] note: %s" % (PROG, volume_truncation_text(ext["image_end"], ext["volume_end"],
+                                                          len(ext["backup_supb_missing"]))))
 
 
 def _supb_backup_lcns(f, ps, cs):
@@ -1646,10 +1665,10 @@ def parse_supb(f, ps, cs, say=True):
                                    tried=[(c[0], _supb_tried_text(c[1], c[2])) for c in _cands[1:] if not c[2]["ok"]])
             _how = _supb_backup_how(_v["cksum_ok"], _v["ckname"], _v["sig_ok"])
             if say:
-                print("[%s] WARNING: the primary superblock (SUPB) at LCN 0x%x (offset 0x%x) is not usable (%s); "
+                _eprint("finding", "superblock copy", "[%s] WARNING: the primary superblock (SUPB) at LCN 0x%x (offset 0x%x) is not usable (%s); "
                       "the volume is read from the backup copy at LCN 0x%x (offset 0x%x), %s%s."
                       % (PROG, SUPB_LCN, ps + SUPB_LCN * cs, _why, _lcn, ps + _lcn * cs, _how,
-                         "; " + _rank if _rank else ""), file=sys.stderr)
+                         "; " + _rank if _rank else ""))
             data = _alt
             _read_lcn, _read_v = _lcn, _v
         else:
@@ -1694,14 +1713,14 @@ def parse_supb(f, ps, cs, say=True):
             if _text not in _view_findings(_SUPB_NONE_VERIFIES):          # N426: once per view
                 _finding(_SUPB_NONE_VERIFIES, _text)
             if say:
-                print("[%s] WARNING: %s" % (PROG, _text), file=sys.stderr)
+                _eprint("finding", "superblock copy", "[%s] WARNING: %s" % (PROG, _text))
     if _read_lcn == SUPB_LCN and _read_v["ok"] and not _read_v["sig_ok"] and say:
         # C2-1 (decision 47: "if you can read it, read it and output clearly that something is wrong"): the primary
         # passes every test refs.sys makes, so it is read as refs.sys reads it; its missing signature is said (exit
         # unchanged; the redundancy list calls it damaged). A backup read after a fallback is said by the fallback.
-        print("[%s] WARNING: the primary superblock (SUPB) at LCN 0x%x (offset 0x%x) carries no SUPB signature (its first "
+        _eprint("finding", "superblock copy", "[%s] WARNING: the primary superblock (SUPB) at LCN 0x%x (offset 0x%x) carries no SUPB signature (its first "
               "bytes are %r) but passes refs.sys's superblock tests: it is read, as refs.sys reads it."
-              % (PROG, SUPB_LCN, ps + SUPB_LCN * cs, bytes(data[:4])), file=sys.stderr)
+              % (PROG, SUPB_LCN, ps + SUPB_LCN * cs, bytes(data[:4])))
     if _read_v["cksum_ok"] is None:
         # Decision 27.3 (N238 / decision 22): the copy the volume is read from cannot be verified (a checksum type this
         # tool does not know, or none declared). Every command exits 2, as for a checkpoint copy in use that cannot be
@@ -1713,15 +1732,14 @@ def parse_supb(f, ps, cs, say=True):
         if _text not in _view_findings(_SUPB_UNVERIFIED):                 # N426: once per view
             _finding(_SUPB_UNVERIFIED, _text)
         if _read_lcn == SUPB_LCN and say:
-            print("[%s] WARNING: %s" % (PROG, _text), file=sys.stderr)
+            _eprint("finding", "superblock copy", "[%s] WARNING: %s" % (PROG, _text))
     off = le32(data, 0x70); cnt = le32(data, 0x74)
     # review E9: clamp the on-disk count (doc: always 2). A fuzzed/corrupt cnt (e.g. 0xFFFFFFFF) would build a
     # multi-billion-entry list and hang; also bound to the page so an out-of-range off can't over-read.
     if cnt > 8 or off + cnt * 8 > len(data):
         safe = max(0, min(cnt, 8, (len(data) - off) // 8 if off < len(data) else 0))
         if say:   # N346 (1.14.0): a caller that says it itself (refsanalysis `supb`) passes say=False -- it was said twice
-            print(f"[{PROG}] WARNING: SUPB checkpoint-ref count {cnt} implausible (doc=2); clamped to {safe}",
-                  file=sys.stderr)
+            _eprint("note", "superblock", f"[{PROG}] WARNING: SUPB checkpoint-ref count {cnt} implausible (doc=2); clamped to {safe}")
         cnt = safe
     return [le64(data, off + i * 8) for i in range(cnt)]
 
@@ -1748,7 +1766,7 @@ def parse_chkp(f, ps, cs, lcn):
     # review E9: clamp a fuzzed count (13 on every record read); 32 is a bound of this tool, not a field of the record (E159:
     # +0x8C is the length of a 32-byte area). A fuzzed count would loop billions of times.
     if root_count > 32:
-        print(f"[{PROG}] WARNING: CHKP root count {root_count} implausible (doc=13, cap=32); clamped to 32", file=sys.stderr)
+        _eprint("note", "checkpoint", f"[{PROG}] WARNING: CHKP root count {root_count} implausible (doc=13, cap=32); clamped to 32")
         root_count = 32
     olb = le32(raw, 0x94) if indirect else 0x94
     roots = []
@@ -3377,7 +3395,7 @@ class Translator:
                       "it is read linearly from the container's start, while refs.sys refuses such an address, so what "
                       "is read there may not be the volume's" % (cid, _off, _row["length"]))
                 _finding("container translation", _t)
-                print("[%s] WARNING: %s." % (PROG, _t), file=sys.stderr)
+                _eprint("finding", "container translation", "[%s] WARNING: %s." % (PROG, _t))
             return self.map[cid] + _off
         # Below the first container id the volume is not containerised: ids start at 2 (E74), so
         # keys 0 and 1 are never in the table and an address there is ALREADY physical. Identity is
@@ -3418,14 +3436,32 @@ def _warn_translator(tr):
     if tr is None or not getattr(tr, "misses", 0) or getattr(tr, "_warned", False):
         return
     tr._warned = True
+    _eprint("note", "container mapping", f"[{PROG}] WARNING:{_translator_text(tr)}")
+
+
+def _translator_text(tr):
+    """The caveat's sentence for a translator with misses (`_warn_translator` prints it at exit; `_statements` lists
+    it in a document written before)."""
     _img = getattr(tr, "_image", "")
     _where = f" [{_img}]" if _img else ""
     # N548 (1.14.0): the cause the bytes show -- over a bundle that does not carry the Container Table's page, that
     _cause = ("the Container Table is not carried by this bundle" if getattr(tr, "ct_absent", False) else
               "corrupt/truncated container table")
-    print(f"[{PROG}] WARNING:{_where} {tr.misses} VLCN(s) had no container mapping — output may be incomplete "
-          f"({_cause}).", file=sys.stderr)
+    return f"{_where} {tr.misses} VLCN(s) had no container mapping — output may be incomplete ({_cause})."
 
+# 1.15.0 (the statements): registered first, so it runs last -- the fixed line is the last line on stderr
+atexit.register(lambda: _incomplete_line())
+
+
+def _supb_fell_back_said():
+    """At exit: the volume was read from a backup superblock (exit 2) and no line said so -- a command that reads the
+    superblock itself (`structure supb`) shows it in its table only. Said once, in the exit rule's words."""
+    if (_SUPB_FELL_BACK and not _SUPB_FELL_BACK.get("none_valid")
+            and not any(k == "finding" and tp == "superblock copy" for k, tp, _x in _SAID)):
+        _eprint("finding", "superblock copy", "[%s] WARNING: %s." % (PROG, _supb_fell_back_text(_SUPB_FELL_BACK)))
+
+
+atexit.register(lambda: _supb_fell_back_said())
 atexit.register(lambda: [_warn_translator(t) for t in _ALL_TRS])
 # Skipped work is reported at exit whatever the command did, for the same reason as the
 # translator caveat above: an incomplete answer must not look like a complete one.
@@ -3433,8 +3469,8 @@ def _defer_summary():
     """One line if any content path declined. Separate from the skip summary: a SKIP is work not done,
     a DEFERRAL is an answer deliberately withheld, and a reader needs to tell them apart."""
     if _DEFERRALS:
-        print(f"[{PROG}] {len(_DEFERRALS)} stream(s) were DECLINED rather than reassembled; "
-              f"no bytes were written for them.", file=sys.stderr)
+        _eprint("incomplete", "declined streams", f"[{PROG}] {len(_DEFERRALS)} stream(s) were DECLINED rather than reassembled; "
+              f"no bytes were written for them.")
 
 
 atexit.register(lambda: _skip_summary())
@@ -3591,20 +3627,32 @@ def _walk_damage_summary():
     if not _walk_damage_count() or _WALK_DAMAGE_REPORTED:
         return
     _WALK_DAMAGE_REPORTED.append(True)
-    # N336 widened: the number recorded, not the list's length (which stops at 500); the lines below are examples.
-    # N368: the number of DISTINCT pages (a page met by two walks counts once)
+    _cov = _walk_damage_all_covered()
+    _kt = ("finding", "metadata pages not read, second copy read") if _cov else ("incomplete", "metadata pages not read")
+    _eprint(_kt[0], _kt[1], f"[{PROG}] WARNING: {_walk_damage_head(_cov)}")
+    for line in _walk_damage_lines():
+        _eprint(_kt[0], _kt[1], f"[{PROG}]          {line}")
+
+
+def _walk_damage_all_covered():
+    """P5 (1.14.3): whether every page not read is a failed copy's whose second copy was read in full -- the copy's
+    name ("OID 0x541") then, else None."""
     _pages = getattr(_WALK_DAMAGE, "pages", None) or {}
     _by = sorted({_WALK_DAMAGE_COVERED[k] for k in _pages if k in _WALK_DAMAGE_COVERED})
-    if _pages and len(_by) == 1 and all(k in _WALK_DAMAGE_COVERED for k in _pages):
-        # P5 (1.14.3): every page not read is a failed copy's whose second copy was read in full
-        print(f"[{PROG}] WARNING: {_walk_damage_pages()} metadata page(s) could not be read; the listing above is "
-              f"complete as the second copy ({_by[0]}) holds it:", file=sys.stderr)
-    else:
-        print(f"[{PROG}] WARNING: {_walk_damage_pages()} metadata page(s) could not be read. Any count, "
-              f"listing or verdict above is INCOMPLETE — rows stored only on those pages are missing and "
-              f"their absence is NOT evidence they do not exist:", file=sys.stderr)
-    for line in _walk_damage_lines():
-        print(f"[{PROG}]          {line}", file=sys.stderr)
+    return _by[0] if _pages and len(_by) == 1 and all(k in _WALK_DAMAGE_COVERED for k in _pages) else None
+
+
+def _walk_damage_head(covered):
+    """The first line of the closing warning on pages not read (`_walk_damage_summary`), which is also the statement
+    the JSON documents carry (`_statements`): one wording.
+    N336 widened: the number recorded, not the list's length (which stops at 500); the lines after it are examples.
+    N368: the number of DISTINCT pages (a page met by two walks counts once)."""
+    if covered:
+        return (f"{_walk_damage_pages()} metadata page(s) could not be read; the listing above is "
+                f"complete as the second copy ({covered}) holds it:")
+    return (f"{_walk_damage_pages()} metadata page(s) could not be read. Any count, "
+            f"listing or verdict above is INCOMPLETE — rows stored only on those pages are missing and "
+            f"their absence is NOT evidence they do not exist:")
 
 
 # The damage kind of a page in a hole, by its `_image_hole_state` word (`_walk`; `integrity`'s page check, N368)
@@ -3782,9 +3830,18 @@ def verify_object_root(oid, data):
         return True
     if not any(data):
         # N132: no hole check is made here, so no claim about the cause: the page reads as all zeros
-        _finding("root page absent",
-                 "the root page of object 0x%x reads as all zeros, so it does not match the digest the Object "
+        _text = ("the root page of object 0x%x reads as all zeros, so it does not match the digest the Object "
                  "Table recorded for it" % oid)
+        _n = _finding("root page absent", _text, said=True)
+        # 1.15.0 (the statements): said where it is recorded -- the first eight, then one line; it was recorded
+        # (exit 2, and listed in a JSON document) and printed nowhere
+        if _n <= 8:
+            _eprint("finding", "root page absent", "[%s] WARNING: %s." % (PROG, _text))
+        else:
+            _say("finding", "root page absent", _text)
+            if _n == 9:
+                print("[%s] WARNING: more root pages read as all zeros; a JSON document lists each." % PROG,
+                      file=sys.stderr)
         _OBJ_ROOT_FAILED.add(oid)
         return True
     n = _finding("page-reference mismatch",
@@ -3792,8 +3849,8 @@ def verify_object_root(oid, data):
                  "for it - it has been ALTERED since that digest was written" % oid)
     _OBJ_ROOT_FAILED.add(oid)
     if n <= 3:
-        print("[%s] WARNING: metadata page for object 0x%x does not match its recorded checksum — "
-              "the page has been altered since the checksum was written." % (PROG, oid), file=sys.stderr)
+        _eprint("finding", "page-reference mismatch", "[%s] WARNING: metadata page for object 0x%x does not match its recorded checksum — "
+              "the page has been altered since the checksum was written." % (PROG, oid))
     return False
 
 
@@ -3918,7 +3975,7 @@ def required_structure_missing(key, obj_map=None, prog=None, pair=None):
                 % (name, where))
     if st is None:
         _finding("required structure", text)
-    print("[%s] WARNING: %s." % (prog or PROG, text), file=sys.stderr)
+    _eprint("finding", "required structure", "[%s] WARNING: %s." % (prog or PROG, text))
     return 2
 
 
@@ -3931,7 +3988,7 @@ def object_lookup_undetermined(obj_map, oid, prog=None):
     why = object_absent_reason(obj_map, oid)
     if why is None:
         return None
-    print("%s: OID 0x%x: not determined: %s" % (prog or PROG, oid, why), file=sys.stderr)
+    _eprint("incomplete", "object lookup", "%s: OID 0x%x: not determined: %s" % (prog or PROG, oid, why))
     return 2
 
 
@@ -4058,7 +4115,7 @@ def build_security_map(f, ps, cs, tr, obj_map):
 
 # ─── E-6 (1.14.0): `files --cow-before OLD` -- the comparison of two images of one volume ─────────────────────────
 # The maintainer's answer (2026-10-29): with `--cow-before OLD`, `files` outputs the comparison of the two images, not
-# the listing -- one row per object that differs, by ObjectRef (created / removed / changed, with the fields that
+# the listing -- one row per object that differs, by FileRef (created / removed / changed, with the fields that
 # differ, before and after); the two images must be of one volume (the superblock's volume GUID); an object is said
 # created or removed only when both walks are complete (a missing object of an incomplete walk may sit on a page that
 # was not read). 1.13.1 appended the changed DIRECTORIES of the earlier image to the current listing as
@@ -4067,7 +4124,7 @@ def build_security_map(f, ps, cs, tr, obj_map):
 COW_FIELDS = ["FullPath", "FileSize", "AllocatedSize", "Created", "Modified", "Changed", "Accessed", "FileAttributes",
               "SecurityId", "USN", "DataResidency", "RecordPlacement", "HardLinkCount", "ADSNames", "SnapshotCount",
               "ReparseTag", "ReparseTarget", "InternalFlags"]
-COW_COLUMNS = (["Change", "ObjectRef", "IsDirectory", "FullPath", "ChangedFields"] +
+COW_COLUMNS = (["Change", "FileRef", "IsDirectory", "FullPath", "ChangedFields"] +
                [w + f for f in COW_FIELDS for w in ("Before", "After")])
 
 
@@ -4078,13 +4135,13 @@ def _view_volume_guid(f, ps, cs):
 
 
 def _cow_objects(results):
-    """{ObjectRef: {"IsDirectory", "FullPath": [paths], field: value}} from a walk: each field typed as `files --json`
+    """{FileRef: {"IsDirectory", "FullPath": [paths], field: value}} from a walk: each field typed as `files --json`
     has it (`_csv_fields`), a hard-linked file's names folded into its one object (a field its names do not agree on
     is the list of their values, each as text). Rows with no identity are counted, not compared."""
     objs, unknown = {}, 0
     for r in results:
         d = _csv_fields(r, {}, "", None)
-        ref = d["ObjectRef"]
+        ref = d["FileRef"]
         if not ref:
             unknown += 1
             continue
@@ -4181,13 +4238,13 @@ def cow_compare(f, ps, cs, results, complete, before_image, partition_start_befo
                          " and ".join(x for x, ok in (("this image", complete), ("the earlier image", old_complete))
                                       if not ok)))
     if n_unk or o_unk:
-        lines.append("%d name row(s) here and %d in the earlier image carry no ObjectRef and are not compared"
+        lines.append("%d name row(s) here and %d in the earlier image carry no FileRef and are not compared"
                      % (n_unk, o_unk))
     rows = []
 
     def row(change, ref, o_new, o_old, fields):
         r = {c: None for c in COW_COLUMNS}
-        r.update({"Change": change, "ObjectRef": ref, "IsDirectory": (o_new or o_old)["IsDirectory"],
+        r.update({"Change": change, "FileRef": ref, "IsDirectory": (o_new or o_old)["IsDirectory"],
                   "FullPath": (o_new or o_old)["FullPath"], "ChangedFields": list(fields)})
         for fld in fields:
             if o_old is not None:
@@ -4726,7 +4783,7 @@ def _stream_data_form(rec, ctx=None):
     Returns one of DATA_*:
       inline           the descriptor is the resident form (summary_size@0x0c == 0x30,
                        StreamSummary flags@0x10 == 0); the bytes are at +0x3c, and there may be none.
-      extents          the extent-bearing form (inner header 0x88 / descriptor 0x00010028),
+      extents          the extent-bearing form (node offset 0x88 / descriptor 0x00010028),
                        with an allocation of its own.
       snapshot-shared  extent form owning NO allocation (disk_alloc@+0x48 == 0) while a
                        snapshot sub-record for the same stream exists -- the live bytes are
@@ -4815,13 +4872,17 @@ _VIEW_FINDINGS = []       # [(kind, text)]
 _HELD = []
 
 
-def _finding(kind, text):
+def _finding(kind, text, said=False):
     """Record a finding: in the run's sink (`_FINDINGS`, the exit code) and in the current view's list
     (`_VIEW_FINDINGS`, N426). Returns the running count for this kind in the run, so a caller can still print a
-    number. During a held reading (`_HELD`) it is kept in that reading's list instead."""
+    number. During a held reading (`_HELD`) it is kept in that reading's list instead. `said` (1.15.0): the caller
+    prints the same condition in a fuller sentence right beside this call (`_eprint`), and that sentence is the
+    statement -- this record's shorter one is then not listed a second time (`_statements`)."""
     if _HELD:
         _HELD[-1].append(text)
         return 0
+    if said:
+        _FINDINGS_SAID.add((kind, text))
     _FINDINGS.append((kind, text))
     _VIEW_FINDINGS.append((kind, text))
     return sum(1 for k, _ in _FINDINGS if k == kind)
@@ -4836,6 +4897,364 @@ def _view_findings(kind=None):
     """N426 (1.14.0): the findings (of one kind) recorded while the current volume view is the one read -- what a
     statement about THIS view may read. `_findings` is the run's list, which holds every earlier view's too."""
     return [t for k, t in _VIEW_FINDINGS if kind is None or k == kind]
+
+
+# ---------------------------------------------------------------------------------------------------
+# 1.15.0 (the statements; design/DESIGN_STATEMENTS.md, the maintainer 2026-12-17 and 2026-12-18). A statement is what
+# a command says beside its rows. It has four fields:
+#   Kind    count       a number about the output                                              (no exit 2)
+#           note        a fact about the data that the reader of the rows should know          (no exit 2)
+#           finding     something about the volume the tool flags                              (exit 2)
+#           incomplete  work the tool could not do: the output does not show it                (exit 2)
+#   Topic   the short fixed name of what it is about (a finding's kind, a skip's stage); empty on a count
+#   Basis   read        values read from the volume, or a count of things read or written
+#           derived     a conclusion the tool reached by a rule from values it read
+#           not known   what the tool could not read or cannot tell
+#           (the weakest part of the sentence decides: not known before derived before read)
+#   Text    the sentence, as printed, without the tool's name
+# The two kinds that set exit 2 are built from the registers the exit rule reads (`_escalation_registers`), so the list
+# a JSON document carries and the exit code cannot disagree. Notes and counts have one recorder, `_say`.
+_STATEMENT_KINDS = ("count", "note", "finding", "incomplete")
+_STATEMENT_BASES = ("read", "derived", "not known")
+_SAID = []                # run register: [(kind, topic, text)], in the order said
+
+# Topic -> (kind, basis): every topic a finding is recorded under (`_finding`'s first argument, and the registers of
+# `_escalation_registers` that are not `_FINDINGS`), and every topic of a note. A count has no topic (basis: read); a
+# skip's topic is its stage (kind incomplete, basis: not known). `check_statement_topics.py` reads the tool's source
+# and fails on a topic recorded without a row here.
+_STATEMENT_TOPICS = {
+    # --- the volume's structures
+    "superblock copy": ("finding", "read"),
+    "checkpoint in use": ("finding", "read"),
+    "checkpoint root": ("finding", "read"),
+    "checkpoint copy compared": ("finding", "read"),
+    "version contradicted": ("finding", "read"),
+    "redundancy": ("finding", "read"),
+    "volume information": ("finding", "read"),
+    "required structure": ("finding", "read"),
+    "root page absent": ("finding", "read"),
+    "page-reference mismatch": ("finding", "read"),
+    "object table copy": ("finding", "read"),
+    "system table copy": ("finding", "read"),
+    "container table": ("finding", "read"),
+    "container table copy": ("finding", "read"),
+    "container translation": ("finding", "read"),
+    # --- the log
+    "mlog control unreadable": ("finding", "read"),
+    "mlog control copy": ("finding", "read"),
+    "mlog control copy (not in use)": ("finding", "read"),
+    "mlog log version": ("finding", "read"),
+    "mlog log table": ("finding", "read"),
+    "mlog log table copy (not in use)": ("finding", "read"),
+    "mlog log end": ("finding", "read"),
+    "mlog log position": ("finding", "derived"),
+    "mlog interior": ("finding", "derived"),
+    "mlog page verification": ("finding", "read"),
+    # --- the change journal
+    "journal hole": ("finding", "derived"),
+    "journal zeroed region": ("finding", "read"),
+    "journal usn offset": ("finding", "read"),
+    "journal numbering restarted or id changed": ("finding", "derived"),
+    "journal empty": ("finding", "derived"),
+    "journal declared length": ("finding", "read"),
+    "journal tail": ("finding", "derived"),
+    "usn identity": ("finding", "read"),
+    # --- content
+    "extract": ("finding", "read"),
+    # --- work the tool could not do, recorded as a finding by its place in the code
+    "output not written": ("incomplete", "not known"),
+    "integrity coverage": ("incomplete", "not known"),
+    "hole coverage": ("incomplete", "not known"),
+    "orphan-page scan": ("incomplete", "not known"),
+    "deleted --earlier-volumes": ("incomplete", "not known"),
+    "metadata pages not read": ("incomplete", "not known"),
+    "metadata pages not read, second copy read": ("finding", "read"),
+    "container mapping": ("note", "not known"),
+    "object lookup": ("incomplete", "not known"),
+    "declined streams": ("incomplete", "not known"),
+    # --- more findings
+    "boot sector copy": ("finding", "read"),
+    "an earlier volume view of this run read from a backup superblock": ("finding", "read"),
+    "no verified superblock copy": ("finding", "read"),
+    "superblock copy read cannot be verified": ("finding", "read"),
+    "a checkpoint condition of an earlier volume view of this run": ("finding", "read"),
+    "volume structures": ("finding", "read"),
+    "journal": ("finding", "derived"),
+    "integrity mismatch": ("finding", "read"),
+    "holes": ("finding", "read"),
+    "export": ("finding", "read"),
+    # --- notes
+    "superblock": ("note", "read"),
+    "checkpoint": ("note", "read"),
+    "image truncated": ("note", "read"),
+    "structure all": ("note", "read"),
+    "page verification": ("note", "read"),
+    "depth limit": ("note", "read"),
+    "data condition": ("note", "read"),
+    "usn record version": ("note", "read"),
+    "journal instances": ("note", "derived"),
+    "journal state": ("note", "read"),
+    "scan coverage": ("note", "read"),
+    "rows not listed": ("note", "read"),
+    "trash table": ("note", "read"),
+    "checkpoint comparison": ("note", "read"),
+    "orphan objects": ("note", "derived"),
+    "export deleted": ("note", "read"),
+    "volume not dismounted": ("note", "derived"),
+    "IsMoved": ("count", "read"),
+    "format version": ("note", "read"),
+    "details": ("note", "read"),
+    "integrity verdict": ("finding", "derived"),
+    "integrity issue": ("finding", "read"),
+    "journal coverage": ("note", "derived"),
+    "mlog opcodes": ("note", "derived"),
+    "mlog": ("note", "derived"),
+    "mlog source": ("note", "derived"),
+    "options": ("note", "read"),
+    "integrity rows": ("note", "read"),
+    "csv formula": ("note", "read"),
+    "efs": ("note", "read"),
+    "recycle bin": ("note", "read"),
+    "deleted carve": ("note", "derived"),
+    "snapshots": ("note", "read"),
+    "reparse index": ("note", "not known"),
+    "bundle": ("note", "read"),
+}
+
+
+def _statement_topic_row(topic):
+    """The row of `_STATEMENT_TOPICS` for `topic`: its own, or -- a finding filed under the form of a command that
+    made it ("export recyclebin", "export deleted --carve") -- the row of the command."""
+    return _STATEMENT_TOPICS.get(topic) or _STATEMENT_TOPICS.get(str(topic).split(" ")[0] if topic else "")
+
+
+def _statement_kind_basis(kind, topic):
+    """(kind, basis) of a statement recorded as `kind` under `topic`. A topic of `_STATEMENT_TOPICS` decides both for a
+    finding (a topic whose row says `incomplete` is work the tool could not do); a count is read; a skip is not known;
+    a note or a finding whose topic has no row is `derived` -- the weaker of the two bases such a sentence can have
+    -- and `check_statement_topics.py` lists it."""
+    row = _statement_topic_row(topic)
+    if kind == "count":
+        return "count", "read"
+    if kind == "incomplete":
+        return "incomplete", "not known"
+    if row:
+        return ("incomplete" if kind == "finding" and row[0] == "incomplete" else kind), row[1]
+    return kind, "derived"
+
+
+class _St(str):
+    """A statement's sentence with its kind and topic: a str, so every function that returns lines of text keeps its
+    form and every place that prints them keeps working; `_say` reads the two attributes."""
+
+    def __new__(cls, text, kind="note", topic=""):
+        s = str.__new__(cls, text)
+        s.kind, s.topic = kind, topic
+        return s
+
+
+def _say(kind, topic, text):
+    """Record a statement (it is printed by the caller, where and how the command prints its statements). Returns the
+    text. During a held reading nothing is recorded (`_HELD`: the reading only uses what it reads)."""
+    if kind not in _STATEMENT_KINDS:
+        raise ValueError("statement kind %r" % (kind,))
+    if not _HELD:
+        _SAID.append((kind, topic or "", str(text)))
+    return text
+
+
+def _say_lines(lines, kind="note", topic=""):
+    """Record each line of `lines` as a statement: a `_St` carries its own kind and topic, a line that is the text of a
+    recorded finding is that finding (said once: `_statements` does not list it twice), any other line is `kind` under
+    `topic`. Returns the lines."""
+    for ln in lines:
+        if not str(ln).strip():
+            continue
+        _ft = _finding_topic(ln)
+        if isinstance(ln, _St):
+            _say(ln.kind, ln.topic, ln)
+        elif _ft is not None:
+            _say("finding", _ft, ln)
+        else:
+            _say(kind, topic, ln)
+    return lines
+
+
+def _statements():
+    """The run's statements, each {"Kind", "Topic", "Basis", "Text"}: what was said (`_SAID`, in order), then every
+    finding and every unit of work not done that the exit rule reads (`_escalation_registers`) and that was not said in
+    the same words. Built when a JSON document is written and when the run ends; it records nothing."""
+    out, seen = [], set()
+
+    def add(kind, topic, text):
+        text = str(text).strip()
+        _key = text.rstrip(".")                    # (a finding is often printed with a full stop its record lacks)
+        if not text or _key in seen:
+            return
+        seen.add(_key)
+        k, b = _statement_kind_basis(kind, topic)
+        out.append({"Kind": k, "Topic": topic or "", "Basis": b, "Text": text})
+    for kind, topic, text in _SAID:
+        add(kind, topic, text)
+    for t in _CHKP_STALE:
+        add("finding", "checkpoint in use", t)
+    for kind, t in _FINDINGS:
+        if (kind, t) not in _FINDINGS_SAID:              # (said beside its record, in a fuller sentence)
+            add("finding", kind, t)
+    if (_SUPB_FELL_BACK and not _SUPB_FELL_BACK.get("none_valid")
+            and not any(k == "finding" and tp == "superblock copy" for k, tp, _x in _SAID)):       # (said once)
+        add("finding", "superblock copy", _supb_fell_back_text(_SUPB_FELL_BACK))
+    for t in _VERSION_CONTRADICTED:
+        add("finding", "version contradicted", t)
+    for t in _REDUNDANCY_FINDING:
+        add("finding", "redundancy", t)
+    if _JOURNAL_TAIL_DESTROYED and not any(k == "finding" and tp == "journal tail" for k, tp, _x in _SAID):
+        add("finding", "journal tail", "the change journal's records end before a USN that a file on this volume still "
+                                       "points at (journal tail missing)")
+    if _walk_damage_count():
+        _covered = _walk_damage_all_covered()
+        _topic = "metadata pages not read, second copy read" if _covered else "metadata pages not read"
+        add("finding" if _covered else "incomplete", _topic, _walk_damage_head(_covered))
+        for line in _walk_damage_lines():
+            add("finding" if _covered else "incomplete", _topic, line)
+    for (stage, exc), n in sorted(_SKIP_NOTES.items()):
+        add("incomplete", stage, "%s: %d x %s" % (stage, n, exc))
+    # what is said at exit and that a document written before must hold all the same: declined streams, the
+    # container-mapping caveat, --verify-pages' report (as it stands when the document is written)
+    if _DEFERRALS:
+        add("incomplete", "declined streams", "%d stream(s) were DECLINED rather than reassembled; no bytes were written "
+                                              "for them." % len(_DEFERRALS))
+    for tr in _ALL_TRS:
+        if getattr(tr, "misses", 0) and not getattr(tr, "_warned", False):
+            add("note", "container mapping", _translator_text(tr))
+    if _VERIFY_PAGES:
+        for _kind, _topic, _line in _page_verification_lines():
+            add(_kind, _topic, _STATEMENT_LEAD.sub("", _line, 1))
+    return out
+
+
+def _incomplete_units():
+    """How many units of work the run could not do: the skips counted (`_SKIP_NOTES`), the distinct metadata pages not
+    read whose second copy was not read in full, the findings whose topic is work not done (`_STATEMENT_TOPICS`), and
+    the streams declined (`_DEFERRALS`)."""
+    n = sum(_SKIP_NOTES.values())
+    if _walk_damage_count() and not _walk_damage_all_covered():
+        n += _walk_damage_pages()
+    n += sum(1 for k, _t in _FINDINGS if (_STATEMENT_TOPICS.get(k) or ("",))[0] == "incomplete")
+    n += len(_DEFERRALS)                                  # a stream declined rather than reassembled
+    return n
+
+
+def _statements_doc():
+    """`_statements()` as a JSON document carries it: the four fields of each statement, a count's empty Topic as null
+    (K20: an absent value is null in JSON). Every `--json` document of every command has this list under `Statements`,
+    empty when nothing is said."""
+    return [{"Kind": s["Kind"], "Topic": s["Topic"] or None, "Basis": s["Basis"], "Text": s["Text"]}
+            for s in _statements()]
+
+
+_INCOMPLETE_LINE = "INCOMPLETE: %d unit(s) of work could not be done; the output does not show them."
+_INCOMPLETE_SAID = []
+
+
+def _incomplete_line():
+    """The fixed line, the last one on stderr when any work could not be done (never hidden by -q): a script tells the
+    two meanings of exit 2 apart by it, or by a statement of kind `incomplete` in the JSON."""
+    n = _incomplete_units() or sum(1 for s in _statements() if s["Kind"] == "incomplete")
+    if n and not _INCOMPLETE_SAID:
+        _INCOMPLETE_SAID.append(True)
+        print("[%s] %s" % (PROG, _INCOMPLETE_LINE % n), file=sys.stderr)
+
+
+_FINDINGS_SAID = set()    # run register: the findings whose condition was printed beside them in a fuller sentence
+_QUIET = []               # run switch: truthy when -q was given (the progress lines and the counts are not printed)
+_EPRINTED = set()         # run register: the texts of the statements `_eprint` printed (or, a count under -q, held)
+_PROGRESS = []            # run register: the progress lines said (what -q hides); read by the statements check only
+_STATEMENT_LEAD = re.compile(r"^\s*(?:\[[^\]]*\]\s*)?(?:(?:WARNING|NOTE|note)\s*:\s*)?")
+
+
+def _finding_topic(text):
+    """The topic of the recorded finding whose text is `text` (a final full stop aside), or None."""
+    _n = str(text).strip().rstrip(".")
+    for k, t in _FINDINGS:
+        if str(t).strip().rstrip(".") == _n:
+            return k
+    return None
+
+
+def _eprint(kind, topic, line, quiet=False):
+    """Print one line on stderr, as `print(line, file=sys.stderr)` does, and record what it is: a statement of `kind`
+    under `topic`, whose Text is the line without the tool's name and its WARNING / note word; or, with kind
+    "progress", a progress line, and no statement. -q hides the progress lines and the counts (the maintainer,
+    2026-12-18); a note, a finding and a statement of kind `incomplete` are always printed. A finding printed in the words
+    it was recorded with takes that finding's topic."""
+    if kind == "progress":
+        if quiet or _QUIET:
+            return
+        _PROGRESS.append(str(line))
+    else:
+        _text = _STATEMENT_LEAD.sub("", str(line), 1)
+        if kind in ("finding", "incomplete"):
+            topic = _finding_topic(_text) or topic
+        _say(kind, topic, _text)
+        _EPRINTED.add(_text)
+        if kind == "count" and _QUIET:
+            return                      # -q: a count is recorded (the JSON document lists it) and not printed
+        if _STMT_TO_STDOUT and kind in ("note", "count"):
+            # the maintainer's rule (2026-11-12): beside an export to a FILE a statement goes to stdout; a finding,
+            # an incomplete-view line and progress stay on stderr
+            _wprint(line)
+            return
+    print(line, file=sys.stderr)
+
+
+_REGISTERS_AT_IMPORT = {}
+
+
+def _registers_at_import():
+    """Keep the value every module register (`_MODULE_REGISTERS`) and the once-per-run sets have when the module has
+    just been imported (called once, at the end of the module)."""
+    g = globals()
+    for name in list(_MODULE_REGISTERS) + ["_TRUNCATION_SAID", "_BOOT_SECTOR_SAID", "_ALL_TRS"]:
+        if (name != "_REGISTERS_AT_IMPORT" and name in g
+                and isinstance(g[name], (list, dict, set, type(None), bool, int, str))):
+            _REGISTERS_AT_IMPORT[name] = copy.deepcopy(g[name])
+
+
+def _new_run():
+    """Put every module register and the once-per-run sets back to the value it had when the module was imported
+    (`_registers_at_import`), in place for a container (other names may hold it). `main` calls it first: a second
+    command in one process starts as the first did."""
+    g = globals()
+    for name, v0 in _REGISTERS_AT_IMPORT.items():
+        cur = g.get(name)
+        if isinstance(cur, list) and isinstance(v0, list):
+            cur[:] = copy.deepcopy(v0)
+        elif isinstance(cur, (dict, set)) and isinstance(v0, type(cur)):
+            cur.clear()
+            cur.update(copy.deepcopy(v0))
+        else:
+            g[name] = copy.deepcopy(v0)
+
+
+def _log_said(log, kind, topic, line):
+    """Say `line` through `log` (a report's own print) and record it as a statement: beside an export the report is
+    not printed, and the statements are (`cmd_deleted`)."""
+    _say(kind, topic, str(line).strip())
+    log(line)
+
+
+class _NoReport(object):
+    """A stdout that keeps nothing: `deleted`'s text report while the run writes an export (1.15.0)."""
+
+    def write(self, _text):
+        return 0
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
 
 
 _SKIP_FINDING = []        # B4: stages whose skip makes the output incomplete (drives the exit status)
@@ -4869,6 +5288,7 @@ _MODULE_REGISTERS = {
     "_RECORDS_STDOUT": ("run", "the real stdout while a command's report goes to stderr (cmd_deleted, N276); "
                                "_emit_records and _Utf8Out write the records there"),
     # run -- N538 / decision 56: set once, by `_install_pipe_guards` (the command line) or `_PartialFile` (an output FILE)
+    "_STMT_TO_STDOUT": ("run", "non-empty when the command line sends a CSV / JSON / JSONL export to a FILE (`main`, `_export_to_file`): `_eprint` then prints a note or a count on stdout (the maintainer's rule of 2026-11-12)"),
     "_OUTPUT_ELSEWHERE": ("run", "non-empty once the run's output goes to a FILE or a directory; `_PipeGuard` then "
                                  "silences a closed stdout pipe (it carries only messages) and the run goes on"),
     # view -- reset by `_new_view`; saved and put back around a nested view
@@ -4921,6 +5341,17 @@ _MODULE_REGISTERS = {
                                     "full (P5, 1.14.3); _walk_damage_summary's closing warning; reset with _WALK_DAMAGE"),
     "_WALK_DAMAGE_REPORTED": ("run", "set once _walk_damage_summary has printed"),
     "_REDUNDANCY_FINDING": ("run", "the redundancy findings summary listed; rc_escalate, _escalation_texts"),
+    "_REGISTERS_AT_IMPORT": ("run", "each register's value when the module was imported (_registers_at_import); "
+                                    "_new_run puts them back when a command starts; never changed after"),
+    # 1.15.0 (the statements): what the run says, whichever view it was read from
+    "_SAID": ("run", "the statements said, in order (kind, topic, text); _statements, the Statements of every JSON "
+                     "document; emptied when a command starts (main), as the five registers below"),
+    "_INCOMPLETE_SAID": ("run", "set once the fixed INCOMPLETE line has been printed (_incomplete_line)"),
+    "_QUIET": ("run", "set when -q was given: _eprint prints no progress line and no count"),
+    "_EPRINTED": ("run", "the texts of the statements _eprint handled; cmd_deleted prints the others beside an export"),
+    "_FINDINGS_SAID": ("run", "(kind, text) of the findings printed beside their record in a fuller sentence; "
+                              "_statements lists the printed sentence only"),
+    "_PROGRESS": ("run", "the progress lines printed (what -q hides); read by check_statements.py only"),
     "_VERSION_CONTRADICTED": ("run", "the version contradictions the run's version tests found; rc_escalate, "
                                      "_escalation_texts"),
     "_JOURNAL_TAIL_DESTROYED": ("run", "missing journal tails found; rc_escalate, _escalation_texts"),
@@ -5071,8 +5502,7 @@ def _defer_note(where, reason):
     specific file (extract / export) report these and exit 2.
     """
     _DEFERRALS.append((where, reason))
-    print(f"[{PROG}] WARNING: declined to reassemble {where}: {reason} — no bytes written for it.",
-          file=sys.stderr)
+    _eprint("incomplete", "declined streams", f"[{PROG}] WARNING: declined to reassemble {where}: {reason} — no bytes written for it.")
     return len(_DEFERRALS)
 
 
@@ -5134,18 +5564,17 @@ def _skip_note(stage, where, exc, limit=3, expected=False):
         # on its own. Sharing the (stage, exception) count with real skips let a note use up the print budget
         # of the real skips that followed it, so a real skip could print nothing.
         _SKIP_EXPECTED[key] = _SKIP_EXPECTED.get(key, 0) + 1
-        print(f"[{PROG}] note: {stage}: {where}", file=sys.stderr)
+        _eprint("note", "data condition", f"[{PROG}] note: {stage}: {where}")
         return _SKIP_EXPECTED[key]
     _SKIP_FINDING.append(stage)
     _VIEW_INCOMPLETE.append(("skip", stage))          # C1-3 / C1-4
     n = _SKIP_NOTES.get(key, 0) + 1
     _SKIP_NOTES[key] = n
     if n <= limit:
-        print(f"[{PROG}] WARNING: {stage} skipped {where}: {type(exc).__name__}: {exc}",
-              file=sys.stderr)
+        _eprint("incomplete", stage, f"[{PROG}] WARNING: {stage} skipped {where}: {type(exc).__name__}: {exc}")
     elif n == limit + 1:
-        print(f"[{PROG}] WARNING: {stage}: further {type(exc).__name__} skips suppressed "
-              f"(count reported at exit)", file=sys.stderr)
+        _eprint("incomplete", stage, f"[{PROG}] WARNING: {stage}: further {type(exc).__name__} skips suppressed "
+                                     f"(count reported at exit)")
     return n
 
 
@@ -5162,13 +5591,16 @@ def _skip_summary():
     # An expected=True note is a normal data condition, not work that went missing, so it is not in this
     # count; it is reported on its own line instead.
     if _SKIP_NOTES:
+        # the header of the tallies below, which are the statements (`_statements` lists them in a document too)
         print(f"[{PROG}] WARNING: {sum(_SKIP_NOTES.values())} unit(s) of work were skipped and are NOT reflected "
               f"in the output above:", file=sys.stderr)
         for (stage, exc), n in sorted(_SKIP_NOTES.items()):
-            print(f"[{PROG}]          {stage}: {n} x {exc}", file=sys.stderr)
+            _eprint("incomplete", stage, f"[{PROG}]          {stage}: {n} x {exc}")
     if _SKIP_EXPECTED:
+        # (it counts the notes said above, which are the statements: a plain line, as the header of the tallies)
         print(f"[{PROG}] note: {sum(_SKIP_EXPECTED.values())} condition(s) reported above describe the data, "
-              f"not work the tool skipped: " + ", ".join(sorted({st for st, _e in _SKIP_EXPECTED})), file=sys.stderr)
+              f"not work the tool skipped: " + ", ".join(sorted({st for st, _e in _SKIP_EXPECTED})),
+              file=sys.stdout if _STMT_TO_STDOUT else sys.stderr)     # it follows the notes it counts
 
 
 def _journal_finding(kind, text):
@@ -5181,8 +5613,8 @@ def _journal_finding(kind, text):
     if _HELD:                                     # D3b: a held reading keeps it (`_held_reading`)
         _HELD[-1].append(text)
         return
-    _finding(kind, text)
-    print("[%s] WARNING: USN journal: %s." % (PROG, text.rstrip(".")), file=sys.stderr)
+    _finding(kind, text, said=True)
+    _eprint("finding", kind, "[%s] WARNING: USN journal: %s." % (PROG, text.rstrip(".")))
 
 
 def _split_file_attrs(vd):
@@ -5229,7 +5661,7 @@ def _t40_record_tuple(vd, ctx=None):
     return (_a, _s, _u, _j, _sid, _if, _tag, _tgt, _bfa, _inl, _form, _ads, _adsst, _dsz, _snaps)
 
 
-def _backing_inline_data(vd, ctx=None, salvage=False, quiet=False):
+def _backing_inline_data(vd, ctx=None, salvage=False, quiet=False, _place=None):
     """Inline `$DATA` bytes of a type-0x40 backing record, or None when the stream is extent-backed (E82).
 
     A file whose record was SPLIT OUT of its name row (`key_flags 0x02`) can still keep its data **inside that
@@ -5237,8 +5669,8 @@ def _backing_inline_data(vd, ctx=None, salvage=False, quiet=False):
     link forces, and it says nothing about where the bytes live. When the data stayed inline, the backing's
     main `$DATA` sub-record is the **resident** form — single-instance marker 0x80000001 + type 0x80, with
     `summary_size@0x0c == 0x30` and `StreamSummary flags@0x10 == 0` — carrying the byte count at `+0x20` and the
-    bytes at `+0x3c`. (The extent-bearing form is the other one: `inner_hdr@0x00 = 0x88`, `summary_size` 0x200
-    on v3.14+ / 0x1a0 on v3.4-v3.10, extents at `+0x88`.)
+    bytes at `+0x3c`. (The extent-bearing form is the other one: the node offset `@0x00 = 0x88`, the data stream
+    table's schema id `@0x0c` 0x200 on v3.14+ / 0x1a0 on v3.4-v3.10, extents at `+0x88`.)
 
     Matching the single-instance marker matters: an ADS is a *multi-instance* 0x80 row, so accepting any 0x80
     row returns a stream that is not the file's data.
@@ -5271,11 +5703,14 @@ def _backing_inline_data(vd, ctx=None, salvage=False, quiet=False):
                 return b""
             if 0x3C + sz > len(v):
                 return None
+            if _place is not None:               # 1.15.0 (F8): the offset of the bytes in `vd` (as the name row's)
+                _at = bytes(vd).find(v)
+                _place.append(_at + 0x3C if _at >= 0 else None)
             return v[0x3C:0x3C + sz]
     return None
 
 
-def get_resident_data_content(vd, ctx=None, salvage=False):
+def get_resident_data_content(vd, ctx=None, salvage=False, _place=None):
     """Q7: inline bytes of the main $DATA stream of a resident file, or None.
 
     The $DATA row (key marker 0x80000001 + attr type 0x80) carries the SAME stream descriptor as an ADS
@@ -5298,6 +5733,12 @@ def get_resident_data_content(vd, ctx=None, salvage=False):
         stream_size = le64(vrow, hdr + 0x1C)
         content_off = hdr + 0x38
         if content_off + stream_size <= len(vrow) and stream_size <= 0x100000:
+            if _place is not None:
+                # 1.15.0 (the review of group 2, F8): the offset of the bytes in `vd`, for the wholeness check's
+                # sentence -- the $DATA row's own place in the value plus `content_off` (a search of the bytes alone
+                # finds the first copy of a short content, which need not be this one); None when not found
+                _at = bytes(vd).find(bytes(vrow))
+                _place.append(_at + content_off if _at >= 0 else None)
             return bytes(vrow[content_off:content_off + stream_size])
         return None
     return None
@@ -5425,7 +5866,7 @@ def fetch_t40_backing(f, ps, cs, tr, obj_map, dir_oid, file_id, file_size=None, 
         # `None` below also means "no such backing", a legitimate answer. A walk FAILURE returning the
         # same value makes the two indistinguishable -- and this record feeds residency, USN, SecurityId
         # and the attribute flags for the file.
-        _skip_note("type-0x40 backing", f"dir 0x{dir_oid:x} file_id {file_id}", _e)
+        _skip_note("type-0x40 backing", f"dir 0x{dir_oid:x} file ordinal 0x{file_id:x}", _e)
         return _outcome(status, None, _e)      # the walk failed: "no backing" has not been established
     if not cands:
         return _outcome(status, None)
@@ -5663,12 +6104,21 @@ INTEGRITY_EXTENT_FLAG = 0x1C00D0        # KEPT for the changelog's migration not
 # present or they are not -- and flags bit 0x80 is carried as a CROSS-CHECK, not as a second opinion.
 # When they disagree the row is reported, never quietly resolved.
 EXT_FLAG_HAS_CRC = 0x80                 # flags@+0x08 low half: 0x00D0 = 0x0050 | 0x80 on integrity rows
-# S10 (RC3a X; RC3b item 7): flags 0x100 = a CRC64 per cluster. 17134 `CmsCrc64::InitChecksumBlobStream` sets it, 26100.9444
-# `InsertRun` sets 0x80 for a stream checksum type 1 and 0x100 otherwise, and the driver reads both (mask 0x180;
-# `GetChecksumType`, `GetChecksumSizeInBytes`). No corpus extent row carries 0x100 (register CT_DRNT_002): such a
+# S10 (RC3a X; RC3b item 7): flags 0x100. 17134 `CmsCrc64::InitChecksumBlobStream` sets it. Q55 (1.15.0, E243 as
+# amended): neither bit names an algorithm on 26100.x -- `InsertRun` sets 0x80 when the volume's checkpoint flags carry
+# 0x80 (a native volume) or the stream checksum type is 1 (CRC-32C), 0x100 otherwise (machine code 26100.9444, .10248,
+# Insider 29716), and the reader takes either bit as "checksummed" and sizes the bytes by the volume's stream type
+# (mask 0x180; `GetChecksumType`, `GetChecksumSizeInBytes`). The constants' names below are the old reading's. No corpus extent row carries 0x100 (register CT_DRNT_002): such a
 # row is stepped over by its own declared size (24 + 8 x run) and its clusters are counted as NOT verified -- this tool
 # verifies CRC-32C only. Until RC3 it ended the extent walk as a row that "declares no legal size".
 EXT_FLAG_HAS_CRC64 = 0x100
+# T1 (1.15.0, the release gate): on a 64 KiB-cluster volume an integrity row carries 32 bytes per cluster on a CRC64 volume
+# (lab64a: four CRC64 values, one per 16 KiB) and 128 on a SHA-256 volume (lab64b: four SHA-256 digests), with flags 0x80;
+# 26100.10248 `SmsRunHeader::GetChecksumSizeInBytes` sizes the bytes from the run, the cluster shift and the stream checksum
+# type's unit. Such a row is stepped over by its own declared size and its clusters are counted as NOT verified (this tool
+# verifies CRC-32C only). Until 1.15.0 it ended the walk as a row that "declares no legal size", and `dataruns` left the
+# file out without a word.
+_EXT_OTHER_CKSUM_BYTES = (32, 128)
 
 
 def _extent_row_is_crc64(v, off):
@@ -5676,17 +6126,40 @@ def _extent_row_is_crc64(v, off):
     return off + 0x0A <= len(v) and (le16(v, off + 8) & (EXT_FLAG_HAS_CRC | EXT_FLAG_HAS_CRC64)) == EXT_FLAG_HAS_CRC64
 
 
+def _extent_row_cksum_bytes(v, off, run):
+    """The checksum bytes per cluster the row declares by its size at +0x0a: 0 for a plain row (24), 4 for one CRC-32C per
+    cluster (24 + 4*run), 8 for a CRC64 per cluster (24 + 8*run, flags 0x100 without 0x80; S10), 32 or 128 (24 + k*run,
+    exactly one of the flags 0x80 / 0x100; T1). None when the size declares none of these (a misparse)."""
+    if off + 0x0C > len(v) or run <= 0:
+        return None
+    rs = le16(v, off + 0x0A)
+    if rs == 24:
+        return 0
+    if rs == 24 + 4 * run:
+        return 4
+    if rs < 24 or (rs - 24) % run:
+        return None
+    k, fl = (rs - 24) // run, le16(v, off + 8) & (EXT_FLAG_HAS_CRC | EXT_FLAG_HAS_CRC64)
+    if k == 8 and fl == EXT_FLAG_HAS_CRC64:
+        return 8
+    if k in _EXT_OTHER_CKSUM_BYTES and fl in (EXT_FLAG_HAS_CRC, EXT_FLAG_HAS_CRC64):
+        return k
+    return None
+
+
 def _extent_row_size(v, off, run):
     """The row's OWN declared length, from `row_size` at +0x0a: 24 for a plain run, 24 + 4*run when the
-    row carries one CRC-32C per cluster, 24 + 8*run when its flags declare a CRC64 per cluster (0x100; S10).
+    row carries one CRC-32C per cluster, 24 + 8*run when its flags declare a CRC64 per cluster (0x100; S10),
+    24 + 32*run or 24 + 128*run for the checksums of a 64 KiB-cluster volume (T1; `_extent_row_cksum_bytes`).
     Returns 0 when the field declares none of these (a misparse), so a caller can stop instead of striding
     blindly through the rest of the record."""
-    if off + 0x0C > len(v) or run <= 0:
-        return 0
-    rs = le16(v, off + 0x0A)
-    if rs == 24 + 8 * run and _extent_row_is_crc64(v, off):
-        return rs
-    return rs if rs in (24, 24 + 4 * run) else 0
+    return 0 if _extent_row_cksum_bytes(v, off, run) is None else le16(v, off + 0x0A)
+
+
+def _cksum_bytes_text(kset):
+    """`8 bytes per cluster` / `32 or 128 bytes per cluster`: the sizes `_extent_row_cksum_bytes` read, for a statement."""
+    ks = sorted(kset or ())
+    return ("%s bytes per cluster" % " or ".join(str(k) for k in ks)) if ks else "another size per cluster"
 
 
 def _extent_walk_stop(walker, v, off):
@@ -5728,7 +6201,7 @@ def _extent_row_crcs(v, off, run):
     flagged = bool(le16(v, off + 8) & EXT_FLAG_HAS_CRC)
     sized = rs == 24 + 4 * run
     dis = None
-    if flagged != sized:
+    if flagged != sized and _extent_row_cksum_bytes(v, off, run) not in _EXT_OTHER_CKSUM_BYTES:    # T1: a known form
         dis = "row at +0x%x: flags bit 0x80=%s but row_size=%d (24+4*%d would be %d)" % (
             off, flagged, rs, run, 24 + 4 * run)
     if not sized or off + rs > len(v):
@@ -5810,6 +6283,67 @@ def _extent_never_read(flags, vlcn):
     VLCN 0 (PLCN 0 = the boot region, which is never a file's content). Deliberately separate from
     `_extent_is_hole` — see above."""
     return _extent_is_hole(flags) or _extent_never_written(flags) or not vlcn
+
+
+def _ext_unwritten_allocated(e):
+    """1.15.0 (the lab read-out, intake A345 b): a decoded run the map marks never written (N63) that has clusters of
+    its own -- allocated to the file, read as zeros, and able to hold bytes on the image (a shadow-copy storage file's
+    runs; a file whose content reached the disk before its map said so)."""
+    return (not e.get("is_hole") and _extent_never_written(e.get("flags", 0))
+            and bool(e.get("vlcn", e.get("plcn", 0))) and bool(e.get("plcn")))
+
+
+def _never_written_census(f, ps, cs, sorted_exts, file_size, name, cmd, quiet=False):
+    """1.15.0 (the lab read-out, intake A345 b): the runs a file's map marks never written, inside the file's size --
+    {bytes, clusters} of the file in them, and what their clusters hold on the image: {nonzero} bytes that are not
+    zero, {unread} bytes that could not be read. One count for `extract` / `export file` and for the shared reader
+    (`get_file_content`: `export recyclebin`), so the same payload is described the same way by every route."""
+    nw = {"bytes": 0, "clusters": 0, "nonzero": 0, "unread": 0}
+    for ext in sorted_exts:
+        if not _ext_unwritten_allocated(ext) or ext["file_vcn"] * cs >= file_size:
+            continue
+        _zb = min(ext["clusters"] * cs, file_size - ext["file_vcn"] * cs)
+        _nc = (_zb + cs - 1) // cs
+        nw["bytes"] += _zb
+        nw["clusters"] += _nc
+        for i in range(0, _nc, 256):
+            _k = min(256, _nc - i)
+            try:
+                _ch = _seek_read(f, ps + (ext["plcn"] + i) * cs, _k * cs)
+            except (OSError, ValueError, OverflowError) as _e:
+                if not quiet:
+                    _skip_note(cmd, "the clusters of a run marked never written of '%s'" % name, _e)
+                _ch = b""
+            nw["unread"] += _k * cs - len(_ch)
+            _take = _ch[:max(0, _zb - i * cs)]
+            nw["nonzero"] += len(_take) - _take.count(0)
+    return nw
+
+
+def _never_written_statement(nw, name, cmd, later=False, later_how="--later-data"):
+    """Say the count of `_never_written_census` and record the finding (exit 2) when the output is not, or may not
+    be, all there is to say: the clusters hold bytes that are not zero, could not be read, or (`later`) were written
+    in place of the zeros. Nothing is said when the clusters hold only zeros: the output is then the same bytes by
+    both readings, and `dataruns` marks the runs. `later_how` is the way to get the clusters' bytes from `cmd`."""
+    if not nw or not nw["bytes"]:
+        return
+    _nwhat = "%s (%s) of '%s' are in runs the file's map marks never written" % (
+        count_noun(nw["bytes"], "byte"), count_noun(nw["clusters"], "cluster"), name)
+    _nheld = ("their clusters hold %s on the image" % (
+                  count_noun(nw["nonzero"], "non-zero byte") if nw["nonzero"] else "only zeros")
+              + (" (%s of them could not be read)" % count_noun(nw["unread"], "byte") if nw["unread"] else ""))
+    if later:
+        # the output holds bytes the map says were never written: not what Windows reads -- a finding
+        _eprint("finding", cmd, f"[{PROG}] WARNING: {_nwhat}; --later-data: the output holds the bytes their clusters hold "
+              f"({_nheld}), where Windows reads zeros. Whose bytes they are is not established.")
+        _finding(cmd, "%s: '%s': %d byte(s) of the output are the clusters' bytes of runs marked never written "
+                      "(--later-data)" % (cmd, name, nw["bytes"]), said=True)
+    elif nw["nonzero"] or nw["unread"]:
+        _eprint("finding", cmd, f"[{PROG}] WARNING: {_nwhat}: they are written as zeros, as Windows reads them, but {_nheld}. "
+              f"Whose bytes they are is not established (another owner's, or data written before the map "
+              f"said so); {later_how} writes the clusters' bytes instead of the zeros.")
+        _finding(cmd, "%s: '%s': %d byte(s) written as zeros for runs marked never written whose clusters hold "
+                      "%d non-zero byte(s)" % (cmd, name, nw["bytes"], nw["nonzero"]), said=True)
 
 
 def _ext_skip_read(e):
@@ -6228,7 +6762,7 @@ def _recover_inline_extent_content(f, ps, cs, tr, vd, _defer_ctx=None):
     return bytes(buf)
 
 
-def _verify_inline_integrity(f, ps, cs, tr, vd, expect_crc=False, why=None):
+def _verify_inline_integrity(f, ps, cs, tr, vd, expect_crc=False, why=None, other=None):
     """Verify a NON-RESIDENT file's INLINE per-cluster CRC32-C integrity checksums (the 0x1000 / 0x10028 holder).
     Each checksummed cluster is a run==1 extent with flag 0x1c00d0, immediately followed by an 8-byte element
     whose le32@+0 == CRC32-C(that 4096-byte cluster). Reads each checksummed cluster and recomputes CRC32-C.
@@ -6256,7 +6790,7 @@ def _verify_inline_integrity(f, ps, cs, tr, vd, expect_crc=False, why=None):
     ncl = _volume_ncl(f, ps, cs)
     res = {"checked": 0, "ok": 0, "unset": 0, "bad": [], "bad_count": 0,
            "clusters_with_crc": 0, "disagreements": [], "rows_unreadable": 0, "no_crc_clusters": 0,
-           "no_crc_never_written": 0, "no_crc_written": 0, "crc64_clusters": 0}
+           "no_crc_never_written": 0, "no_crc_written": 0, "other_cksum_clusters": 0, "other_cksum_bytes": set()}
     inline = False
     # 1.13.1 (the corpus-golden accounting): the rows are the ones the node's KEY INDEX names, read through the
     # same walk extraction uses. This loop walked the node's slots in physical order for `count` slots, so a
@@ -6272,8 +6806,11 @@ def _verify_inline_integrity(f, ps, cs, tr, vd, expect_crc=False, why=None):
             continue
         vlcn = le64(b, pos); run = le32(b, pos + 0x14); fvcn = le64(b, pos + 0x0C)
         flags_u32 = le32(b, pos + 8)
-        if 0 < run <= ncl and _extent_row_is_crc64(b, pos) and not _extent_is_hole(flags_u32, vlcn):
-            res["crc64_clusters"] += run                  # S10 / RC3b item 7: a CRC64 per cluster, not verified here
+        _kb = _extent_row_cksum_bytes(b, pos, run) if 0 < run <= ncl else None
+        if _kb in (8,) + _EXT_OTHER_CKSUM_BYTES and not _extent_is_hole(flags_u32, vlcn):
+            # S10 / RC3b item 7, T1 (1.15.0): a checksum other than one CRC-32C per cluster, not verified here
+            res["other_cksum_clusters"] += run
+            res["other_cksum_bytes"].add(_kb)
             continue
         # A3: every cluster of the run, not just a run of one. The row says how many CRCs it carries.
         crcs, dis = _extent_row_crcs(b, pos, run) if 0 < run <= ncl else ([], None)
@@ -6335,6 +6872,15 @@ def _verify_inline_integrity(f, ps, cs, tr, vd, expect_crc=False, why=None):
         # WC-7's leftover (1.14.0): no CRC-32C row was read -- the rows whose flags and declared size disagree are why,
         # and the callers say so (1.13.2-dev dropped the text with the result)
         why.extend(res["disagreements"])
+    if not inline and res["other_cksum_clusters"]:
+        # T1 (1.15.0): no CRC-32C row, but rows that carry another checksum (a 64 KiB-cluster volume's integrity stream):
+        # the file is not verified, and the callers say why and count its clusters
+        _o = ("its extent rows carry another checksum than one CRC-32C per cluster (%s, %s), which this tool does not "
+              "verify" % (_cksum_bytes_text(res["other_cksum_bytes"]), count_noun(res["other_cksum_clusters"], "cluster")))
+        if why is not None:
+            why.append(_o)
+        if other is not None:
+            other.update(text=_o, clusters=res["other_cksum_clusters"], bytes=set(res["other_cksum_bytes"]))
     return res if inline else None
 
 
@@ -6346,10 +6892,11 @@ def _integrity_unverified_said(target, iv, prog=None, why=None):
     if iv is not None or not (target.get("file_attrs", 0) & 0x8000) or not target.get("extents"):
         return
     pr = prog or PROG
-    print(f"[{pr}] WARNING: '{target['name']}' carries an integrity stream, but no CRC-32C row this tool reads was "
+    _eprint("incomplete", "integrity coverage", f"[{pr}] WARNING: '{target['name']}' carries an integrity stream, but no CRC-32C row this tool reads was "
           f"found in its extent map%s: the bytes written are NOT verified against the volume's checksums."
-          % (" (%s)" % "; ".join(why[:3]) if why else ""), file=sys.stderr)                     # WC-7
-    _finding("integrity coverage", "'%s': an integrity stream whose checksums were not read" % target["name"])
+          % (" (%s)" % "; ".join(why[:3]) if why else ""))                     # WC-7
+    _finding("integrity coverage", "'%s': an integrity stream whose checksums were not read" % target["name"],
+             said=True)
 
 
 def _integrity_report(iv, name, prog=None):
@@ -6364,34 +6911,34 @@ def _integrity_report(iv, name, prog=None):
     if iv is None:
         return False
     if iv.get("disagreements"):
-        print(f"[{pr}] NOTE: {len(iv['disagreements'])} integrity row(s) of '{name}' declare a size and a "
-              f"flag that disagree; they were read by the declared size: {iv['disagreements'][0]}",
-              file=sys.stderr)
+        _eprint("note", "integrity rows", f"[{pr}] NOTE: {len(iv['disagreements'])} integrity row(s) of '{name}' declare a size and a "
+              f"flag that disagree; they were read by the declared size: {iv['disagreements'][0]}")
     if iv.get("rows_unreadable"):
-        print(f"[{pr}] WARNING: {iv['rows_unreadable']} checksummed row(s)/cluster(s) of '{name}' could not "
-              f"be read, so they are NOT covered by the result below.", file=sys.stderr)
-        _finding("integrity coverage", "'%s': %d row(s)/cluster(s) not verified" % (name, iv["rows_unreadable"]))
+        _eprint("incomplete", "integrity coverage", f"[{pr}] WARNING: {iv['rows_unreadable']} checksummed row(s)/cluster(s) of '{name}' could not "
+              f"be read, so they are NOT covered by the result below.")
+        _finding("integrity coverage", "'%s': %d row(s)/cluster(s) not verified" % (name, iv["rows_unreadable"]),
+                 said=True)
     # N582 (O5): the clusters without a CRC-32C, by what their row says
     _nw, _nv = iv.get("no_crc_never_written") or 0, iv.get("no_crc_written") or 0
     _nct = ((f"; {_nw} more cluster(s) of the file are in runs marked never written (no data: written as zeros, "
              f"nothing to verify)" if _nw else "")
             + (f"; {_nv} more cluster(s) are in written extent rows that carry no CRC-32C and are NOT verified"
                if _nv else "")
-            + (f"; {iv['crc64_clusters']} more cluster(s) carry a CRC64 per cluster (extent flags 0x100), which this "
-               f"tool does not verify" if iv.get("crc64_clusters") else ""))
+            + (f"; {iv['other_cksum_clusters']} more cluster(s) are in extent rows that carry another checksum than one "
+               f"CRC-32C per cluster ({_cksum_bytes_text(iv.get('other_cksum_bytes'))}), which this tool does not verify"
+               if iv.get("other_cksum_clusters") else ""))
     if iv["bad_count"] == 0:
         if iv["checked"] or iv.get("unset"):
             extra = f", {iv['unset']} unset" if iv["unset"] else ""
-            print(f"[{pr}] integrity: {iv['ok']}/{count_noun(iv['checked'], 'cluster')} CRC32-C-verified{extra}{_nct}.",
-                  file=sys.stderr)
+            _eprint("count", "", f"[{pr}] integrity: {iv['ok']}/{count_noun(iv['checked'], 'cluster')} CRC32-C-verified{extra}{_nct}.")
         return False
-    print(f"[{pr}] WARNING: INTEGRITY MISMATCH — {iv['bad_count']} of {count_noun(iv['checked'], 'checksummed cluster')} "
-          f"FAILED CRC32-C (possible corruption/tampering; bytes still extracted){_nct}:", file=sys.stderr)
+    _eprint("finding", "integrity mismatch", f"[{pr}] WARNING: INTEGRITY MISMATCH — {iv['bad_count']} of {count_noun(iv['checked'], 'checksummed cluster')} "
+          f"FAILED CRC32-C (possible corruption/tampering; bytes still extracted){_nct}:")
     for _fv, _vl, _pl, _st, _ac in iv["bad"][:8]:
-        print(f"[{pr}]   file_vcn={_hx(_fv)} vlcn={_hx(_vl)} plcn={_hx(_pl)} stored=0x{_st:08x} actual=0x{_ac:08x}",   # K9
-              file=sys.stderr)
+        _eprint("finding", "integrity mismatch", f"[{pr}]   file_vcn={_hx(_fv)} vlcn={_hx(_vl)} plcn={_hx(_pl)} stored=0x{_st:08x} actual=0x{_ac:08x}"   # K9
+              )
     if iv["bad_count"] > 8:
-        print(f"[{pr}]   ... and {iv['bad_count'] - 8} more", file=sys.stderr)
+        _eprint("finding", "integrity mismatch", f"[{pr}]   ... and {iv['bad_count'] - 8} more")
     return True
 
 
@@ -6831,11 +7378,37 @@ def _arm_page_verification():
     _VERIFY_PAGES = True
     # Printed BEFORE the work starts, not after: someone who did not expect the extra time should be
     # able to stop it, and someone who did should see that it is running.
-    print(f"[{PROG}] --verify-pages: every metadata page will be checked against the digest in its "
+    _eprint("note", "page verification", f"[{PROG}] --verify-pages: every metadata page will be checked against the digest in its "
           f"parent page reference. This is SLOWER — measured on a real Windows installation, a "
           f"tree-walking command takes about 1.3x as long (`files` 113 s -> 141 s). Commands that do not walk "
-          f"the tree are unaffected.", file=sys.stderr)
+          f"the tree are unaffected.")
     atexit.register(_report_page_verification)
+
+
+def _page_verification_lines():
+    """The lines of `--verify-pages`' report, each (kind, topic, line), over what was read so far: printed at exit
+    (`_report_page_verification`), and listed in a JSON document written before (`_statements`)."""
+    v = _PAGE_VERIFY
+    if not (v["checked"] or v["bad"] or v["no_digest"]):
+        return [("note", "page verification", f"[{PROG}] --verify-pages: this command read no child metadata page, so "
+                                              f"nothing was checked.")]
+    out = [("count", "", f"[{PROG}] --verify-pages: {v['ok']}/{v['checked']} metadata page(s) matched the digest in "
+                         f"their parent reference" + (f", {v['no_digest']} reference(s) carried no digest"
+                                                      if v["no_digest"] else "") + ".")]
+    if v["bad"]:
+        # N368's class (printed counts): every distinct page that did not match -- `bad` keeps only the first 32 as
+        # examples, so its length is not the count
+        _nbad = v["checked"] - v["ok"]
+        out.append(("finding", "page-reference mismatch",
+                    f"[{PROG}] WARNING: {_nbad} page(s) DID NOT match their parent's digest — the "
+                    f"metadata was altered after it was written, or the image is damaged:"))
+        for where, stored, calc in v["bad"][:8]:
+            out.append(("finding", "page-reference mismatch", f"[{PROG}]   {where}  stored={stored}…  computed={calc}…"))
+        if _nbad > 8:
+            out.append(("finding", "page-reference mismatch", f"[{PROG}]   … and {_nbad - 8} more"))
+    out.append(("note", "page verification", f"[{PROG}] This covers the pages THIS command read, not the whole volume; "
+                                             f"`integrity --fullchecksums` walks the metadata tree instead."))
+    return out
 
 
 def _report_page_verification():
@@ -6843,25 +7416,8 @@ def _report_page_verification():
     command happened to read, which is not the whole volume, and saying "no tampering" on that basis is
     exactly the shape of K031. A mismatch is named with both digests so it can be checked by hand."""
     v = _PAGE_VERIFY
-    if not (v["checked"] or v["bad"] or v["no_digest"]):
-        print(f"[{PROG}] --verify-pages: this command read no child metadata page, so nothing was "
-              f"checked.", file=sys.stderr)
-        return
-    print(f"[{PROG}] --verify-pages: {v['ok']}/{v['checked']} metadata page(s) matched the digest in "
-          f"their parent reference" + (f", {v['no_digest']} reference(s) carried no digest"
-                                       if v["no_digest"] else "") + ".", file=sys.stderr)
-    if v["bad"]:
-        # N368's class (printed counts): every distinct page that did not match -- `bad` keeps only the first 32 as
-        # examples, so its length is not the count
-        _nbad = v["checked"] - v["ok"]
-        print(f"[{PROG}] WARNING: {_nbad} page(s) DID NOT match their parent's digest — the "
-              f"metadata was altered after it was written, or the image is damaged:", file=sys.stderr)
-        for where, stored, calc in v["bad"][:8]:
-            print(f"[{PROG}]   {where}  stored={stored}…  computed={calc}…", file=sys.stderr)
-        if _nbad > 8:
-            print(f"[{PROG}]   … and {_nbad - 8} more", file=sys.stderr)
-    print(f"[{PROG}] This covers the pages THIS command read, not the whole volume; "
-          f"`integrity --fullchecksums` walks the metadata tree instead.", file=sys.stderr)
+    for _kind, _topic, _line in _page_verification_lines():
+        _eprint(_kind, _topic, _line)
     if v["bad"]:
         # rc 2 is this tool's "a finding was reported" code (usage errors are 1). A page that does not
         # match its parent's digest is exactly that, so a script can branch on it.
@@ -7053,7 +7609,7 @@ MLOG_BLOCK = 0x1000
 
 _FT_EPOCH = datetime.datetime(1601, 1, 1)
 # Plausible-FILETIME band, used to render a timestamp only if it is a real date (and, through the record parser, to
-# date a 0x04 row: `_mlog_next_si_time` takes that date; T1, 1.14.3). Widened (audit 3.1) from the old 2013–2044 band
+# date a 0x04 record, whose time a log row takes: `mlog_rows`). Widened (audit 3.1) from the old 2013–2044 band
 # to ~1968–2108: a real or timestomped/backdated date outside 2013–2044 (e.g. a 1970 Unix-epoch or year-2000
 # timestomp) must be shown as it is on disk, not suppressed.
 _FT_MIN = 116000000000000000   # ~1968
@@ -7893,6 +8449,7 @@ class MLogSplit:
         self.earlier = earlier
         self.instances = {}         # (magic, uuid bytes) -> log records of that instance
         self.own = []               # 1.14.2 (F7): (LSN, length in blocks) of every record of this log
+        self.opens = set()          # 1.15.0: the LSNs of its records whose previous-record field (+0x30) is 0
         self.newest = None          # (lsn, blocks) of this log's newest record
         self.records = 0            # this log's type-2 records
 
@@ -7934,6 +8491,8 @@ class MLogSplit:
                     lsn, nblk = le64(page, 0x28), le32(page, 0x38)
                     # 1.14.2 (F7): every record of this log, for mlog_interior_check
                     self.own.append((lsn, nblk if 1 <= nblk <= 64 else 1))
+                    if le64(page, 0x30) == 0:
+                        self.opens.add(lsn)          # it opens a mount session: nothing of its session precedes it
                     if self.newest is None or lsn > self.newest[0]:
                         # header +0x38: the record's length in 4 KiB blocks (1 on every record read); anything
                         # implausible counts as 1, so a damaged length cannot hide a missing tail
@@ -7957,8 +8516,9 @@ class MLogSplit:
 #
 # The shipped code read ONE block per payload and budgeted `total_size - first_off`. Measured with the
 # driver's rule (the tool's own count): on `lab314_main_step3_dirty` the payloads hold **75,693** redo blocks
-# (chains up to 15) and every one closes exactly under `total_size`; under `total_size - first_off` the shipped
-# parser saw only a small fraction of the records. On `win11refsmini` the old parser read 137 of 746 records.
+# (chains of up to 15 on that image) and every one closes exactly under `total_size`; under
+# `total_size - first_off` the shipped parser saw only a small fraction of the records. On `win11refsmini` the old
+# parser read 137 of 746 records.
 #
 # And the commit flag is not absent. Under the correct budget the LAST record of every block carries bit 1 at
 # +0x2C (75,693 of 75,693 blocks on lab314_main_step3_dirty). The tool printed a note explaining that
@@ -8610,13 +9170,13 @@ def mlog_id_setup(f, ps, cs, tr, obj_map, ref):
     return match, names
 
 
-_MLOG_MATCH_WORDS = {"table": "its table", "id": "its file id", "name": "one of its names"}
+_MLOG_MATCH_WORDS = {"table": "its table", "id": "its FileRef", "name": "one of its names"}
 
 
 def mlog_id_statement(ref_txt, ref, counts, total, names):
     """U12 (1.14.1): the one line `mlog --id` / `timeline --id` say about the rows kept."""
     by = ", ".join("%d by %s" % (n, _MLOG_MATCH_WORDS[k]) for k, n in sorted(counts.items()) if n)
-    txt = "--id %s: %s of %s%s" % (ref_txt, count_noun(sum(counts.values()), "log payload row"), total,
+    txt = "--id %s: %s of %s%s" % (ref_txt, count_noun(sum(counts.values()), "log row"), total,
                                    " (%s)" % by if by else "")
     if ref[1] and counts.get("name"):
         txt += ("; a row kept by a name can be another object that had the same name in the same directory "
@@ -8718,7 +9278,8 @@ def extract_mlog_transactions(pages, redo_ops, state=None):
             state["cur"], state["lsn"] = _redo_current_tables(recs, redo_ops, _carry, raws, paths), _lsn
             txns.append({"plcn": pinfo["plcn"], "block": pinfo.get("block", 0),
                          "instance": mlog_instance(page), "records": recs,
-                         "entries": _mlog_entry_changes(recs, paths)})
+                         "entries": _mlog_entry_changes(recs, paths),
+                         "paths": paths})                # 1.15.0: kept for the rows (`mlog_rows`)
     return txns
 
 
@@ -8800,6 +9361,42 @@ MLOG_FILE_OPS = ("CREATE", "DATA_OR_REPARSE_WRITE", "RENAME", "MOVE", "MOVE_AND_
                  "DELETE")                                # decisions 53 and 55
 MLOG_LOW_LEVEL = ("MODIFY", "STREAM_UPD", "TABLE_REPARENTED", "TABLE_REKEYED", "ENTRY_REMOVE", "ALLOCATE", "CONTAINER",
                   "DEDUP", "EXTENT_MOD", "UPDATE", "INSERT", "TREE_UPDATE", "OP")
+# 1.15.0 (the auditor, 2026-12-10: "Are the MLog classes understandable? Not all without the reference ... One line
+# per class in `mlog --info` and beside the CSV"; 2026-12-12 4.1 e: beside the CSV they are statements): each class
+# in one line, a short form of its `mlog --info` entry. `mlog --csv` states the classes its rows use, no counts
+# (the rows hold them, in every form)
+MLOG_CLASS_LINES = {
+    "CREATE": "a new name no removed name pairs with, or a table opened with its parent set",
+    "DATA_OR_REPARSE_WRITE": "a data write, a reparse write or a marked-file creation (the records do not tell them apart)",
+    "RENAME": "renamed in the same directory",
+    "MOVE": "moved to another directory, name kept",
+    "MOVE_AND_RENAME": "moved under a new name",
+    "MOVE_OR_RENAME": "names not paired, in directory sets that overlap: the records do not say which",
+    "DELETE": "a file or directory deleted: its own table destroyed and not rebuilt",
+    "MODIFY": "a metadata update (UpdateRow, UpdateDataWithRoot, SetRangeState or SetObjectRecordPayload)",
+    "STREAM_UPD": "a stream-level update (UpdateStreamUserPayload)",
+    "TABLE_REPARENTED": "a table reparented with no name moved (RedoReparentTable)",
+    "TABLE_REKEYED": "an object's table destroyed and rebuilt at the same place: not a deletion",
+    "ENTRY_REMOVE": "a name removed with no new name for it, or a row removed that is not a directory entry",
+    "ALLOCATE": "a cluster allocation (RedoAllocate) with no row inserted",
+    "CONTAINER": "a Container Table change (RedoMoveContainer / AddContainer)",
+    "DEDUP": "data deduplication (RedoDuplicateCluster)",
+    "EXTENT_MOD": "an extent-level modification",
+    "UPDATE": "a row replaced: DeleteRow + InsertRow on the same table",
+    "INSERT": "a single InsertRow without other context",
+    "TREE_UPDATE": "only tree-update records (opcode 0x12), for which the driver's redo pass calls no handler",
+    "OP": "an opcode combination no other class names",
+}
+assert set(MLOG_CLASS_LINES) == set(MLOG_FILE_OPS + MLOG_LOW_LEVEL)
+
+
+def mlog_class_statements(classes):
+    """The statement lines beside `mlog --csv`: one per DerivedAction value its rows use, in the text view's order (the
+    file operations, then the low-level classes; `mlog --info` lists them in another order)."""
+    order = list(MLOG_FILE_OPS) + list(MLOG_LOW_LEVEL)
+    return ["DerivedAction %s: %s" % (c, MLOG_CLASS_LINES.get(c, "see mlog --info"))
+            for c in sorted(classes, key=lambda c: (order.index(c) if c in order else len(order), c))]
+
 # E123 / N461: the opcodes whose PerformRedo branch calls no handler, on 17134 and 26100.x alike
 _REDO_NO_HANDLER = frozenset((0x12, 0x15))
 
@@ -9314,11 +9911,11 @@ def _warn_usn_nonv3(versions):
         return
     _usn_nonv3_warned = True
     vs = "/".join("V%d" % v for v in sorted(versions))
-    print("[%s] NOTE: USN record version(s) %s encountered and NOT decoded. ReFS journals are V3 and only "
+    _eprint("note", "usn record version", "[%s] NOTE: USN record version(s) %s encountered and NOT decoded. ReFS journals are V3 and only "
           "the V3 field layout is implemented; a %s record places its name length/offset elsewhere, so "
           "decoding it with V3 offsets would fabricate its fields. The records are counted and reported, "
           "not silently dropped (V2 is NTFS's 64-bit form, V4 is NTFS-only range tracking)."     # WD-3: no erratum id
-          % (PROG, vs, vs), file=sys.stderr)
+          % (PROG, vs, vs))
 
 
 class UsnRecordList(list):
@@ -9329,6 +9926,27 @@ class UsnRecordList(list):
     None."""
     all_zero_len = None
     span_gaps = None
+
+
+def _usn_nonv3_layout_holds(j_data, off, rec_len, major, alloc):
+    """1.15.0 (the labY read-out, 2026-12-19): whether the bytes at `off`, whose length word passed and whose version
+    word is 2 or 4, are laid out as a record of that version. V2 (`USN_RECORD_V2`): the name at `FileNameOffset`
+    (+0x3A), even and at or past the header's end (0x3C), with an even `FileNameLength` (+0x38) inside the record; V4
+    (`USN_RECORD_V4`): `ExtentSize` (+0x3E) 16 and `NumberOfExtents` (+0x3C) extents inside the record from +0x40. For
+    both, the USN (V2 +0x18, V4 +0x28) is the record's offset in the journal when its size is known, as for every
+    genuine record. A version word alone is not a record: on a journal created again, the ring space past the last
+    record held old bytes with a 2 there (27 places on labU_02_T3 and on every later labU / labY image)."""
+    if major == 2:
+        n_len, n_off = le16(j_data, off + 0x38), le16(j_data, off + 0x3A)
+        if n_off < 0x3C or n_off & 1 or n_len & 1 or n_off + n_len > rec_len:
+            return False
+        usn = le64(j_data, off + 0x18)
+    else:
+        n_ext, ext_size = le16(j_data, off + 0x3C), le16(j_data, off + 0x3E)
+        if ext_size != 16 or 0x40 + n_ext * 16 > rec_len:
+            return False
+        usn = le64(j_data, off + 0x28)
+    return not alloc or usn % alloc == off
 
 
 def parse_usn_records(j_data, alloc=None, holes=None, holes_where="hole", report=True):
@@ -9415,8 +10033,12 @@ def parse_usn_records(j_data, alloc=None, holes=None, holes_where="hole", report
         # record — `fsutil usn enablerangetracking` refuses ReFS with "A local NTFS volume is required for
         # this operation", erratum E58) do not occur on ReFS. A V2/V4 record that appears (a non-ReFS journal,
         # or crafted/corrupt input) is stepped over as a record and REFUSED -- not decoded: this code has only
-        # the V3 field layout -- and counted, so _warn_usn_nonv3 states how many were refused (N170).
+        # the V3 field layout -- and counted, so _warn_usn_nonv3 states how many were refused (N170). Only bytes
+        # laid out as a record of that version count (`_usn_nonv3_layout_holds`); a version word alone does not.
         if major < 2 or major > 4:
+            _torn(off); off += 8; continue
+        if major != 3 and not _usn_nonv3_layout_holds(j_data, off, rec_len, major, alloc):
+            # 1.15.0: a version word of 2 or 4 whose record layout does not hold is unparseable bytes, like any other
             _torn(off); off += 8; continue
         if major != 3:
             # B5/K073: a V2/V4 record is a RECORD, not unparseable bytes. It used to fall through to
@@ -9517,8 +10139,8 @@ def parse_usn_records(j_data, alloc=None, holes=None, holes_where="hole", report
             _txt = ("%s byte(s) of $J inside the written span, at offsets %s, %s; any records stored there are not in "
                     "the listing" % (str(_hb), _rng,
                                      _j_hole_clause(holes_where)))
-            _finding("journal hole", _txt)
-            print("[%s] WARNING: USN journal: %s." % (PROG, _txt), file=sys.stderr)
+            _finding("journal hole", _txt, said=True)
+            _eprint("finding", "journal hole", "[%s] WARNING: USN journal: %s." % (PROG, _txt))
     # B5/K068 / N131: the whole-journal case. A $J that is ALLOCATED but yields no records and holds no non-zero byte
     # anywhere is either a journal nothing was written to or one whose records were lost -- the stream alone cannot
     # tell those apart. The per-file witness can (N131: win11afterblindaudit_empty, whose three entries all predate the
@@ -10205,6 +10827,8 @@ def _usn_report_destroyed_tail(f, ps, cs, tr, obj_map, records, indent="    ", f
              "The journal cannot tell whether those records were lost, for example at an unclean detach, or removed."]
     lines += list(hole_lines or [])
     lines.append("The records listed are not the whole journal, and the timeline they support is incomplete.")
+    _say("finding", "journal tail", lines[0][len("Journal tail:"):].strip())      # (the statements, wherever they go)
+    _say_lines(lines[1:], "note", "journal tail")
     for i, ln in enumerate(lines):
         _wprint("%s%s%s" % (indent, "" if i == 0 else " " * 16, ln), file=out)
     return gap
@@ -10263,6 +10887,7 @@ def _usn_instance_report(st, out, prefix, indent):
     inst = _usn_instance_lines(st)
     if inst:
         _finding("journal numbering restarted or id changed", inst[0])
+        _say_lines(inst[1:], "note", "journal instances")          # (the statements, wherever the lines go)
         for i, ln in enumerate(inst):
             _wprint("%s%s%s%s" % (prefix, indent, "Journal instances: " if i == 0 else " " * 19, ln), file=out)
 
@@ -10543,8 +11168,8 @@ def _walk_unwalked_said(new, max_depth):
     deep = sum(1 for w, _o in new if w == "past the depth limit")
     lost = [(w, o) for w, o in new if w != "past the depth limit"]
     if deep:
-        print(f"[{PROG}] note: {deep} director{'y' if deep == 1 else 'ies'} past the depth limit ({max_depth}) "
-              f"listed and not entered: their contents are not listed (raise --depth)", file=sys.stderr)
+        _eprint("note", "depth limit", f"[{PROG}] note: {deep} director{'y' if deep == 1 else 'ies'} past the depth limit ({max_depth}) "
+              f"listed and not entered: their contents are not listed (raise --depth)")
     if lost:
         _skip_note("walk_directory_tree", "%d director%s it lists" % (len(lost), "y" if len(lost) == 1 else "ies"),
                    ValueError("not entered -- %s (e.g. OID 0x%x): their contents are not listed" % (
@@ -10682,7 +11307,7 @@ def walk_directory_tree(f, ps, cs, tr, obj_map, start_oid, max_depth, enrich):
                     entry["home_oid"] = 0
                 else:
                     entry["oid"] = 0                 # files have no own OID (matches resident files)
-                    entry["home_oid"] = backref      # home-dir backref: the FileRef's high half (HomeOID, ObjectRef, CreationDir, hard links)
+                    entry["home_oid"] = backref      # home-dir backref: the FileRef's high half (HomeOID, CreationDir, hard links)
 
                 # Hard-link detection (finding #340): a file's multiple names all resolve to the SAME backing
                 # type-0x40 record. Collect the non-resident file entries now; the actual grouping (which uses
@@ -10756,7 +11381,7 @@ def walk_directory_tree(f, ps, cs, tr, obj_map, start_oid, max_depth, enrich):
             # CRC-32C, and only the walk has it. Captured OUT-OF-BAND and only when asked, so no entry
             # dict gains a raw-bytes key (entries are json.dumps()'d verbatim by the export emitters).
             if _CAPTURE_INTEGRITY_VD and entry["has_integrity"] and not entry["is_dir"]:
-                _INTEGRITY_VD_CAPTURE.append((entry.get("path") or entry.get("name") or "?", vd))
+                _INTEGRITY_VD_CAPTURE.append((entry.get("path") or entry.get("name") or "?", vd, _file_ref(entry)))
             entry["has_ea"] = bool(fa & 0x00040000)
             entry["has_reparse"] = bool(fa & 0x0400)
             entry["snapshot_count"] = 0
@@ -11212,18 +11837,19 @@ CSV_COLUMNS = [
     # OID for a directory, FileRef for a file — so they are merged into ONE identity column. This is
     # consistent with the change journal, where a directory's own reference IS `OID:0x0` (its OID in the
     # home slot, FileId 0) — verified on 589 directories with no counterexample.
-    "ObjectRef",
+    "FileRef",
+    "WindowsFileId128",          # 1.15.0: the FileRef in the long form Windows prints (`windows_file_id128`)
     "FullPath", "FileName", "Extension", "FileSize",
     "Created", "Modified", "Changed", "Accessed",
     "ParentPath", "ParentOID",
-    "CreationDir", "HomeOID", "FileID", "USN",
-    "FileAttributes", "FileAttributesHex", "SecurityId", "OwnerSid", "GroupSid", "DACLSummary",
+    "CreationDir", "HomeOID", "FileOrdinal", "USN",
+    "FileAttributes", "FileAttributesHex", "SecurityId", "OwnerSID", "GroupSID", "DACLSummary",
     "HasADS", "ADSNames", "RecordPlacement", "DataResidency", "IsDirectory",     # IsResident removed (1.14.0, decision 37)
     "IsEncrypted", "IsCompressed", "HasIntegrity", "HasEA",
     "HardLinkCount", "HardLinkNames", "SnapshotCount", "SnapshotNames",
     "ReparseTag", "ReparseTagHex", "ReparseTarget", "IsSparse", "AllocatedSize",
     "InternalFlags", "InternalFlagsHex", "IsMoved",     # K14 A (Q-A answered A1, 1.14.0): each flag word / tag twice
-    # P6 (2026-08-16): reordered + renamed (HomeOid→HomeOID, FileId→FileID, HasAds→HasADS, AdsNames→ADSNames);
+    # P6 (2026-08-16): reordered + renamed (HomeOid→HomeOID, FileId→FileID [FileOrdinal since 1.15.0], HasAds→HasADS, AdsNames→ADSNames);
     # NEW CreationDir (resolved HomeOID path), DACLSummary, IsMoved; the 3 recovery columns (IsDeleted/
     # DeletionSource/RecoveredChild) were dropped from `files` (always blank without deleted-recovery — that
     # lives in the `deleted` command). SnapshotNames deferred to a follow-up. RefsVersion removed 2026-08-09.
@@ -11231,12 +11857,23 @@ CSV_COLUMNS = [
 
 
 def _file_ref(r):
-    """Stable 128-bit file reference HomeOid:FileId (== the USN FileReferenceNumber). Empty when the row
+    """Stable 128-bit file reference HomeOID:FileOrdinal (== the USN FileReferenceNumber). Empty when the row
     has no file identity (e.g. a directory, which is addressed by its own OID instead)."""
     return _object_ref(r.get("home_oid"), r.get("file_id"))
 
+def windows_file_id128(ref):
+    """The long form of a FileRef `0x<OID>:0x<ordinal>`: the one 128-bit number Windows prints as a file ID
+    (`fsutil file queryFileID`, the change journal's FileReferenceNumber) -- the OID in the high 64 bits, the file
+    ordinal in the low 64, as `0x` and 32 hexadecimal digits. Another notation of the FileRef, nothing more; ''
+    when the FileRef is not known."""
+    if not ref or ":" not in ref:
+        return ""
+    a, b = ref.split(":", 1)
+    return "0x%016x%016x" % (int(a, 16), int(b, 16))
+
+
 def _object_ref(home, ordinal):
-    """`<home>:<ordinal>`, the ObjectRef form of `files`; '' when either half is unknown."""
+    """`<home>:<ordinal>`, the FileRef form of `files`; '' when either half is unknown."""
     return f"0x{home:x}:0x{ordinal:x}" if home and ordinal else ""
 
 def embedded_record_ref(dir_oid, vd):
@@ -11257,11 +11894,11 @@ def embedded_record_ref(dir_oid, vd):
     return dir_oid, ordinal, False
 
 def _dir_object_ref(oid):
-    """A directory's ObjectRef, `<oid>:0x0` (K2, decision 38); '' when the OID is unknown."""
+    """A directory's FileRef, `<oid>:0x0` (K2, decision 38); '' when the OID is unknown."""
     return f"0x{oid:x}:0x0" if oid else ""
 
 def _name_row_object_ref(dir_oid, vd):
-    """B11: the ObjectRef of the file a type-0x30 name row of directory `dir_oid` names, read as
+    """B11: the FileRef of the file a type-0x30 name row of directory `dir_oid` names, read as
     walk_directory_tree reads it: an embedded record's reference by `embedded_record_ref` (its directory and
     value+0x80, or the reference it carries at value+0x90 / +0x88); a split record's ordinal is at value+0x00 and its
     home (the directory it was created in) at value+0x08."""
@@ -11272,7 +11909,7 @@ def _name_row_object_ref(dir_oid, vd):
 
 def _sid_display(sid):
     """Render a SID as 'Name (SID)', or the bare SID if no friendly name, or '' if empty.
-    Matches the long-standing OwnerSid rendering; reused for GroupSid."""
+    Matches the long-standing OwnerSID rendering; reused for GroupSID."""
     if not sid:
         return ""
     nm = sid_name(sid)
@@ -11471,10 +12108,12 @@ def _journal_moves_said(f, ps, cs, tr, obj_map, rows, log, all_rows=True, usn_ro
     was read or there is none, on stderr always when a journal is there but could not be used (a statement about the
     evidence, as N358's)."""
     said, state = _journal_moves(f, ps, cs, tr, obj_map, rows, all_rows, usn_rows)
+    # 1.15.0 (the statements): a journal that could not be used is a note (always printed); the routine sentence says
+    # how many rows were read which way -- a count, which -q hides (as -q hid it before; `log` is no longer used)
     if state == "unusable":
-        print(f"[{PROG}] {said}", file=sys.stderr)
+        _eprint("note", "journal", f"[{PROG}] {said}")
     else:
-        log(f"[{PROG}] {said}")
+        _eprint("count", "IsMoved", f"[{PROG}] {said}")
     return state
 
 
@@ -11500,14 +12139,14 @@ def _usn_record_text(ur):
 
 def _usn_record_doc(ur):
     """The JSON form of `_usn_record_text`: {"AtThisUSN": "this file's" | "another file's" | "none", for another
-    file's its ObjectRef, FileName and Timestamp, and for none below the lowest record held `BelowLowestSurviving`
+    file's its FileRef, FileName and Timestamp, and for none below the lowest record held `BelowLowestSurviving`
     (that record's USN; T4, 1.14.3)}."""
     what, u = ur
     doc = {"AtThisUSN": {"own": "this file's", "other": "another file's", "none": "none"}[what]}
     if what == "none" and u is not None:
         doc["BelowLowestSurviving"] = u                  # T4 (1.14.3): the lowest record's USN, when the USN is below it
     if what == "other":
-        doc.update({"ObjectRef": _object_ref(u.file_oid, u.file_idx) or "0x%x:0x%x" % (u.file_oid, u.file_idx),
+        doc.update({"FileRef": _object_ref(u.file_oid, u.file_idx) or "0x%x:0x%x" % (u.file_oid, u.file_idx),
                     "FileName": u.filename, "Timestamp": ft_iso(u.timestamp)})
     return doc
 
@@ -11574,6 +12213,28 @@ def _is_moved_reason(r):
                if jr else ""))
 
 
+def _own_dir_row(detail, oid, path):
+    """A directory's row in the `files` schema from its OWN record (`cmd_oid_detail`'s $STANDARD_INFORMATION), for a
+    directory no parent names: the fields `walk_directory_tree` gives a directory, with no parent and no name but its
+    path. The times and the attributes are its own $SI's -- what `details` prints in text for every directory."""
+    si = (detail.get("attributes", {}).get("0x10", {}).get("entries") or [{}])[0].get("si") or {}
+
+    def _i(k):
+        try:
+            return int(str(si.get(k) or "0"), 0)
+        except ValueError:
+            return 0
+    return {"path": path or "", "parent_path": "", "parent_oid": 0,
+            "name": "" if (path or ".") == "." else (path or "").rsplit("/", 1)[-1],        # (the root has no name)
+            "file_id": 0, "create_time": iso_ft(si.get("create_time")), "modify_time": iso_ft(si.get("modify_time")),
+            "change_time": iso_ft(si.get("change_time")), "access_time": iso_ft(si.get("access_time")),
+            "file_attrs": _i("file_attrs"), "file_size": 0, "is_dir": True, "is_resident": False,
+            "record_embedded": False, "security_id": _i("security_id"), "usn": _i("last_usn"),
+            "internal_flags": _i("internal_flags"), "allocated_size": None, "oid": oid, "home_oid": 0,
+            "is_encrypted": False, "is_compressed": False, "has_integrity": False, "has_ea": False,
+            "has_reparse": False, "snapshot_count": 0, "has_ads": False, "ads_names": "", "reparse_target": ""}
+
+
 def _csv_fields(r, sd_map, version_str, oid2path=None):
     """Build the CSV cell values keyed by column name, so the row can be emitted in CSV_COLUMNS order
     without header/row drift (F11+2.C). `oid2path` (OID→FullPath, built from the walk) resolves CreationDir."""
@@ -11589,12 +12250,14 @@ def _csv_fields(r, sd_map, version_str, oid2path=None):
     _file = not r.get("is_resident") and not r.get("is_dir")   # hard-link/name gate (non-resident files)
     _home = r.get("home_oid") or 0
     creation_dir = (oid2path.get(_home, "") if (oid2path and _home) else "")
+    _ref = (f"0x{oid:x}:0x0" if oid else _file_ref(r))
     return {
         # ONE identity column, in ONE format: `<home>:<ordinal>`. A directory is its own home with ordinal
         # 0 -- which is exactly what the change journal writes for a directory's self-reference -- so it
         # renders `0x600:0x0`, not a bare `0x600`. Before this, a directory row and a file row carried
         # different shapes in the same column and a consumer had to branch on which it was looking at.
-        "ObjectRef": (f"0x{oid:x}:0x0" if oid else _file_ref(r)),
+        "FileRef": _ref,
+        "WindowsFileId128": windows_file_id128(_ref),
         "FullPath": _full_path(r),
         "FileName": r["name"],
         "Extension": ext_from_name(r["name"]),
@@ -11607,15 +12270,15 @@ def _csv_fields(r, sd_map, version_str, oid2path=None):
         "ParentOID": f"0x{r['parent_oid']:x}" if r.get("parent_oid") else "",
         "CreationDir": creation_dir,
         "HomeOID": f"0x{r['home_oid']:x}" if r.get("home_oid") else "",
-        "FileID": f"0x{r['file_id']:x}" if r.get("file_id") else "",
+        "FileOrdinal": "0x0" if oid else (f"0x{r['file_id']:x}" if r.get("file_id") else ""),
         "USN": r.get("usn", 0) if r.get("usn", 0) else "",
         # K14 / E-3 (1.14.0): the names, a bit with no name in hex among them; `0x0` when no bit is set (the word was
         # read and is zero), empty only when no attribute word was read; then the word in hex (Q-A answered A1)
         "FileAttributes": _fa_cells[0],
         "FileAttributesHex": _fa_cells[1],
         "SecurityId": hexid(sec_id) if sec_id else "",                 # K3 (1.14.0): hex, as `security` writes it
-        "OwnerSid": _sid_display(owner_sid),
-        "GroupSid": _sid_display(group_sid),
+        "OwnerSID": _sid_display(owner_sid),
+        "GroupSID": _sid_display(group_sid),
         "DACLSummary": dacl_summary,
         "HasADS": r.get("has_ads", False),
         "ADSNames": list(r.get("ads_list") or []),                      # K25 / E-4: one cell, `\;` inside a name
@@ -11704,10 +12367,10 @@ def _warn_csv_formula():
     the examiner — the default is byte-faithful, so the Excel-injection hazard would otherwise be invisible. Same
     shape as the 3.2 translator caveat: stderr only, never touches stdout, so valid output is byte-unchanged."""
     if _CSV_FORMULA_SEEN:
-        print(f"[{PROG}] WARNING: {_CSV_FORMULA_SEEN} CSV cell(s) begin with a spreadsheet formula character "
+        _eprint("note", "csv formula", f"[{PROG}] WARNING: {_CSV_FORMULA_SEEN} CSV cell(s) begin with a spreadsheet formula character "
               f"(= + - @, a tab or a carriage return). Output is byte-faithful; re-run with --csv-safe before "
               f"opening the file in "
-              f"Excel or LibreOffice.", file=sys.stderr)
+              f"Excel or LibreOffice.")
 
 atexit.register(_warn_csv_formula)
 
@@ -11728,7 +12391,7 @@ def emit_body(results, out):
         # N555 (1.14.0): no deleted mark on the path -- the live walk lists no deleted object (an object waiting in the
         # Trash is out of its directory already), so the mark never fired
         name = r["path"]
-        # N167 (1.14.0): the inode is the object's ObjectRef (`files`' first column, K2): unique per object, shared by
+        # N167 (1.14.0): the inode is the object's FileRef (`files`' first column, K2): unique per object, shared by
         # a file's hard-link names. The file_id alone is a per-directory ordinal, so files of different directories
         # shared an inode (0x2 on 194 rows of the public sample).
         inode = f"0x{r['oid']:x}:0x0" if r["oid"] else (_file_ref(r) or "0")
@@ -11758,7 +12421,8 @@ def _build_record(r, sd_map, version_str, oid2path=None):
 def emit_json(results, sd_map, version_str, out):
     oid2path = _build_oid2path(results)                  # for creation_dir (resolve home_oid → path)
     records = [_build_record(r, sd_map, version_str, oid2path) for r in results]
-    json.dump(records, out, indent=2, ensure_ascii=False)
+    # 1.15.0 (the statements): an object, so the document can carry what the command says beside its rows
+    json.dump({"Rows": records, "Statements": _statements_doc()}, out, indent=2, ensure_ascii=False)
     out.write("\n")
 
 def emit_jsonl(results, sd_map, version_str, out):
@@ -11849,8 +12513,8 @@ def _not_found_exit(f, what):
     if f is not None:
         f.close()
     if _metadata_incomplete():
-        print(f"{what}; part of the metadata could not be read in this run (see the warnings), so this is not "
-              f"evidence that it is absent", file=sys.stderr)
+        _eprint("incomplete", "object lookup", f"{what}; part of the metadata could not be read in this run (see the warnings), so this is not "
+              f"evidence that it is absent")
         sys.exit(2)
     print(what, file=sys.stderr)
     sys.exit(1)
@@ -12992,15 +13656,15 @@ def _parse_si_full(vd, vmaj, vmin):
         si["reparse_tag"] = f"0x{le32(vd, base + 0x54):08x}"
     is_win11 = vmin >= 7
     if is_win11 and len(vd) >= base + 0x7C:
-        si["next_file_id"] = f"0x{le64(vd, base + 0x58):x}"   # directory child-creation ordinal (was "VersionRefCount")
-        si["external_file_id_2"] = f"0x{le64(vd, base + 0x60):x}"
-        si["external_file_id_3"] = f"0x{le64(vd, base + 0x68):x}"
+        si["next_file_ordinal"] = f"0x{le64(vd, base + 0x58):x}"   # directory child-creation ordinal (was "VersionRefCount")
+        si["external_file_ordinal"] = f"0x{le64(vd, base + 0x60):x}"
+        si["external_home_oid"] = f"0x{le64(vd, base + 0x68):x}"
         si["hard_link_count"] = le32(vd, base + 0x70)
         si["next_stream_set_id"] = f"0x{le64(vd, base + 0x74):x}"   # base 0xF000 (was "ExternalFileObjectId")
     elif not is_win11 and len(vd) >= base + 0x74:
-        si["next_file_id"] = f"0x{le64(vd, base + 0x58):x}"   # v3.4 "ExternalFileId_1" = same NextFileId ordinal
-        si["external_file_id_2"] = f"0x{le64(vd, base + 0x60):x}"
-        si["external_file_id_3"] = f"0x{le64(vd, base + 0x68):x}"
+        si["next_file_ordinal"] = f"0x{le64(vd, base + 0x58):x}"   # v3.4 "ExternalFileId_1" = same NextFileId ordinal
+        si["external_file_ordinal"] = f"0x{le64(vd, base + 0x60):x}"
+        si["external_home_oid"] = f"0x{le64(vd, base + 0x68):x}"
         si["hard_link_count"] = le32(vd, base + 0x70)
     return si
 
@@ -13067,6 +13731,10 @@ def cmd_oid_detail(f, ps, cs, tr, obj_map, vmaj, vmin, target_oid, json_mode=Fal
                 except UnicodeDecodeError:
                     name = kd[4:].hex()
                 entry_data["filename"] = name
+                # 1.15.0 (parity R4): the child's FileRef -- a file's HomeOID:FileOrdinal, a subdirectory's OID:0x0
+                entry_data["object_ref"] = ((_dir_object_ref(le64(vd, 0x08) if len(vd) >= 0x10 else 0)
+                                             if _name_row_attrs(vd) & 0x10000000
+                                             else _name_row_object_ref(target_oid, vd)) or None)
                 # E87: `record` is this row's placement; `storage` is the file's DATA residency and `file_attrs`
                 # its own record's attributes -- the words and values `files` prints. `storage` used to be the
                 # row-length test ("resident" for an embedded record whose bytes are in extents) and a split
@@ -13085,7 +13753,7 @@ def cmd_oid_detail(f, ps, cs, tr, obj_map, vmaj, vmin, target_oid, json_mode=Fal
                             entry_data.pop("record")
                             entry_data["storage"] = ""       # N161: a directory has no data residency (as `files`)
                         else:
-                            entry_data["home_backref"] = f"0x{le64(vd, 0x08):x}"
+                            entry_data["home_oid"] = f"0x{le64(vd, 0x08):x}"
                             _bk = _home_backings(f, ps, cs, tr, obj_map, le64(vd, 0x08), _bk_cache).get(le64(vd, 0x00))
                             entry_data["storage"] = ((_stream_data_form(_bk, (f, ps, cs, tr)) or DATA_UNKNOWN)
                                                      if _bk is not None else DATA_UNKNOWN)
@@ -13159,7 +13827,8 @@ def _print_oid_detail(detail, path=None, sd_map=None):
     print("=" * w)
     print(f"Directory Detail: {path or detail['oid']}")
     print("=" * w)
-    print(f"  ObjectRef:          {detail['oid']}:0x0   (a directory is its own home, ordinal 0)")
+    print(f"  FileRef:            {detail['oid']}:0x0   (a directory: its OID, ordinal 0)")
+    print(f"  WindowsFileId128:   {windows_file_id128(detail['oid'] + ':0x0')}   (the FileRef in Windows' long form)")
     if path:
         print(f"  Path:               {path}")
     # N301 (1.14.0): which copy these come from -- the directory's own $SI; `files`, `search` and refsanalysis
@@ -13246,14 +13915,16 @@ def _print_oid_detail(detail, path=None, sd_map=None):
                         print(f"    EA {ea['name']:<27} {ea['length']:>4}B  {hexs}")
             elif "filename" in ent:
                 print(f"    Filename:         {ent['filename']}")
+                if ent.get("object_ref"):                    # 1.15.0 (parity R4)
+                    print(f"    FileRef:          {ent['object_ref']}")
                 if ent.get("record"):
                     print(f"    Record:           {ent['record']}")
                 if ent["storage"]:                           # PLAN 10.2 F: a directory has no data residency
                     print(f"    Storage:          {ent['storage']}")
                 if ent.get("child_oid"):
                     print(f"    Child OID:        {ent['child_oid']}")
-                if ent.get("home_backref"):
-                    print(f"    Home-dir backref: {ent['home_backref']}")
+                if ent.get("home_oid"):
+                    print(f"    HomeOID:          {ent['home_oid']}")
                 if "file_size" in ent:
                     print(f"    File size:        {bytes_text(ent['file_size'])}")
                 if "file_attrs" in ent:
@@ -13301,15 +13972,17 @@ def _print_file_detail(r, sd_map, version_str, raw_value=None, oid2path=None):
     # type-0x30 pointer) and the detail block below.
     _eas, _packed = extract_eas_from_value(raw_value) if raw_value is not None else (None, None)
     _has_ea = _eas is not None
-    # Phase C: ONE identity line, matching the `files` ObjectRef column — a directory has an OID, a file has
+    # Phase C: ONE identity line, matching the `files` FileRef column — a directory has an OID, a file has
     # a FileRef; they were never both populated.
     _fref = _file_ref(r)
     if oid:
-        print(f"  ObjectRef:          0x{oid:x}:0x0   (a directory is its own home, ordinal 0)")
+        print(f"  FileRef:            0x{oid:x}:0x0   (a directory: its OID, ordinal 0)")
+        print(f"  WindowsFileId128:   {windows_file_id128('0x%x:0x0' % oid)}   (the FileRef in Windows' long form)")
     elif _fref:
-        print(f"  ObjectRef:          {_fref}   (FileRef = HomeOID:FileID; HomeOID is the directory the file was CREATED in)")
+        print(f"  FileRef:            {_fref}   (HomeOID:FileOrdinal; HomeOID is the directory the file was CREATED in)")
+        print(f"  WindowsFileId128:   {windows_file_id128(_fref)}   (the FileRef in Windows' long form)")
     else:
-        print("  ObjectRef:          (none resolved)")
+        print("  FileRef:            (none resolved)")
     # Relocation signal (F-1): a file whose HOME (creation dir, value+0x08) differs from its current parent. HomeOid is
     # frozen at creation; the parent is the current namespace. N468 (decision 48): the hard-link count does NOT tell a
     # move from a link -- a hard-linked file's name outside its home is a link's or a moved name, and a file's one name
@@ -13345,7 +14018,7 @@ def _print_file_detail(r, sd_map, version_str, raw_value=None, oid2path=None):
     if _home:
         print(f"  HomeOID:            0x{_home:x}   (the directory this file was CREATED in; unchanged by move/rename)")
     if r.get("file_id"):
-        print(f"  FileID:             0x{r['file_id']:x}")
+        print(f"  FileOrdinal:        0x{r['file_id']:x}")
     print(f"  Is directory:       {'yes' if r.get('is_dir') else 'no'}")
     if not r.get("is_dir"):
         # N220 (1.14.0): both axes `files` gives a file -- the record placement was missing here
@@ -13463,7 +14136,7 @@ def cmd_search(f, ps, cs, tr, obj_map, vmaj, vmin, pattern, regex_mode=False, ma
             # `is_resident` is "embedded AND inline" -- a split file whose bytes are inline read "(extents)".
             # K1 (1.14.0): an OID or nothing -- a file has no OID of its own (the field held a residency word)
             "oid": f"0x{r['oid']:x}" if r["oid"] else None,
-            # Phase C / K2: the single identity a reader can act on -- `files`' ObjectRef (a directory `0x701:0x0`)
+            # Phase C / K2: the single identity a reader can act on -- `files`' FileRef (a directory `0x701:0x0`)
             "id": (f"0x{r['oid']:x}:0x0" if r["oid"] else (_file_ref(r) or None)),
             "parent_oid": f"0x{r['parent_oid']:x}" if r.get("parent_oid") else None,
             "type": "Dir" if r["is_dir"] else "File",
@@ -13483,7 +14156,7 @@ def cmd_search(f, ps, cs, tr, obj_map, vmaj, vmin, pattern, regex_mode=False, ma
     return matches
 
 # N302 (1.14.0): `search`'s columns in every machine format -- the `files` columns it has
-SEARCH_COLUMNS = ["ObjectRef", "FullPath", "FileName", "IsDirectory", "FileSize", "DataResidency", "Created",
+SEARCH_COLUMNS = ["FileRef", "FullPath", "FileName", "IsDirectory", "FileSize", "DataResidency", "Created",
                   "Modified", "ParentOID"]
 
 
@@ -13497,7 +14170,7 @@ def _print_search(matches, pattern):
     # The value set here is EXACTLY the CSV's DataResidency set -- one vocabulary, not an abbreviation
     # for the human view and a longer token for the machine one. That divergence is what E87 corrects.
     # N302 / K5 / K6 (1.14.0): the size in bytes (the screen could not give the byte count), the full time
-    print(f"{'ObjectRef':<14} {'Type':<5} {'Size':>12}  {'Data':<15}  {'Modified':<28}  Path")
+    print(f"{'FileRef':<14} {'Type':<5} {'Size':>12}  {'Data':<15}  {'Modified':<28}  Path")
     print(f"{'─'*13}  {'─'*4}  {'─'*12}  {'─'*15}  {'─'*28}  {'─'*40}")
     for m in matches:
         size_str = str(m["file_size"] or 0)
@@ -13508,7 +14181,7 @@ def _print_search(matches, pattern):
         print(f"{m.get('id') or '':<14} {m['type']:<5} {size_str:>12}  {res:<15}  {mod:<28}  {m['path']}")
     n = len(matches)
     print(f"\n{n} match{'es' if n != 1 else ''}. Use `details <path>`, `details --id FileRef` "
-          f"(HomeOID:FileID) or `details --id OID` for full detail.")
+          f"(HomeOID:FileOrdinal) or `details --id OID` for full detail.")
 
 # ─── Bootstrap ────────────────────────────────────────────────────────
 def bootstrap(image_path, partition_start=None):
@@ -13558,7 +14231,7 @@ def bootstrap(image_path, partition_start=None):
         # `_checkpoint_conditions`; `summary`/`integrity` repeat the same text. Each is registered (exit 2 in every
         # command) and said on stderr, so a bootstrap-only command such as `files` says it too (N139 D-3, N205).
         for _text in _view_conditions(_sel, cs):        # N341: one definition with refsanalysis supb/chkp/containers
-            print("[%s] WARNING: %s" % (PROG, _text), file=sys.stderr)
+            _eprint("finding", "volume structures", "[%s] WARNING: %s" % (PROG, _text))
         if not best_roots:
             raise ValueError(
                 "no valid checkpoint could be parsed from the superblock's checkpoint list — the bootstrap "
@@ -13573,7 +14246,7 @@ def bootstrap(image_path, partition_start=None):
         _ctc = container_table_copy(f, ps, cs, _chosen["raw"], best_roots)
         if _ctc["text"]:
             _finding("container table copy", _ctc["text"])
-            print("[%s] WARNING: %s." % (PROG, _ctc["text"]), file=sys.stderr)
+            _eprint("finding", "volume structures", "[%s] WARNING: %s." % (PROG, _ctc["text"]))
         _root_flags = list(_ctc["flags"])
         ct_vlcns = _ctc["vlcns"]
         # N216 / A9 (1.14.0): one reader and one set of checks for the table every translation goes through
@@ -13582,7 +14255,7 @@ def bootstrap(image_path, partition_start=None):
         _ct = container_table_read(f, ps, cs, ct_vlcns, cpc)
         for _text in _ct["conditions"]:
             _finding("container table", _text)
-            print("[%s] WARNING: %s." % (PROG, _text), file=sys.stderr)
+            _eprint("finding", "volume structures", "[%s] WARNING: %s." % (PROG, _text))
         tr = Translator(_ct["map"], cpc, _ct["skipped"], _ct["first_id"])
         tr.ct = _ct
         tr.root_flag_texts = _root_flags                                # CB-3 / the review S3: V-a
@@ -13593,7 +14266,7 @@ def bootstrap(image_path, partition_start=None):
         tr.ct_copy_note = _ctd[1] if _ctd and _ctd[0] == "flags" else None
         tr.ct_pair_texts = [_ctd[1]] if _ctd and _ctd[0] == "rows" else []
         for _text in tr.ct_pair_texts:
-            print("[%s] note: %s." % (PROG, _text), file=sys.stderr)
+            _eprint("note", "volume structures", "[%s] note: %s." % (PROG, _text))
         tr.ct_absent = bool(_ctc.get("absent"))                         # N548: the copy read is not in the bundle
         # audit 4.2: label the caveat with its image; N548 / N275: in bundle mode the bundle, not the rehydrated file
         try:    tr._image = _display_image(image_path)
@@ -13611,13 +14284,13 @@ def bootstrap(image_path, partition_start=None):
         _otc = object_table_copy(f, ps, cs, tr, _chosen["raw"], best_roots)
         tr.root_flag_texts += _otc["flags"]                             # CB-3 / the review S3: V-a
         for _text in tr.root_flag_texts:
-            print("[%s] note: %s." % (PROG, _text), file=sys.stderr)
+            _eprint("note", "volume structures", "[%s] note: %s." % (PROG, _text))
         if _otc.get("note"):                                            # C1-9 (g); the review N1: N362's rule
             _finding("object table copy", _otc["note"])
-            print("[%s] WARNING: %s." % (PROG, _otc["note"]), file=sys.stderr)
+            _eprint("finding", "volume structures", "[%s] WARNING: %s." % (PROG, _otc["note"]))
         if _otc["text"]:
             _finding("object table copy", _otc["text"])
-            print("[%s] WARNING: %s." % (PROG, _otc["text"]), file=sys.stderr)
+            _eprint("finding", "volume structures", "[%s] WARNING: %s." % (PROG, _otc["text"]))
         obj_map = build_object_map(f, ps, cs, tr, _otc["vlcns"])
         obj_map.root_index, obj_map.copy_state = _otc["index"], _otc["state"]
         # D (1.14.0 RC3; decision 73): the checkpoint's other roots, each against the digest the copy in use records --
@@ -13629,7 +14302,7 @@ def bootstrap(image_path, partition_start=None):
                                                                   _otc["state"])
             for _text in _dview:
                 _finding("checkpoint root", _text)
-                print("[%s] WARNING: %s." % (PROG, _text), file=sys.stderr)
+                _eprint("finding", "volume structures", "[%s] WARNING: %s." % (PROG, _text))
 
         # Q-M2 (decision 43): a volume read from a backup boot sector whose version is older than what
         # $VOLUME_INFORMATION and the checkpoint in use show is decoded as 3.14 (the MLog redo tables), and said; the
@@ -13644,7 +14317,7 @@ def bootstrap(image_path, partition_start=None):
                 _bsc["decoded"] = {"major": _dmaj, "minor": _dmin, "recorded": "%d.%d" % (vmaj, vmin), "reason": _why}
                 if (_bsc.get("key"), _why) not in _BOOT_SECTOR_SAID:
                     _BOOT_SECTOR_SAID.add((_bsc.get("key"), _why))
-                    print("[%s] note: %s." % (PROG, _why), file=sys.stderr)
+                    _eprint("note", "volume structures", "[%s] note: %s." % (PROG, _why))
                 vmaj, vmin = _dmaj, _dmin
 
         return f, ps, cs, tr, best_roots, obj_map, vmaj, vmin, chkp_lcns
@@ -13787,6 +14460,10 @@ def _check_unknown_flags(remaining, known_flags, valued_flags=()):
 # same flag followed by a path writes that file and prints a one-line record count. Mutually exclusive.
 _OUT_FMT_FLAGS = ("--csv", "--json", "--jsonl", "--body")
 
+# 1.15.0: the commands whose -v adds to the text view only (said on stderr when a machine format is asked with it)
+_VERBOSE_TEXT_ONLY = ("timestomp", "reparse", "security", "dataruns", "search", "ads", "specials", "recyclebin", "usn")
+
+
 def _extract_output_fmt(remaining, allow=("--csv", "--json", "--jsonl")):
     """Pull an output-format selector out of `remaining` (so the caller's own parser never sees it or its
     optional FILE value). Returns (fmt, dest, cleaned_remaining): fmt in csv/json/jsonl/body or None; dest is
@@ -13841,7 +14518,7 @@ class _Utf8Out:
 # integers), so the form is applied where the JSON is written (`machine_forms`). Exact key names only: a key not listed
 # keeps its value (a count, a size, a percentage).
 _HEX_FIELDS = frozenset((
-    "oid", "home_oid", "parent_oid", "parent_idx", "dir_oid", "file_id", "next_file_id", "file_ref_word0", "security_id",
+    "oid", "home_oid", "parent_oid", "parent_idx", "dir_oid", "file_id", "next_file_ordinal", "file_ref_word0", "security_id",
     "lcn", "self_lcn", "plcn", "vlcn", "file_vcn", "checkpoint_lcn", "checkpoint_used_lcn", "supb_used_lcn",
     "byte_offset", "disk_offset", "page_off", "offset", "max_params_offset", "partition_start", "partition_start_bytes",
     "lba",
@@ -13910,13 +14587,13 @@ def machine_forms(o):
 # (_OUT_FILES); otherwise the words in PascalCase, acronyms in capitals and product names in their spelling (_OUT_WORDS;
 # LB26, LB31). A command passes its own overrides where one internal name means different facts (`path` / `name`).
 _OUT_FILES = {
-    "object_ref": "ObjectRef", "full_path": "FullPath", "file_name": "FileName", "filename": "FileName",
+    "object_ref": "FileRef", "full_path": "FullPath", "file_name": "FileName", "filename": "FileName",
     "extension": "Extension", "file_size": "FileSize", "created": "Created", "modified": "Modified",
     "changed": "Changed", "accessed": "Accessed", "create_time": "Created", "modify_time": "Modified",
     "change_time": "Changed", "access_time": "Accessed", "parent_path": "ParentPath", "parent_oid": "ParentOID",
-    "creation_dir": "CreationDir", "home_oid": "HomeOID", "file_id": "FileID", "usn": "USN", "last_usn": "USN",
+    "creation_dir": "CreationDir", "home_oid": "HomeOID", "file_id": "FileOrdinal", "usn": "USN", "last_usn": "USN",
     "file_attributes": "FileAttributes", "file_attrs": "FileAttributes", "security_id": "SecurityId",
-    "owner_sid": "OwnerSid", "group_sid": "GroupSid", "dacl_summary": "DACLSummary", "has_ads": "HasADS",
+    "owner_sid": "OwnerSID", "group_sid": "GroupSID", "dacl_summary": "DACLSummary", "has_ads": "HasADS",
     "ads_names": "ADSNames", "record_placement": "RecordPlacement", "data_residency": "DataResidency",
     "is_directory": "IsDirectory", "is_dir": "IsDirectory", "is_encrypted": "IsEncrypted",
     "is_compressed": "IsCompressed", "has_integrity": "HasIntegrity", "has_ea": "HasEA",
@@ -13925,12 +14602,12 @@ _OUT_FILES = {
     "is_sparse": "IsSparse", "allocated_size": "AllocatedSize", "internal_flags": "InternalFlags",
     "file_attrs_hex": "FileAttributesHex", "file_attributes_hex": "FileAttributesHex",          # K14 A (Q-A, A1)
     "internal_flags_hex": "InternalFlagsHex", "reparse_tag_hex": "ReparseTagHex",
-    "is_moved": "IsMoved", "file_ref": "ObjectRef", "refs_version": "ReFSVersion", "path": "FullPath",
+    "is_moved": "IsMoved", "file_ref": "FileRef", "refs_version": "ReFSVersion", "path": "FullPath",
 }
 _OUT_WORDS = {
     "oid": "OID", "oids": "OIDs", "lcn": "LCN", "lcns": "LCNs", "plcn": "PLCN", "vlcn": "VLCN", "vlcns": "VLCNs",
     "vcn": "VCN", "vcns": "VCNs", "usn": "USN", "lsn": "LSN", "guid": "GUID", "uuid": "UUID", "sid": "SID",
-    "sha256": "SHA256", "crc": "CRC", "vbr": "VBR", "supb": "SUPB", "chkp": "CHKP", "id": "ID", "ids": "IDs",
+    "sha256": "SHA256", "crc": "CRC", "vbr": "VBR", "supb": "SUPB", "chkp": "CHKP", "id": "Id", "ids": "Ids",
     "ads": "ADS", "ea": "EA", "eas": "EAs", "dacl": "DACL", "sacl": "SACL", "utc": "UTC", "mlog": "MLog",
     "refs": "ReFS", "wsl": "WSL", "fs": "FS", "lba": "LBA", "sd": "SD", "ok": "OK", "si": "SI",
     "vc": "VirtualClock", "cksum": "Checksum", "ckname": "ChecksumName", "pct": "Percent", "len": "Length",
@@ -13941,7 +14618,7 @@ _OUT_WORDS = {
 
 
 # names an earlier step wrote in PascalCase with an acronym in mixed case (LB26): the one spelling
-_OUT_FIX = {"UsnJournalId": "USNJournalID", "UsnJournalIds": "USNJournalIDs"}
+_OUT_FIX = {"UsnJournalId": "USNJournalId", "UsnJournalIds": "USNJournalIds"}
 
 
 def out_key(k, over=None):
@@ -14023,6 +14700,21 @@ _SUMMARY_KEYS = {"hardlink_groups": "HardLinkedFiles", "hardlink_names": "HardLi
 # (`_output_goes_elsewhere`) or when an output FILE is opened (`_PartialFile`); a closed pipe on stdout then carries only
 # messages and does not stop the run (`_PipeGuard`)
 _OUTPUT_ELSEWHERE = []
+_STMT_TO_STDOUT = []      # set by `main` when the command line sends a CSV / JSON / JSONL export to a FILE
+
+
+def _export_to_file(words):
+    """Whether a command line sends a CSV, JSON or JSONL export to a FILE: `--csv` / `--json` / `--jsonl` followed by a
+    word that is not `-` and not an option, in a command other than `export` (its folder is not an export FILE in this
+    sense). `_output_goes_elsewhere`'s reading of the same words, narrowed to the three forms the statements rule names."""
+    ws = list(words)
+    if "export" in ws:
+        return False
+    for i, w in enumerate(ws):
+        nxt = ws[i + 1] if i + 1 < len(ws) else None
+        if w in ("--csv", "--json", "--jsonl") and nxt is not None and nxt != "-" and not nxt.startswith("-"):
+            return True
+    return False
 
 
 def _name_fits(path):
@@ -14124,10 +14816,16 @@ def _stream_failed(e, dest):
     if dest in (None, "-"):
         if isinstance(e, BrokenPipeError):
             return          # N171: the reader closed the pipe (`| head`) -- it chose the end; stop quietly (`__main__`)
-        print(f"[{PROG}] the output on stdout is INCOMPLETE: it stopped part-way ({type(e).__name__}: {e})",
-              file=sys.stderr)
+        _eprint("incomplete", "output not written", f"[{PROG}] the output on stdout is INCOMPLETE: it stopped part-way ({type(e).__name__}: {e})")
     elif isinstance(e, OSError) and not getattr(e, "filename", None):
         e.filename = dest
+
+
+def _in_columns_order(row, columns):
+    """A row (dict) with its keys in the order of `columns`, then any other key it holds; the same keys and values."""
+    out = {c: row[c] for c in columns if c in row}
+    out.update((k, v) for k, v in row.items() if k not in out)
+    return out
 
 
 def _emit_records(records, columns, fmt, dest, label="records", keys=None):
@@ -14149,7 +14847,9 @@ def _emit_records(records, columns, fmt, dest, label="records", keys=None):
             for r in records:
                 w.writerow([_csv_cell(r.get(c, "")) for c in columns])   # faithful by default; --csv-safe to guard
         elif fmt == "json":
-            json.dump(out_keys(json_null(machine_forms(records)), keys), out, indent=2, ensure_ascii=False)
+            # 1.15.0 (the statements): a list of rows is written as {"Rows": [...], "Statements": [...]}
+            json.dump({"Rows": out_keys(json_null(machine_forms(records)), keys), "Statements": _statements_doc()},
+                      out, indent=2, ensure_ascii=False)
             out.write("\n")
         elif fmt == "jsonl":
             for r in records:
@@ -14166,7 +14866,88 @@ def _emit_records(records, columns, fmt, dest, label="records", keys=None):
         else:
             _u8.__exit__(None, None, None)
     if to_file:
-        print("Wrote %d %s to %s" % (len(records), label, dest), file=sys.stderr)      # N326: status on stderr
+        _eprint("count", "", "Wrote %d %s to %s" % (len(records), label, dest))      # N326: status on stderr
+
+def _json_form_cell(v):
+    """The CSV cell of a value in its JSON form (`_emit_csv_rows`): empty for null, compact JSON text for an object or
+    a list of objects, `_csv_cell` otherwise."""
+    if v is None:
+        return ""
+    if isinstance(v, dict) or (isinstance(v, (list, tuple)) and any(isinstance(x, (dict, list, tuple)) for x in v)):
+        return _csv_cell(json.dumps(v, ensure_ascii=False, separators=(",", ":"), default=str))
+    return _csv_cell(v)
+
+
+def _print_json_row_block(row, columns, keys=None, indent="      "):
+    """`_print_row_block` for a command whose CSV is written by `_emit_csv_rows`: the row is put in its JSON form
+    first, `columns` are output names, and each cell is the one that CSV writes."""
+    rec = out_keys(json_null(machine_forms(row)), keys)
+    w = max(len(n) for n in columns) + 1
+    for n in columns:
+        print(("%s%-*s %s" % (indent, w, n + ":", _json_form_cell(rec.get(n)))).rstrip())
+
+
+def _emit_csv_rows(rows, columns, dest, label="rows", keys=None):
+    """1.15.0 (parity, PARITY_DESIGN R1-R2): the CSV of rows a command also writes in JSON, with the same names and the
+    same values. Each row is first put in its JSON form (`machine_forms`, `json_null`, `out_keys`: the names and the
+    hex / flag forms the JSON has); `columns` are OUTPUT names, in order. A value the row does not have is an empty
+    cell, a boolean `true` / `false`, a list of names one `;` cell (`_csv_cell`), and an object or a list of objects
+    compact JSON text: nothing is dropped from a CSV because it is nested."""
+    import csv as _csv
+    recs = [out_keys(json_null(machine_forms(r)), keys) for r in rows]
+    _cell = _json_form_cell
+
+    to_file = dest not in (None, "-")
+    if to_file: _check_out(dest)
+    _u8 = None if to_file else _Utf8Out()
+    _pf = _PartialFile(dest, newline="") if to_file else None
+    out = _pf.fh if to_file else _u8.__enter__()
+    _ok = False
+    try:
+        w = _csv.writer(out)
+        w.writerow(list(columns))
+        for r in recs:
+            w.writerow([_cell(r.get(c)) for c in columns])
+        _ok = True
+    except Exception as _e:
+        _stream_failed(_e, dest)
+        raise
+    finally:
+        if to_file:
+            _pf.close(_ok)
+        else:
+            _u8.__exit__(None, None, None)
+    if to_file:
+        _eprint("count", "", "Wrote %d %s to %s" % (len(recs), label, dest))
+
+
+def _print_row_block(rec, columns, keys=None, indent="      ", skip_empty=False):
+    """1.15.0 (parity, PARITY_DESIGN part 2, items 3-4): the detailed text of ONE row -- every column of the command's
+    CSV, each under its column name, with the cell the CSV writes. One function writes it from the row the CSV is
+    written from, so a column cannot be missing in the text (`check_verbose_columns.py` holds it: each column name of
+    a command's CSV is a label of its `-v` text). `columns` and `keys` are those given to `_emit_records`."""
+    names = [out_key(c, keys) for c in columns]
+    w = max(len(n) for n in names) + 1
+    for c, n in zip(columns, names):
+        _v = _csv_cell(rec.get(c, ""))
+        if skip_empty and _v in ("", None):      # (the maintainer, 2026-12-17: a typed listing's block has its type's
+            continue                             #  columns, not the eight empty ones of the other types)
+        print(("%s%-*s %s" % (indent, w, n + ":", _v)).rstrip())
+
+
+def _say_beside(lines, dest, kind="count", topic=""):
+    """1.15.0 (parity, PARITY_DESIGN R3): what is not a row -- a count, a statement -- beside a CSV or JSONL export: on
+    stderr when the export is on stdout, on stdout when it goes to a FILE (the rule of `usn`, `mlog`, `timeline`).
+    Each line is recorded as a statement (`_say_lines`: a count unless the line or the caller says otherwise)."""
+    _say_lines(lines, kind, topic)
+    for ln in lines:
+        if _QUIET and (ln.kind if isinstance(ln, _St) else "finding" if _finding_topic(ln) is not None else kind) == "count":
+            continue                    # -q: counts are not printed
+        if dest in (None, "-"):
+            print("[%s] %s" % (PROG, ln), file=sys.stderr)
+        else:
+            _wprint("  " + ln)
+
 
 # N162 (1.14.0): the machine formats each argparse command writes, and the commands whose default output is text
 _NATIVE_FORMATS = {"files": ("csv", "json", "jsonl", "body"), "search": ("csv", "json", "jsonl"),
@@ -14217,7 +14998,11 @@ def _emit_json_obj(obj, dest, label="report", keys=None):
     out = _pf.fh if to_file else _u8.__enter__()
     _ok = False
     try:
-        json.dump(out_keys(json_null(machine_forms(obj)), keys), out, indent=2, ensure_ascii=False, default=str)
+        _doc = out_keys(json_null(machine_forms(obj)), keys)
+        if isinstance(_doc, dict):                     # 1.15.0 (the statements): every document carries them, last
+            _doc.pop("Statements", None)
+            _doc["Statements"] = _statements_doc()
+        json.dump(_doc, out, indent=2, ensure_ascii=False, default=str)
         out.write("\n")
         _ok = True
     except Exception as _e:
@@ -14229,7 +15014,7 @@ def _emit_json_obj(obj, dest, label="report", keys=None):
         else:
             _u8.__exit__(None, None, None)
     if to_file:
-        print("Wrote %s to %s" % (label, dest), file=sys.stderr)                      # N326
+        _eprint("count", "", "Wrote %s to %s" % (label, dest))                      # N326
 
 
 class _JsonItems:
@@ -14238,6 +15023,13 @@ class _JsonItems:
 
     def __init__(self, items):
         self.items, self.count = items, 0
+
+
+class _JsonLate:
+    """A value `_emit_json_stream` computes when it reaches the field (`fn()`), not when the caller lists the fields."""
+
+    def __init__(self, fn):
+        self.fn = fn
 
 
 def _json_text(v, level):
@@ -14262,8 +15054,15 @@ def _emit_json_stream(fields, dest):
     _ok = False
     try:
         out.write("{")
+        # 1.15.0 (the statements): the last field, built when it is written -- after the rows, so it holds what their
+        # passes recorded
+        fields = ([kv for kv in fields if kv[0] != "Statements"]
+                  + [next((kv for kv in fields if kv[0] == "Statements" and isinstance(kv[1], _JsonLate)),
+                          ("Statements", _JsonLate(_statements_doc)))])
         for n, (k, v) in enumerate(fields):
             out.write("%s\n  %s: " % ("," if n else "", json.dumps(k, ensure_ascii=False)))
+            if isinstance(v, _JsonLate):
+                v = v.fn()
             if isinstance(v, _JsonItems):
                 out.write("[")
                 for x in v.items:
@@ -14328,12 +15127,6 @@ def _usn_resolve_path(oid, oid_paths, obj_map=None):
     return "<oid 0x%x>" % oid
 
 
-def _usn_full_path(parent_path, name):
-    """Parent's current path + the name the record carries, in `files`' FullPath form (K22, 1.14.0): no leading '/', a
-    root child is its bare name, the root's own records '.' (K072's case: a root child came out bare beside '/'-led
-    paths; every path now has the one form). The one joiner (`_join_path`): a '/' parent is the root too."""
-    return _join_path(parent_path, name)
-
 _MLOG_INFO_TEXT = """\
 === MLog Parser — Action Reference ===
 
@@ -14394,7 +15187,8 @@ ACTIONS (derived from the records: opcodes, keys, values)
               SetRangeState, or SetObjectRecordPayload.
   UPDATE      Row replacement: DeleteRow + InsertRow on the same table.
   INSERT      Single InsertRow without other context.
-  ALLOCATE    Space allocation or deallocation without row changes.
+  ALLOCATE    A cluster allocation (RedoAllocate, 0x6) with no row
+              inserted; a row that only frees clusters is MODIFY.
   STREAM_UPD  Stream-level update (UpdateStreamUserPayload).
   CONTAINER   Container table change (RedoMoveContainer / AddContainer).
   TREE_UPDATE Only tree-update records (opcode 0x12). The driver's redo
@@ -14492,6 +15286,13 @@ def redo_0x2d_note(n):
                          break_on_hyphens=False)
 
 
+def _redo_say_0x2d_note(n, redo_ops):
+    """Record `redo_0x2d_note` for `n` records of opcode 0x2d (no print: `mlog --json` writes its Statements before the
+    note is printed)."""
+    if n and redo_ops.get(0x2D) == "RedoDeleteTable":
+        _say("note", "mlog opcodes", _STATEMENT_LEAD.sub("", redo_0x2d_note(n), 1))
+
+
 def _redo_print_0x2d_note(records, redo_ops):
     """Print `redo_0x2d_note` once when `records` (parsed redo records) hold opcode 0x2d and the table the volume reads
     names it (a 3.4 volume's 0x2d is UNKNOWN_0x2d: no statement)."""
@@ -14499,7 +15300,7 @@ def _redo_print_0x2d_note(records, redo_ops):
         return
     n = sum(1 for r in records if r.get("opcode") == 0x2D)
     if n:
-        print(redo_0x2d_note(n), file=sys.stderr)
+        _eprint("note", "mlog opcodes", redo_0x2d_note(n))
 
 
 def _gen_redo_opcode_table():
@@ -14576,53 +15377,6 @@ def _redo_ops_for_version(vmin):
     26100); RD-validated to 0 unknown opcodes across the whole corpus. (finding #330)"""
     return REDO_OPS_V314 if vmin >= 7 else REDO_OPS_V34
 
-def _mlog_next_si_time(f, ps_off, cs, plcn, block, oid, inst, redo_ops):
-    """T1 (1.14.3, E231): the time of a rename or a deletion, which carries none of its own -- the time of the NEXT log
-    record's $SI update (redo 0x04) of the same object, dated as any 0x04 row (`parse_mlog_deep_record`'s time: the
-    latest plausible of the $SI's times). The next record is the next 4 KiB log block, of the same log instance `inst`
-    (`mlog_instance`); in it the first 0x04 record whose table is `oid` and whose value 0 holds at least 0x10 bytes.
-    0 when there is none.
-
-    The record is read by its own value offsets. 1.14.2 took the 8 bytes at +0x140 of the next block: on logs written by
-    17134-26100 (entry header payload offset 0x38) that is this 0x04's Modified time, on Insider-written logs (0x40) its
-    Created time -- the file's creation date printed as the delete time (354 of 387 matched deletes more than an hour
-    off) -- and when the next block held another object's update, that object's time (on Insider 0 of 30 matched rows
-    right). Measured against the change journal (`analysis/reports/v1.14.3/phaseD/wave2/T1_MEASURE.md`): on 17134-26100
-    logs 62 of 62 matched deletes and 12 of 12 renames within 1 s; on Insider-written logs 466 of 576 deletes within 1 s,
-    64 more than a minute off (46 more than an hour). Used ONLY for a row whose records carry no time, so it can only
-    add a time, never change one."""
-    if not oid:
-        return 0
-    per = max(1, cs // MLOG_BLOCK)
-    nb_plcn, nb_block = (plcn, block + 1) if block + 1 < per else (plcn + 1, 0)
-    try:
-        blk = _seek_read(f, ps_off + nb_plcn * cs + nb_block * MLOG_BLOCK, MLOG_BLOCK)   # N371
-    except (OSError, ValueError):
-        return 0
-    if len(blk) < 0xB0 or classify_mlog_page(blk) != PAGE_TYPE_MLOG or (inst is not None and mlog_instance(blk) != inst):
-        return 0
-    for tx in extract_mlog_transactions([{"plcn": nb_plcn, "block": nb_block, "type": PAGE_TYPE_MLOG, "page": blk}],
-                                        redo_ops or REDO_OPS_V314):
-        for r in tx["records"]:
-            if r["opcode"] != 0x04 or r.get("target_oid") != oid:
-                continue
-            rec = blk[r["rec_off"]:r["rec_off"] + r["size"]]
-            vb = 0x38 + r["tpl"] * 8
-            if vb + 8 > len(rec):
-                continue
-            v0o, v0l = le32(rec, vb), le32(rec, vb + 4)
-            if v0l < 0x10 or v0o + 0x10 > len(rec):
-                continue
-            return r["timestamp"]
-    return 0
-
-
-# Actions whose time is not in their own records but in the next log record's $SI update (a name change, a deletion).
-# T1 (1.14.3, option b): UPDATE is not one -- no journal reason matches such a row, so a borrowed time could not be
-# checked (1.14.2 paired it: 4 rows on 17134-26100 logs, 6 on Insider-written ones).
-_MLOG_PAIRED_TS_ACTIONS = ("RENAME", "MOVE", "MOVE_AND_RENAME", "MOVE_OR_RENAME", "DELETE", "ENTRY_REMOVE",
-                           "TABLE_REPARENTED")
-
 def _mlog_k22_path(p):
     """K22 A (decision 38): an `oid_paths` value in the `files` FullPath form -- no leading '/', the root '.'."""
     if p == "/":
@@ -14659,7 +15413,8 @@ def _mlog_path_today(oid, oid_paths, obj_map=None, earlier_volume=False):
 
 def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None, redo_ops=None,
                       earlier_volume=False):
-    """One log payload's records as one row: its action, its object and paths, its time, its mnemonics.
+    """One log row's records (1.15.0: one operation; a bare payload in the earlier-logs view) as one row: its
+    action, its object and paths, its time, its mnemonics.
 
     LB16 / K22 (1.14.0): the paths take the `files` FullPath form (no leading '/', the root '.'), and a directory
     whose path is not resolved takes `_usn_resolve_path`'s labels (`<oid 0x..>`, `<unlinked 0x..>`, `<system 0x..>`,
@@ -14672,9 +15427,9 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
     directories, its root included, are not looked up in today's tree (`_mlog_path_today`).
     F1210B PATHTODAY (1.14.3): a rename-class row that shows a name its payload removed has no `full_path` /
     `parent_path` (that name names nothing today).
-    N189: `timestamp` is the LATEST of the payload's records' times (`_mlog_extract_timestamp`, N646) -- a payload can
-    merge up to 15 redo blocks, whose own times can differ -- or, when none carries one, the next log record's $SI
-    update's (`_mlog_next_si_time`, T1; ts_paired)."""
+    `timestamp`: of a log row (1.15.0: `txn` carries `row_time`), the row's time by the rule (`_MlogRowRule`,
+    rule 5, as `_mlog_rows_iter` gives it; never a time borrowed from another log block); of a bare payload, the LATEST of its records' times
+    (N189 / N646: a payload merges several redo blocks, whose own times can differ)."""
     recs = txn["records"]
     ent = txn.get("entries") or _mlog_entry_changes(recs)
     action = classify_mlog_transaction(recs, ent)
@@ -14747,7 +15502,9 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
         op_detail = "names not paired; " + op_detail if op_detail else "names not paired"
     # N556: the shown entry -- the pair's old entry, the entry removed or added the class names, the first unpaired
     # removal of a directory-set row (review 5)
-    shown = (pair["old"] if pair is not None else ent["removed"][0] if action == "ENTRY_REMOVE" and ent["removed"]
+    # 1.15.0 (one row per operation): a deletion's row is the entry it removes (it was in the "also ..." sentence)
+    shown = (pair["old"] if pair is not None
+             else ent["removed"][0] if action in ("ENTRY_REMOVE", "DELETE") and ent["removed"]
              else ent["added"][0] if action == "CREATE" and ent["added"]
              else unev[0] if action in ("MOVE", "RENAME", "MOVE_OR_RENAME") and unev else None)
     # D2_REKEY (1.14.3): a TABLE_REKEYED row shows the first table it rebuilds -- its name row (a file's), or the
@@ -14805,16 +15562,32 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
     fname = (_mlog_name_show(shown[1]) if shown is not None and (shown[0] == primary_oid or kept_itself)
              else (fnames[0] if fnames else ""))
     oid_str = "0x%x" % primary_oid if primary_oid else "system"
+    # 1.15.0 (A1): `parent_oid`, the directory of the row's name -- the directory whose table holds the entry; for a
+    # row that is a directory itself, the directory its own entry is in when the row's records name it; else none
     if fname and path and not path.startswith("<") and path.rsplit("/", 1)[-1] == fname:
         # the table changed IS the directory of that name (e.g. a directory's creation): the row's object is it
         full_path, parent_path, label = path, _mlog_parent_path(path), path
+        parent_oid = shown[0] if kept_itself else 0
+    elif fname and primary_oid and not (shown is not None and (shown[0] == primary_oid or kept_itself)) and (
+            primary_oid not in {r.get("table_oid", r["target_oid"]) for r in recs if r["filename"] == fname
+                                and r.get("name_kind") != "stream"}):
+        # 1.15.0 (the log rows): a row of several transactions can hold a name whose own records are in another table
+        # than the row's first user table -- win10refsmini's first row, where the format writes the root (0x600) and
+        # "File System Metadata" in the system table 0x520. The name is no entry of that user table: the row keeps
+        # the name and gives it no directory and no path today, as a row of system tables only does (it read
+        # ". → File System Metadata", an entry of the root; 1 row of 30,286 on five images, `name_parent_census.py`)
+        full_path, parent_path, label = "", "", fname
+        parent_oid = 0
     elif fname:
         # an entry `fname` in the directory whose table the records change
         parent_path = path
         full_path = fname if parent_path in ("", ".") else "%s/%s" % (parent_path, fname)
         label = "%s → %s" % (path, fname) if path else fname
+        parent_oid = primary_oid
     else:
         full_path, parent_path, label = path, _mlog_parent_path(path), path or oid_str
+        parent_oid = 0
+    _old_dir_path = parent_path
     # F1210B PATHTODAY (1.14.3): a rename-class row shows the name its own payload REMOVED (`shown`: the pair's old
     # name, or a removed name no pair takes); joined to its directory's path today it named nothing (labW_A3 B06:
     # `labW/d3/b/p1`, the directory renamed q1), so the row has no path today. Name, OID, class, label and detail
@@ -14827,11 +15600,19 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
         # (review of 2026-12-10, R05: a row that is the renamed directory itself keeps its own path today, which
         # exists; only a removed name joined to its old directory named nothing)
         full_path = parent_path = ""
+    # 1.15.0 (one row per operation): a DELETE row now shows the entry it removes, and an ENTRY_REMOVE row always
+    # did. The same rule holds for them: a name the row's own records removed, joined to its directory's path today,
+    # names nothing (win11refsmini: `timeline` gave the deleted file haha.txt the path today plusrienneva/haha.txt).
+    # The row keeps its name and its directory (`ParentOID`, `ParentPathToday` from `old_dir_path`); it has no
+    # path today of its own.
+    if (action in ("DELETE", "ENTRY_REMOVE") and shown is not None and fname and shown in ent["removed"]
+            and shown[0] == primary_oid and not kept_itself):
+        full_path = parent_path = ""
     # 1.14.3 (after the gate): a row whose records change no user table (no OID 0x600 or above: an entry of a system
     # table, the change journal "Change Journal" in the metadata directory 0x520, or "File System Metadata" itself)
     # took its bare name as its path today, which reads as an entry of the root. A system table's entry is not in the
     # live tree (`files` does not list it), so the row has no path today, as such a row without a name already had; its
-    # Name and label stay; the table it is in is in the `--parse` name line and in `--json` `Records` (TargetOID), and
+    # Name and label stay; the table it is in is in the `--parse` name line and in `--json` `Records` (TableOID), and
     # for the change journal's creation `Entries.Added` also gives its directory (0x520).
     if primary_oid == 0 and fname:
         full_path = parent_path = ""
@@ -14847,24 +15628,440 @@ def _mlog_resolve_txn(txn, oid_paths, f=None, ps_off=None, cs=None, obj_map=None
             ts = r["timestamp"]
     # the row's records carry times, but only written-back ones: the statements that count undated rows say so
     ts_written_back = not ts and any(recs[_ri]["timestamp"] for _ri in _wb)
-    # A rename/delete has no time of its own: the next log record's $SI update of the same object gives it (T1, E231).
-    # Only when the payload carries no time, so an inline stamp always wins.
-    ts_paired = False
-    if ts == 0 and f is not None and action in _MLOG_PAIRED_TS_ACTIONS:
-        _pt = _mlog_next_si_time(f, ps_off, cs, txn["plcn"], txn.get("block", 0), primary_oid, txn.get("instance"),
-                                 redo_ops)
-        if _pt:
-            ts, ts_paired = _pt, True
+    if "row_time" in txn:
+        # 1.15.0 (one row per operation): the row's time is the rule's (`_mlog_rows_iter`, rule 5). A name change or
+        # a deletion that carries no time is given none from another log block (1.14.3 took the next block's $SI
+        # update's): the row says the two times around it in the log's order instead (`mlog_time_order`).
+        ts = txn["row_time"]
+        ts_written_back = not ts and any(recs[_ri]["timestamp"] for _ri in _wb)
     return {
         "action": action, "op_detail": op_detail, "label": label, "path": path, "name": fname,
         "full_path": full_path, "parent_path": parent_path, "move_undetermined": move_undetermined,
-        "oid": primary_oid, "timestamp": ts, "ts_str": _filetime_str(ts), "ts_paired": ts_paired,
+        "oid": primary_oid, "timestamp": ts, "ts_str": _filetime_str(ts),
         "ts_written_back": ts_written_back,
         "plcn": txn["plcn"], "block": txn.get("block", 0), "recs": recs, "entries": ent,
         "ops": [r["op_short"] for r in recs],
         "opcodes": ["0x%x" % r["opcode"] for r in recs],
         "starts": sum(1 for r in recs if r["txn_start"]),
+        # 1.15.0 (the log rows, A1 / A4): the directory of the row's name (and its path today, kept on a rename's
+        # row: the directory is there, the old name is not), a rename's or a move's new name and directory, the file
+        # reference the row's records give, and the row itself
+        "parent_oid": parent_oid, "old_dir_path": _old_dir_path if parent_oid else "",
+        "new_name": _mlog_name_show(pair["new"][1]) if pair is not None else "",
+        "new_parent_oid": pair["new"][0] if pair is not None else 0,
+        "new_parent_path": (_mlog_path_today(pair["new"][0], oid_paths, obj_map, earlier_volume)
+                            if pair is not None and pair["new"][0] else ""),
+        "file_ref": _mlog_row_file_ref(recs[:txn["name_recs"]] if txn.get("name_recs") else recs),
+        "row": txn if "row_time" in txn else None,
     }
+
+
+def _mlog_row_file_ref(recs):
+    """1.15.0 (A4): the file reference a row's records give -- (home OID, file ordinal) of the one row keyed by a file
+    ordinal that they name in a directory's table (a FileId row, a backing: the keys `mlog --id` matches as "its
+    FileRef"); None when they name none, or more than one. On a row that changes a name, `recs` are the records of
+    the name change alone: a transaction that joins the row can touch another file of the same directory (measured
+    against the live tree and the change journal on the public sample: 1,940 references confirmed and none
+    contradicted that way; one contradicted when every record of the row is read)."""
+    cur, refs = 0, set()
+    for r in recs:
+        if r.get("tpl", 0) >= 1 and r.get("target_oid"):
+            cur = r["target_oid"]
+        for k in r.get("id_keys") or ():
+            if k[0] == "fid":
+                refs.add((k[2] or cur, k[1]))
+    return next(iter(refs)) if len(refs) == 1 else None
+
+# ── 1.15.0, the log rows: one row per operation (analysis/reports/v1.15/design/DESIGN_LOG_ROWS.md, sections 2.1 and
+#    4.2). The log's transactions are read in the log's own order (the log positions), over the whole log; a row ends
+#    where the log is not continuous (a generation begins, or records are missing), never at a payload's end. ────────
+
+def _mlog_transactions(recs):
+    """The transactions of one log payload's records, as index lists. A record with the start flag opens one; the
+    payload's first record opens one whatever its flag (a transaction that goes on from the payload before is kept
+    as the payload cuts it)."""
+    out = []
+    for i, r in enumerate(recs):
+        if not out or (r["txn_start"] and i):
+            out.append([])
+        out[-1].append(i)
+    return out
+
+
+def _mlog_log_positions(mlog_info, ctrl, cs, split):
+    """The place in the log of every record of this log (`split.own`: the LSN and the length in blocks of every
+    record of this log, filled by the scan): ({the record's block, counted from the data area's first block: (its
+    LSN, its SEGMENT, whether records are MISSING right before it)}, the data area's first cluster, the log blocks
+    per cluster).
+
+    The records in LSN order are cut into segments where the log is not continuous: the next record does not begin
+    where the one before it ends (records are missing), or it is of another generation (each writable mount begins
+    one). The log's WRAP is not a cut: there the record before ends at the area's last block, the next one begins at
+    its first block with the next generation, and the log is continuous."""
+    ds, de = mlog_data_range(mlog_info, ctrl, cs)
+    bpc = max(1, cs // MLOG_BLOCK)
+    nblocks = max(0, (de - ds) * bpc)
+    seg, at, prev = 0, {}, None
+    for lsn, n in sorted(getattr(split, "own", None) or []):
+        gap = False
+        if prev is not None:
+            nxt = (prev[0] & 0xFFFFFFFF) + prev[1]
+            off = lsn & 0xFFFFFFFF
+            wrap = bool(nblocks) and nxt >= nblocks and off == nxt % nblocks
+            gap = not (off == nxt or wrap)
+            if gap or (prev[0] >> 32 != lsn >> 32 and not wrap):
+                seg += 1
+        at[lsn & 0xFFFFFFFF] = (lsn, seg, gap)
+        prev = (lsn, n)
+    return at, ds, bpc
+
+
+def mlog_block_order_lines(split):
+    """The statement, with its finding, when the rows could not be read in the log's order (`mlog_rows`): a record of
+    this log lies in a block that is not the one its own log position names -- a header damaged or edited; none on
+    the images measured. The rows are then in block order and the order of times follows the blocks, which the
+    header's "read in the log's own order" would misstate. [] when the log's order was used."""
+    n = getattr(split, "block_order", 0)
+    if not n:
+        return []
+    text = ("%s of this log lie%s in a block that no record's log position names (a record header whose position is "
+            "not its block: damaged or edited). The log's own order could not be used: the rows are read in block "
+            "order, and the order of times (behind, ahead, TimeBefore, TimeAfter) follows the blocks."
+            % (count_noun(n, "payload"), "s" if n == 1 else ""))
+    _finding("mlog log position", text)
+    return [text]
+
+
+def mlog_payload_positions(mlog_info, ctrl, cs, split, txns):
+    """Per log payload of `txns`: its log position (LSN: the generation, then the block; None when the scan did not
+    record it), its SEGMENT, and whether records are MISSING right before it (`_mlog_log_positions`)."""
+    at, ds, bpc = _mlog_log_positions(mlog_info, ctrl, cs, split)
+    got = [at.get((t["plcn"] - ds) * bpc + t.get("block", 0), (None, None, False)) for t in txns]
+    return [g[0] for g in got], [g[1] for g in got], [g[2] for g in got]
+
+
+def _mlog_tx_facts(recs, paths):
+    """What the row rule reads of one transaction (`recs`: its records; `paths`: their table paths):
+      named   it changes a name: it removes or adds a directory entry (`_mlog_entry_changes`), or destroys a table it
+              does not build again at the same place;
+      class   its class (`classify_mlog_transaction`);
+      user    the user tables (OID 0x600 and above) it has a record in;
+      chg     the directories of its name changes;
+      time    the latest time its records carry, or 0. A table rebuild is not dated by the records that write earlier
+              data back (D2b, 1.14.3: `written_back`)."""
+    e = _mlog_entry_changes(recs, paths)
+    rebuilt = e.get("rebuilt") or {}
+    gone = [r.get("table_oid", r.get("target_oid", 0)) for k, r in enumerate(recs)
+            if r.get("op_name") == "RedoDeleteTable" and k not in rebuilt]
+    chg = {k[0] for k in e["removed"]} | {k[0] for k in e["added"]} | set(gone)
+    for p in e["pairs"]:
+        chg |= {p["old"][0], p["new"][0]}
+    tabs = {r.get("table_oid", 0) for r in recs} | {r.get("target_oid", 0) for r in recs}
+    cls = classify_mlog_transaction(recs, e)
+    wb = e.get("written_back", ()) if cls == "TABLE_REKEYED" else ()
+    return {"named": bool(e["pairs"] or e["removed"] or e["added"] or gone), "class": cls,
+            "user": {x for x in tabs if x and x >= 0x600}, "chg": {x for x in chg if x},
+            "time": max([r["timestamp"] for k, r in enumerate(recs) if k not in wb] or [0])}
+
+
+class _MlogRowRule:
+    """The row rule (DESIGN_LOG_ROWS.md 2.1), given the log's transactions one at a time, in the log's order.
+
+    1. A transaction that changes a name starts a row (the transaction that moves a file's table just before a move
+       is the same move: it starts the row and the move joins it).
+    2. Nothing joins a deletion (a destroyed table).
+    3. A transaction that changes no name joins the row before it when (a) it carries the row's time (a creation's
+       own time counts here); (b) it carries no time, and it touches no user table, or a directory the row touches;
+       (c) the row has no time yet, the transaction carries one, and it touches a directory the row touches, or it
+       touches no user table, or the row touches no table (the row's tables: the user tables its records are in and
+       the directories of its name changes, a system directory included -- so a row whose only name change is in a
+       system table is not joined by a dated transaction on a user table; the design's words read "one of the two
+       touches no user table", and the prototype that was measured does what is written here).
+    4. Otherwise it starts a row of its own.
+    5. The row's time is the time of the first transaction that joins it with one, or of the transaction that started
+       it when that one changes no name and moves no table; a creation that no such transaction joins keeps the time
+       of its own records.
+    `add` says whether a transaction starts a row. The row before it is then complete, and `last` holds its time (or
+    0) and where that time comes from: "own" -- the row's own records: the transaction that started it, or a
+    creation's own time -- or "follow" -- the updates that follow a name change or a table move -- or "". `time()`
+    gives the same for the row still open. Nothing of the log is kept but the open row's state, so the rule can be
+    run over a log of any size (`_mlog_rows_iter`)."""
+
+    def __init__(self):
+        self.open = False                            # a row has been started
+        self.tm, self.src = 0, ""                    # its time: above 0 set; below 0 a creation's own (provisional)
+        self.reparent_only = self.closed = self.follow = False
+        self.tabs = set()                            # the user tables and directories the row touches
+        self.last = (0, "")
+
+    def time(self):
+        return abs(self.tm), self.src
+
+    def _start(self, tm, src, tabs, follow):
+        self.last = self.time()
+        self.open, self.tm, self.src, self.tabs, self.follow = True, tm, src, set(tabs), follow
+
+    def add(self, x, cut):
+        """`x`: the next transaction's facts (`_mlog_tx_facts`); `cut`: a row ends before it whatever the rest says
+        (the log is not continuous there, or the view ends its rows there). True when it starts a row."""
+        named = x["named"]
+        reparent = x["class"] == "TABLE_REPARENTED" and not named
+        mine = x["user"] | x["chg"]
+        if named or reparent:
+            new = not (self.open and self.reparent_only and named and not cut)
+            if new:
+                self._start(0, "", mine, True)
+            else:
+                self.tabs |= mine
+            self.reparent_only, self.closed = reparent, x["class"] == "DELETE"
+            if x["class"] == "CREATE" and not self.tm:
+                self.tm = -x["time"]                 # a creation's own time: provisional (rule 3 a counts it, c not)
+                self.src = "own" if x["time"] else ""
+            return new
+        t = x["time"]
+        shares = bool(x["user"] & self.tabs)
+        same_time = self.open and bool(t) and ((self.tm > 0 and t == self.tm) or (self.tm < 0 and t == -self.tm))
+        if self.open and not self.closed and not cut and (
+                same_time or (not t and ((not x["user"]) or shares))
+                or (t and self.tm <= 0 and ((not x["user"]) or (not self.tabs) or shares))):
+            self.tabs |= mine
+            if t and self.tm <= 0:
+                self.tm = t
+                self.src = "follow" if self.follow else "own"
+            self.reparent_only = False
+            return False
+        self._start(t, "own" if t else "", mine, False)
+        self.reparent_only = self.closed = False
+        return True
+
+
+def _mlog_group_rows(facts, starts, ends, cross=True):
+    """The row rule (`_MlogRowRule`) over a list of transactions. `facts`: one `_mlog_tx_facts` per transaction, in
+    the log's order; `starts`: the indices at which a payload begins; `ends`: the indices before which the log is not
+    continuous (a row ends there whatever the rest says); `cross` False: a row also ends at every payload's end (the
+    earlier-logs view). Returns (the rows as lists of transaction indices, each row's time or 0, and where that time
+    comes from: "own", "follow" or "").
+    The tool's rows are `_mlog_rows_iter`'s (the same rule, as a stream); this list form is the tests' reference for
+    the grouping. One time differs by design: `_mlog_rows_iter` dates a table rebuild (TABLE_REKEYED) again from the
+    whole row, leaving out the records that write earlier data back (D2b), which this form does not do."""
+    rule, out, tms, src = _MlogRowRule(), [], [], []
+    for i, x in enumerate(facts):
+        if rule.add(x, (i in ends) or (not cross and i in starts)):
+            if out:
+                tms.append(rule.last[0])
+                src.append(rule.last[1])
+            out.append([i])
+        else:
+            out[-1].append(i)
+    if out:
+        tms.append(rule.time()[0])
+        src.append(rule.time()[1])
+    return out, tms, src
+
+
+def _mlog_longest_run(times):
+    """The indices of one longest strictly increasing subsequence of `times`, the one that keeps the earlier ones."""
+    n = len(times)
+    if not n:
+        return []
+    vals = sorted(set(times))
+    rank = {v: i for i, v in enumerate(vals)}
+    m = len(vals)
+    tree = [0] * (m + 2)                         # a Fenwick tree over the ranks, reversed: the maximum over ranks >= r
+
+    def update(r, v):
+        i = m - r
+        while i <= m:
+            if tree[i] < v:
+                tree[i] = v
+            i += i & (-i)
+
+    def query(r):
+        i, best = m - r, 0
+        while i > 0:
+            if tree[i] > best:
+                best = tree[i]
+            i -= i & (-i)
+        return best
+    run_from = [0] * n                           # the longest run that STARTS at i
+    for i in range(n - 1, -1, -1):
+        run_from[i] = 1 + query(rank[times[i]] + 1)
+        update(rank[times[i]], run_from[i])
+    need, prev, out = max(run_from), None, []
+    for i in range(n):
+        if run_from[i] == need and (prev is None or times[i] > prev):
+            out.append(i)
+            prev = times[i]
+            need -= 1
+            if not need:
+                break
+    return out
+
+
+def mlog_time_order(times):
+    """The order of times of the log's rows (DESIGN_LOG_ROWS.md 4.2). `times`: per row, in the log's order, the time
+    its records carry, or 0. Returns per row (state, index of its TimeBefore row or None, index of its TimeAfter row
+    or None); state: "" (in order), "behind", "ahead", "no time".
+
+      the run      the longest run of dated rows whose times go forward, each later than the one before (of two runs
+                   as long, the one that keeps the earlier rows);
+      ahead        a dated row outside the run whose time is later than the run's next time: it gives no bound;
+      TimeBefore   the latest time carried by a row before this one, rows ahead left out;
+      behind       a dated row whose time is earlier than its TimeBefore; every other dated row is in order;
+      TimeAfter    the time of the first row after this one that is in order.
+    The two indices are given on a row with no time, behind or ahead."""
+    n = len(times)
+    idx = [i for i, t in enumerate(times) if t]
+    inrun = {idx[k] for k in _mlog_longest_run([times[i] for i in idx])}
+    state, nxt = [None] * n, None
+    for i in range(n - 1, -1, -1):
+        t = times[i]
+        if t and i not in inrun and nxt is not None and t > times[nxt]:
+            state[i] = "ahead"
+        if i in inrun:
+            nxt = i
+    mx = 0
+    for i, t in enumerate(times):
+        if not t:
+            state[i] = "no time"
+        elif state[i] == "ahead":
+            continue
+        elif mx and t < mx:
+            state[i] = "behind"
+        else:
+            state[i], mx = "", t
+    before, last = [None] * n, None
+    for i in range(n):
+        before[i] = last
+        if state[i] == "":
+            last = i
+    after, nxt = [None] * n, None
+    for i in range(n - 1, -1, -1):
+        after[i] = nxt
+        if state[i] == "":
+            nxt = i
+    return [(state[i], None, None) if state[i] == "" else (state[i], before[i], after[i]) for i in range(n)]
+
+
+def _mlog_rows_iter(source, cross=True, opens=None):
+    """The log's rows, one per operation, as a stream. `source` gives the log's payloads in the order the rule reads
+    them, each as (payload, its LSN or None, its segment, whether records are missing right before it)
+    (`extract_mlog_transactions`' payloads, with their records' table paths; `_mlog_log_positions`). A row is given
+    once it is complete and the payload it begins in has been read (its `parts` is then known), so only the open row
+    and the rows begun in the payload being read are held: a log of any size is read in bounded memory (LB66).
+    `cross` False (the earlier-logs view): a row ends at its payload's end. The rows carry every field of
+    `mlog_rows` but the order of times (`order`, `time_before`, `time_after`), which needs every row's time.
+    `opens`: the LSNs of the records that open a mount session (their previous-record field is 0, `MLogSplit.opens`).
+    A row that begins at one is not marked `log_start`: nothing of its session precedes it, and an operation does not
+    go over a mount, so no earlier part of it can be gone (the review of 2026-12-18, F4: the mark was on the first
+    row of every log that never wrapped, and on the first record of a generation begun below older records)."""
+    rule, row, held, begun, s0, prev_seg = _MlogRowRule(), None, [], 0, -1, None
+
+    def finish(r, tm, tsrc):
+        f0, n0, f1, n1 = r.pop("_first"), r.pop("_n0"), r.pop("_second"), r.pop("_n1")
+        r.pop("_at")
+        # the records of the row's name-change transactions (its first one; a table move and the move that joins it)
+        nm = 0
+        if f0["named"] or f0["class"] == "TABLE_REPARENTED":
+            nm = n0
+            if not f0["named"] and f1 is not None and f1["named"]:
+                nm += n1
+        ent = _mlog_entry_changes(r["records"], r["paths"])
+        if tm and classify_mlog_transaction(r["records"], ent) == "TABLE_REKEYED":
+            # D2b (1.14.3), on the row: a table rebuild is not dated by the records that write earlier data back, in
+            # whichever of the row's transactions they lie (the rebuild's own, or the one that follows it)
+            wb = ent.get("written_back", ())
+            tm = max([x["timestamp"] for k, x in enumerate(r["records"]) if k not in wb] or [0])
+            tsrc = "own"
+        r.update(entries=ent, row_time=tm, time_src=tsrc if tm else "", name_recs=nm)
+        return r
+
+    for t, lsn, seg, gap in source:
+        s0 += 1
+        if s0:
+            # the payload before this one is read: the rows that began in it know how many they are
+            for r in held:
+                r["parts"] = begun
+            if row is not None and row["seq"] == s0:
+                row["parts"] = begun
+            for r in held:
+                yield r
+            held, begun = [], 0
+        recs, paths = t["records"], t.get("paths")
+        for k, idx in enumerate(_mlog_transactions(recs)):
+            sub = [recs[i] for i in idx]
+            pth = [paths[i] for i in idx] if paths is not None else None
+            x = _mlog_tx_facts(sub, pth)
+            if rule.add(x, k == 0 and ((cross and s0 and seg != prev_seg) or not cross)):
+                if row is not None:
+                    done = finish(row, *rule.last)
+                    if done["seq"] == s0 + 1:
+                        held.append(done)            # it began in this payload: its `parts` is not known yet
+                    else:
+                        yield done
+                begun += 1
+                row = {"plcn": t["plcn"], "block": t.get("block", 0), "instance": t.get("instance"),
+                       "records": sub, "paths": pth, "seq": s0 + 1, "part": begun, "payloads": 1, "transactions": 1,
+                       "lsn": lsn, "lsns": [lsn], "log_start": (k == 0 and (s0 == 0 or bool(cross and gap))
+                                                                and not (opens and lsn in opens)),
+                       "_first": x, "_n0": len(idx), "_second": None, "_n1": 0, "_at": s0}
+            else:
+                row["records"] += sub
+                # (in place: `row["paths"] + pth` copied the row's paths at every join, quadratic in a long row --
+                # the review of 2026-12-18, F7; `pth` is this transaction's own list)
+                if row["paths"] is not None and pth is not None:
+                    row["paths"] += pth
+                else:
+                    row["paths"] = None
+                row["transactions"] += 1
+                if row["transactions"] == 2:
+                    row["_second"], row["_n1"] = x, len(idx)
+                if row["_at"] != s0:
+                    row["payloads"] += 1
+                    row["lsns"].append(lsn)
+                    row["_at"] = s0
+        prev_seg = seg
+    for r in held:
+        r["parts"] = begun
+        yield r
+    if row is not None:
+        if row["seq"] == s0 + 1:
+            row["parts"] = begun
+        yield finish(row, *rule.time())
+
+
+def mlog_rows(txns, mlog_info, ctrl, cs, split, cross=True):
+    """The log's rows, one per operation, in the log's order. `txns`: the log's payloads
+    (`extract_mlog_transactions`, each with its records' table paths). Each row is a dict of a payload's shape
+    (`plcn`, `block`, `instance`, `records`, `entries`: the row builders run on it), with
+      seq, part, parts   the number of the payload the row begins in (the payloads counted in the log's order), the
+                         row's number among the rows that begin in that payload, and their count;
+      payloads           the number of payloads the row runs over; transactions: how many transactions it holds;
+      lsn                the log position of the payload the row begins in (None when not recorded); lsns: the
+                         log position of each payload the row runs over;
+      row_time, time_src the row's time (rule 5), or 0, and where it comes from ("own": the row's own records;
+                         "follow": the updates that follow a name change or a table move);
+      log_start          the row begins at the log's oldest record, or right after missing records;
+      name_recs          how many of its first records are its name change's (0: the row changes no name);
+      order, time_before, time_after   `mlog_time_order`'s state and the two times (0 when not given).
+    `cross` False (the earlier-logs view): the payloads stay in block order and a row ends at its payload's end.
+    The rows are `_mlog_rows_iter`'s, held as a list."""
+    lsns, segs, gaps = mlog_payload_positions(mlog_info, ctrl, cs, split, txns)
+    order = list(range(len(txns)))
+    if cross and txns and all(x is not None for x in lsns):
+        order.sort(key=lambda p: lsns[p])
+    elif cross and txns and split is not None:
+        # a payload lies in a block no record's log position names: the log's order is not known for it, and the
+        # payloads stay in block order -- said, and a finding (`mlog_block_order_lines`; the review of 2026-12-18, F6)
+        split.block_order = sum(1 for x in lsns if x is None)
+    rows = list(_mlog_rows_iter(((txns[p], lsns[p], segs[p], gaps[p]) for p in order), cross,
+                                opens=getattr(split, "opens", None)))
+    for r, (st, b, a) in zip(rows, mlog_time_order([r["row_time"] for r in rows])):
+        r["order"] = st
+        r["time_before"] = rows[b]["row_time"] if b is not None else 0
+        r["time_after"] = rows[a]["row_time"] if a is not None else 0
+    return rows
+
 
 def mlog_tail_check(f, ps, cs, mlog_info, ctrl, split, outcome=None):
     """A7 (1.14.0): does this volume's log hold its records up to the log end?
@@ -15079,8 +16276,107 @@ def mlog_interior_check(f, ps, cs, mlog_info, ctrl, split):
     return lines, count
 
 
+# 1.15.0 (the statements, DESIGN_STATEMENTS.md 3.5): a volume that was not dismounted. The label of a log row a mount
+# would replay (the --parse text; the CSV / JSON `AfterCheckpoint` is true on it), and the note of the commands that
+# read the tree
+MLOG_AFTER_CHECKPOINT_LABEL = "after the checkpoint: a mount would replay it"
+
+
+def mlog_replay_chain(get, nblocks, ref):
+    """The records of this log a mount would replay: from the log reference of the checkpoint the volume is read from
+    (`ref`: CHKP +0x70, the generation then the block; replay starts there, E116), each record whose log position is
+    the one expected -- the reference itself, then where the record before it ends; at the data area's last block the
+    log goes on at its first block, with the same or the next generation -- until a block holds no such record.
+    `get(block)`: (LSN, length in blocks) of this log's record at that block of the data area, or None. Returns the
+    LSNs, in order ([] on a volume that was dismounted: its checkpoint's reference is the log's end). READ: the
+    reference and each record's position; DERIVED: that a mount would replay them (the driver's replay is not run)."""
+    out = []
+    if ref is None or not nblocks or (ref & 0xFFFFFFFF) >= nblocks:
+        return out
+    gen, p, wrapped = ref >> 32, ref & 0xFFFFFFFF, False
+    while len(out) < nblocks:
+        r = get(p)
+        if not r or (r[0] & 0xFFFFFFFF) != p:
+            break
+        g = r[0] >> 32
+        if g != gen and not (wrapped and g == gen + 1):
+            break
+        out.append(r[0])
+        gen, wrapped = g, False
+        p += r[1] if 1 <= r[1] <= 64 else 1
+        if p >= nblocks:
+            p, wrapped = p % nblocks, True
+    return out
+
+
+def mlog_after_checkpoint(f, ps, cs, tr, obj_map, chkp_lcns):
+    """How many log payloads a mount would replay (`mlog_replay_chain`), for a command that reads the tree: only the
+    blocks of the chain are read, so a dismounted volume costs one block. Returns (the count, whether the chain ended
+    at a block that could not be read -- the count is then a lower bound), or None when it cannot be told: no log
+    table, no control copy in use, no checkpoint reference."""
+    try:
+        info = get_mlog_info(f, ps, cs, tr, obj_map)
+        if info is None:
+            return None
+        vmagic = volume_format_magic(f, ps, cs)
+        in_use, _copies = mlog_control_copies(f, ps, cs, info, magic=vmagic)
+        ctrl = in_use["ctrl"] if in_use else None
+        ref = mlog_open_geometry(f, ps, cs, info, chkp_lcns).get("chkp70")
+        if ctrl is None or ref is None:
+            return None
+        ds, de = mlog_data_range(info, ctrl, cs)
+        nblocks = max(0, (de - ds) * max(1, cs // MLOG_BLOCK))
+        split = MLogSplit(ctrl, magic=vmagic)
+        if split.key is None:
+            return None
+
+        short = []
+
+        def get(p):
+            page = _seek_read(f, ps + ds * cs + p * MLOG_BLOCK, MLOG_BLOCK)
+            if not page or len(page) < MLOG_BLOCK:
+                short.append(p)                 # the image ends here, or the read failed: the chain may go on
+                return None
+            if (classify_mlog_page(page) != PAGE_TYPE_MLOG
+                    or split.is_earlier({"type": PAGE_TYPE_MLOG, "page": page})):
+                return None
+            eh = le32(page, 0x54)
+            if not (0 < eh and eh + 0x34 <= len(page) and le32(page, eh + 0x30) == 2):
+                return None
+            return le64(page, 0x28), le32(page, 0x38)
+        n = len(mlog_replay_chain(get, nblocks, ref))
+        return (n, bool(short))
+    except (OSError, ValueError, struct.error, KeyError, IndexError, TypeError) as exc:
+        # 1.15.0 (the release gate's lint): said, not dropped -- whether the volume was dismounted is then not known
+        _skip_note("not-dismounted check", "the log after the checkpoint", exc)
+        return None
+
+
+def mlog_after_checkpoint_text(n, at_least=False):
+    """The note's sentence for `n` payloads after the checkpoint (n > 0); `at_least`: the chain ended at a block that
+    could not be read, so more may follow."""
+    return ("%s%s after the checkpoint this listing was read from: Windows would replay %s at the next mount, and the "
+            "listing may lack %s (the tree can already hold some of them; `mlog` lists them).%s"
+            % ("At least " if at_least else "", count_noun(n, "log payload") + (" lies" if n == 1 else " lie"),
+               "it" if n == 1 else "them", "its changes" if n == 1 else "their changes",
+               " The log block after them could not be read, so more may follow." if at_least else ""))
+
+
+def _not_dismounted_note(f, ps, cs, tr, obj_map, chkp_lcns):
+    """Say, as a note on stderr (every view: the same line beside a text view and beside an export), that the volume
+    was not dismounted: N log payloads lie after the checkpoint the tree is read from. Nothing when N is 0 or not
+    known. A note, not a finding: an image taken from a running machine is in this state. Returns N."""
+    got = mlog_after_checkpoint(f, ps, cs, tr, obj_map, chkp_lcns)
+    n, at_least = got if got else (None, False)
+    if n or at_least:
+        _eprint("note", "volume not dismounted", "[%s] note: %s" % (PROG, mlog_after_checkpoint_text(n, at_least)))
+    return n
+
+
 # D4 (1.14.3): the label of a payload row `mlog_past_end` marks (the --parse text, the CSV / JSON `PastLogEnd`)
-MLOG_PAST_END_LABEL = "past the log end: left by an older log generation, out of log order"
+MLOG_PAST_END_LABEL = "past the log end: left by an older log generation"
+# 1.15.0 (`LogStart`): the row begins at the log's oldest record, or right after missing records
+MLOG_LOG_START_LABEL = "the log begins here: an earlier part of this operation may be gone"
 
 
 def mlog_past_end(mlog_info, ctrl, cs, split):
@@ -15132,8 +16428,8 @@ def mlog_past_end(mlog_info, ctrl, cs, split):
     lsns = sorted(at[o][0] for o in left)
     line = ("MLog: %d log block(s) past the log end %s hold this log's records of an older generation, %s to %s "
             "(READ). Each is newer than a record lying after it before the log end, so a later generation began below "
-            "them and the current log ends before them (DERIVED). Their rows, which follow the current generation's in "
-            "block order, are kept and marked '%s'."
+            "them and the current log ends before them (DERIVED). Their rows are kept, listed at their log position "
+            "(before the newer generations' rows), and marked '%s'."
             % (len(left), mlog_lsn_text(end), mlog_lsn_text(lsns[0]), mlog_lsn_text(lsns[-1]), MLOG_PAST_END_LABEL))
     return {(ds + o // bpc, o % bpc) for o in left}, [line]
 
@@ -15209,14 +16505,14 @@ def _mlog_copy_fail(c):
 _MLOG_NO_CONTROL_LISTING = {
     "mlog": "none is left out, and every record of the data area is listed",
     "earlier": "none can be shown as an earlier log's, so this view lists no record",
-    "timeline": "none is left out, and every dated log payload of the data area is a row",
+    "timeline": "none is left out, and every log row of the data area is listed",
     "info": "none can be left out, and `mlog` and `timeline` list every record of the data area",
 }
 # N429: the same, when the volume's format magic is known (its superblock) -- only the UUID test cannot be made
 _MLOG_NO_UUID_LISTING = {
     "mlog": "every record that carries the volume's format magic is listed",
     "earlier": "this view lists only the records of another format magic, an earlier volume's log",
-    "timeline": "every dated log payload that carries the volume's format magic is a row",
+    "timeline": "every log row whose records carry the volume's format magic is listed",
     "info": "`mlog` and `timeline` list every record that carries the volume's format magic",
 }
 
@@ -15563,7 +16859,7 @@ def _mlog_json_record(r, bpc, inst=None, split=None, deep=None):
     `--earlier-logs`' view (`inst`: its log record's (format magic, UUID)) it also carries them and, LB53, its case.
 
     LB66 (1.14.0): the document carries each record ONCE, in the top-level `Records`, with what the transaction parser
-    read from the same record (`deep`, its `parse_mlog_deep_record` reading): TargetOID, Key and Time, and N533's
+    read from the same record (`deep`, its `parse_mlog_deep_record` reading): TableOID, Key and Time, and N533's
     InheritedTableOID. Wave B's first
     build put those on a second copy of every record inside each transaction (`Transactions[].Records`), which made the
     document 2.7 times as large and `mlog --json` run out of memory on a 1 GiB log; a transaction now refers to its
@@ -15583,12 +16879,17 @@ def _mlog_json_record(r, bpc, inst=None, split=None, deep=None):
     d["TablePathLen"] = r["table_path_len"]
     d["PageType"] = r.get("page_type", PAGE_TYPE_MLOG)
     dp = deep or {}                                    # what the transaction parser read from the record's key
-    d["TargetOID"] = "0x%x" % dp["target_oid"] if dp.get("target_oid") else None      # READ: the record's own key
+    d["TableOID"] = "0x%x" % dp["target_oid"] if dp.get("target_oid") else None      # READ: the record's own key
     # N533 (1.14.0): DERIVED -- for a record without a table path, PerformRedo's current table (the previous record's of
     # the same redo block, `_redo_current_tables`); None when the record names its own table or none applies
     d["InheritedTableOID"] = "0x%x" % dp["table_oid"] if dp.get("table_inherited") else None
     d["Key"] = dp["filename"] if dp.get("filename") and dp["filename"] != "$I30" else None
+    # M03 (1.15.0, the identity review): what the key names, as `--parse`'s name line says it -- "named stream" for a
+    # named stream's attribute key (F1210B NAME: not a directory entry), "name" for any other name; null without a Key
+    d["KeyKind"] = (("named stream" if dp.get("name_kind") == "stream" else "name") if d["Key"] is not None else None)
     d["Time"] = _filetime_str(dp.get("timestamp", 0)) or None
+    # 1.15.0 (the log rows): the row the record is in -- `LogRows[]`' Seq and Part (null: read by no row)
+    d["Seq"], d["Part"] = dp.get("row_id") or (None, None)
     return d
 
 
@@ -15635,30 +16936,59 @@ def _mlog_entries_json(ent):
     """N556 (1.14.0): `mlog --json`'s Entries of a transaction -- the moves / renames one file's records pair (DERIVED),
     and the directory entries removed and added that no pair takes (READ)."""
     sh = _mlog_name_show
-    return {"Pairs": [{"Kind": p["kind"], "OldParentOID": "0x%x" % p["old"][0], "OldName": sh(p["old"][1]),
-                       "NewParentOID": "0x%x" % p["new"][0], "NewName": sh(p["new"][1])} for p in ent["pairs"]],
-            "Removed": [{"ParentOID": "0x%x" % k[0], "Name": sh(k[1])} for k in ent["removed"]],
-            "Added": [{"ParentOID": "0x%x" % k[0], "Name": sh(k[1])} for k in ent["added"]]}
+    # 1.15.0 (the log rows, L3): `FileName` / `NewFileName` and `ParentOID` / `NewParentOID`, the row's own column
+    # names (they were Name, OldName / NewName, OldParentOID / NewParentOID)
+    return {"Pairs": [{"Kind": p["kind"], "ParentOID": "0x%x" % p["old"][0], "FileName": sh(p["old"][1]),
+                       "NewParentOID": "0x%x" % p["new"][0], "NewFileName": sh(p["new"][1])} for p in ent["pairs"]],
+            "Removed": [{"ParentOID": "0x%x" % k[0], "FileName": sh(k[1])} for k in ent["removed"]],
+            "Added": [{"ParentOID": "0x%x" % k[0], "FileName": sh(k[1])} for k in ent["added"]]}
 
 
-def _mlog_row(i, t, earlier=None, case=None, past_end=None):
-    """One log payload as one row of `mlog --csv` (and of `--json` Transactions, decision 24: the same fields and
-    values). N259/N311/LB3/LB26/LB27/N260. In `--earlier-logs`' view (`earlier`: the payload's (format magic, UUID))
-    the row also carries them and, LB53, its case: EarlierLogOf 'earlier volume' or 'this volume'. D4 (1.14.3): when
-    the log holds records an older generation left past the log end (`past_end`, `mlog_past_end`'s blocks), every row
-    carries PastLogEnd: the label on theirs, empty on the others."""
+def _mlog_row(t, earlier=None, case=None, past_end=None, after=None):
+    """One row of the log -- one operation (1.15.0, `mlog_rows`) -- as a row of `mlog --csv` (and of `--json`
+    Rows, decision 24: the same fields and values). `t`: `_mlog_resolve_txn` on the row. In `--earlier-logs`'
+    view (`earlier`: the row's (format magic, UUID)) the row also carries them and, LB53, its case: EarlierLogOf
+    'earlier volume' or 'this volume'. D4 (1.14.3): PastLogEnd carries the label on a row an older generation left
+    past the log end (`past_end`, `mlog_past_end`'s blocks), and is empty on the others. 1.15.0: AfterCheckpoint is
+    true on a row with a payload a mount would replay (`after`: `mlog_replay_chain`'s LSNs), false on the others, and
+    empty (null) where it is not known -- `after` None: the earlier-logs view, or no checkpoint reference."""
     # P8-P10 (decision 49 point 6, 1.14.0): the class is DERIVED (DerivedAction), the time says where it came from
-    # (TimeSource), and the paths are the live tree's TODAY, not the path at the event (PathToday, ParentPathToday)
-    row = {"Seq": i, "Timestamp": t["ts_str"], "TimeSource": mlog_time_source(t), "DerivedAction": t["action"],
-           "PathToday": t["full_path"], "ParentPathToday": t["parent_path"], "Name": t["name"],
-           "OID": "0x%x" % t["oid"] if t["oid"] else "",
-           "Opcodes": t["ops"], "OpcodesHex": t["opcodes"], "RecordCount": len(t["recs"]),
-           "PLCN": "0x%x" % t["plcn"], "Block": t.get("block", 0)}
+    # (TimeSource), and the paths are the live tree's TODAY, not the path at the event (ParentPathToday)
+    r = t["row"]
+    _between = bool(r["order"])                          # no time, behind or ahead: the two times around the row
+    # NameChangeTime (decided 2026-12-16: the time a name change's own records carry is shown, "the object's time
+    # before this operation"; the review of 2026-12-18, F1: it was read and dropped): the latest time carried by the
+    # records of the row's name change (`name_recs`: its first transaction; a table move and the move that joins
+    # it). For a rename, a move or a removed name it is the object's time BEFORE the operation; for a creation, the
+    # time of its own records. Empty when the row changes no name, or those records carry none (a deletion).
+    _nct = max([x.get("timestamp") or 0 for x in t["recs"][:r.get("name_recs") or 0]] or [0])
+    row = {"Seq": r["seq"], "Part": r["part"], "Parts": r["parts"], "Payloads": r["payloads"],
+           "LSN": mlog_lsn_hex(r["lsn"]) if r["lsn"] is not None else "",
+           "Timestamp": t["ts_str"], "TimeSource": mlog_time_source(t),
+           "TimeBefore": _filetime_str(r["time_before"]) if _between and r["time_before"] else "",
+           "TimeAfter": _filetime_str(r["time_after"]) if _between and r["time_after"] else "",
+           "NameChangeTime": _filetime_str(_nct) if _nct else "",
+           "DerivedAction": t["action"], "FileName": t["name"],
+           "FileRef": "0x%x:0x%x" % t["file_ref"] if t["file_ref"] else "",
+           "WindowsFileId128": "0x%016x%016x" % t["file_ref"] if t["file_ref"] else "",   # 1.15.0 (2026-12-15)
+           "ParentOID": "0x%x" % t["parent_oid"] if t["parent_oid"] else "",
+           # 1.15.0 (the maintainer, 2026-12-18): the directory of the row's NAME, and only with ParentOID; a row
+           # without a name gives its table's own path in TablePathToday (the text view's label), where the CSV
+           # gave only the table's OID and its parent's path
+           "ParentPathToday": (t["parent_path"] or t["old_dir_path"]) if t["parent_oid"] else "",
+           "NewFileName": t["new_name"],
+           "NewParentOID": "0x%x" % t["new_parent_oid"] if t["new_parent_oid"] else "",
+           "NewParentPathToday": t["new_parent_path"],
+           "TableOID": "0x%x" % t["oid"] if t["oid"] else "", "TablePathToday": t["path"] if t["oid"] else "",
+           "Transactions": r["transactions"], "RecordCount": len(t["recs"]),
+           "Opcodes": t["ops"], "OpcodesHex": t["opcodes"],
+           "PLCN": "0x%x" % t["plcn"], "Block": t.get("block", 0), "RedoBlock": t["recs"][0].get("redo_block", 0),
+           "PastLogEnd": MLOG_PAST_END_LABEL if past_end and (t["plcn"], t.get("block", 0)) in past_end else "",
+           "LogStart": bool(r["log_start"]),
+           "AfterCheckpoint": (any(x in after for x in r.get("lsns") or ()) if after is not None else None)}
     if earlier is not None:
         row["FormatMagic"], row["UUID"] = "0x%08x" % earlier[0], format_uuid(earlier[1])
         row["EarlierLogOf"] = case
-    if past_end:
-        row["PastLogEnd"] = MLOG_PAST_END_LABEL if (t["plcn"], t.get("block", 0)) in past_end else ""
     return row
 
 
@@ -15666,17 +16996,59 @@ def _mlog_row(i, t, earlier=None, case=None, past_end=None):
 # (CmsMemLog::MergeTxLog sets it); the tool's words (TxnStart / TxnCommit)
 _REDO_FLAGS = {0x1: "TxnStart", 0x2: "TxnCommit"}
 
-MLOG_CSV_COLUMNS = ["Seq", "Timestamp", "TimeSource", "DerivedAction", "PathToday", "ParentPathToday", "Name", "OID",
-                    "Opcodes", "OpcodesHex", "RecordCount", "PLCN", "Block"]
+MLOG_CSV_COLUMNS = ["Seq", "Part", "Parts", "Payloads", "LSN", "Timestamp", "TimeSource", "TimeBefore", "TimeAfter",
+                    "NameChangeTime", "DerivedAction", "FileName", "FileRef", "WindowsFileId128", "ParentOID",
+                    "ParentPathToday", "NewFileName",
+                    "NewParentOID", "NewParentPathToday", "TableOID", "TablePathToday", "Transactions", "RecordCount",
+                    "Opcodes",
+                    "OpcodesHex", "PLCN", "Block", "RedoBlock", "PastLogEnd", "LogStart", "AfterCheckpoint"]
 
 
 def mlog_time_source(t):
-    """P9 (1.14.0): where an MLog row's time comes from -- the latest time its payload's records carry (N646), or
-    the next log record's $SI update's (a rename or a delete embeds none; T1, 1.14.3: the label names that record);
-    '' when it has no time."""
+    """Where a log row's time comes from (1.15.0, DESIGN_LOG_ROWS.md 4.2): the row's own records, or -- a name change
+    or a table move -- the updates that follow it; with "behind the log's order" or "ahead of the log's order" when
+    the time is not in the log's order of times (`mlog_time_order`). '' when the row has no time."""
     if not t.get("ts_str"):
         return ""
-    return "next log record's $SI update" if t.get("ts_paired") else "latest FILETIME of the log payload"   # N189
+    r = t.get("row") or {}
+    return ("the updates that follow it" if r.get("time_src") == "follow" else "the row's own records") + {
+        "behind": "; behind the log's order", "ahead": "; ahead of the log's order"}.get(r.get("order"), "")
+
+
+def _mlog_csv_cells(row, cols):
+    """A log row's cells as `mlog --csv` writes them (a list joined with ';', a truth value as true / false)."""
+    return {c: (";".join(row[c]) if isinstance(row[c], list) else ("true" if row[c] else "false")
+                if isinstance(row[c], bool) else row[c]) for c in cols}
+
+
+def _mlog_time_text(t):
+    """The time of a log row in the text view (DESIGN_LOG_ROWS.md section 5): the time; or, for a row with no time,
+    behind or ahead of the log's order, what it carries and the two times around it in the log's order."""
+    r = t["row"]
+    if not r["order"]:
+        return t["ts_str"]
+    b = _filetime_str(r["time_before"]) if r["time_before"] else ""
+    a_ = _filetime_str(r["time_after"]) if r["time_after"] else ""
+    where = ("between %s and %s" % (b, a_) if b and a_ else "after %s" % b if b else "before %s" % a_ if a_
+             else "no dated row around it")
+    if r["order"] == "no time":
+        return "(no time: %s)" % where
+    return "(carries %s; %s the log's order: %s)" % (t["ts_str"], "behind" if r["order"] == "behind" else "ahead of",
+                                                     where)
+
+
+def _mlog_counts_words(c):
+    """"R with a time, U without, B behind the log's order, A ahead of it" (`mlog_rows_counts`)."""
+    return "%d with a time, %d without, %d behind the log's order, %d ahead of it" % c[1:]
+
+
+def mlog_rows_counts(rows_t):
+    """The counts line of the log's rows: (rows, with a time, without, behind the log's order, ahead of it) over
+    (row, resolved row) pairs' rows."""
+    n = len(rows_t)
+    dated = sum(1 for r in rows_t if r["row_time"])
+    return (n, dated, n - dated, sum(1 for r in rows_t if r["order"] == "behind"),
+            sum(1 for r in rows_t if r["order"] == "ahead"))
 
 
 def cmd_mlog(image, remaining, partition_start):
@@ -15732,11 +17104,11 @@ def cmd_mlog(image, remaining, partition_start):
     if "--id" in remaining:
         _i = remaining.index("--id")
         if _i + 1 >= len(remaining) or remaining[_i + 1].startswith("-"):
-            die("mlog --id: give an id, an OID (0x703) or a FileRef HomeOID:FileID (0x703:0x2e)")
+            die("mlog --id: give an id, an OID (0x703) or a FileRef HomeOID:FileOrdinal (0x703:0x2e)")
         mlog_ref_txt = remaining[_i + 1]
         mlog_ref = _parse_id_ref(mlog_ref_txt)
         if mode not in ("csv", "json", "parse"):
-            die("mlog: --id selects log payload rows: give it with --parse, --csv or --json")
+            die("mlog: --id selects log rows: give it with --parse, --csv or --json")
     export = mode in ("csv", "json")
     # N545 (1.14.0; the maintainer's rule (b), 2026-11-12): an export's statements go to stderr when stdout carries the
     # export, to stdout when the export goes to a FILE -- as `usn`, `timeline`'s journal source and `timestomp` do
@@ -15744,7 +17116,8 @@ def cmd_mlog(image, remaining, partition_start):
 
     def say(lines, indent="  "):
         """Statements: on stdout in the text view and beside an export to a FILE; on stderr when stdout carries the
-        export (LB10, LB38; N545)."""
+        export (LB10, LB38; N545). Each line is recorded as a statement (1.15.0)."""
+        _say_lines(lines, "note", "mlog")
         for ln in lines:
             if to_err:
                 print("[%s] %s" % (PROG, ln), file=sys.stderr)
@@ -15763,13 +17136,11 @@ def cmd_mlog(image, remaining, partition_start):
         # .7714), those above refused (0xC0000427), a few under other names, and 0x17 replayed where 3.14 refuses it;
         # no 3.11-3.13 driver is held. Said on stderr, so --csv/--json output is untouched.
         if 7 <= vmin <= 10:
-            print(f"  NOTE: ReFS {vmaj}.{vmin}: opcodes named by the 3.14 table. The Windows 11 21H2-23H2 drivers "
+            _eprint("note", "mlog opcodes", f"  NOTE: ReFS {vmaj}.{vmin}: opcodes named by the 3.14 table. The Windows 11 21H2-23H2 drivers "
                   f"dispatch the 3.14 table's operations up to 0x23 (21H2) or 0x29 (22H2, 23H2), a few under other "
-                  f"names, and replay 0x17, which 3.14 refuses.",
-                  file=sys.stderr)
+                  f"names, and replay 0x17, which 3.14 refuses.")
         elif 4 < vmin < 14:
-            print(f"  NOTE: ReFS {vmaj}.{vmin}: no driver of this format was read; opcodes named by the 3.14 table.",
-                  file=sys.stderr)
+            _eprint("note", "mlog opcodes", f"  NOTE: ReFS {vmaj}.{vmin}: no driver of this format was read; opcodes named by the 3.14 table.")
         W = 78
         bpc = max(1, cs // MLOG_BLOCK)
 
@@ -15810,6 +17181,9 @@ def cmd_mlog(image, remaining, partition_start):
             # list (unused on this path) is not built — this is what fixes the large-log OOM.
             txns = extract_mlog_transactions(split.pages(scan_mlog_data_area(f, ps, cs, tr, mlog_info, ctrl)),
                                              redo_ops)
+            # 1.15.0: the log's rows, one per operation, in the log's order (`mlog_rows`); in the earlier-logs view
+            # a row ends at its payload's end (an earlier log's continuity is not read from a control area)
+            lrows = mlog_rows(txns, mlog_info, ctrl, cs, split, cross=not earlier_view)
         elif mode == "json":
             # LB66: the JSON document is written as a stream; this first pass keeps no block, only what the document
             # states before its records (the counts, the records' own integrity check) and what `split` counts for the
@@ -15825,7 +17199,27 @@ def cmd_mlog(image, remaining, partition_start):
         _int_lines, interior_missing = mlog_interior_check(f, ps, cs, mlog_info, ctrl, split)     # 1.14.2 (F7)
         # D4 (1.14.3): the records an older generation left past the log end -- marked, kept; none in the earlier view
         past_end, _past_lines = (set(), []) if earlier_view else mlog_past_end(mlog_info, ctrl, cs, split)
-        tail_lines = tail_lines + _int_lines + _past_lines
+        # 1.15.0 (DESIGN_STATEMENTS.md 3.5): the records a mount would replay -- those from the log reference of the
+        # checkpoint the volume is read from (`mlog_replay_chain`, over this log's records the scan listed). None
+        # where it is not known (the earlier-logs view; no control copy or no checkpoint reference): the column is
+        # then empty. A note, never a finding.
+        after, _after_lines = None, []
+        _ref70 = None if earlier_view or not ctrl else mlog_open_geometry(f, ps, cs, mlog_info, chkp_lcns).get("chkp70")
+        if _ref70 is not None:
+            _ds, _de = mlog_data_range(mlog_info, ctrl, cs)
+            _at = {x & 0xFFFFFFFF: (x, n) for x, n in split.own}
+            after = set(mlog_replay_chain(_at.get, max(0, (_de - _ds) * max(1, cs // MLOG_BLOCK)), _ref70))
+            if after:
+                _after_lines = [_St(
+                    "MLog: %s at or after the log reference %s of the checkpoint the volume is read from (READ): "
+                    "the volume was not dismounted, and Windows would replay %s at the next mount (DERIVED). The file "
+                    "listing may lack %s (the tree can already hold some of them); the rows are marked '%s' "
+                    "(AfterCheckpoint)."
+                    % (count_noun(len(after), "log payload") + (" lies" if len(after) == 1 else " lie"),
+                       mlog_lsn_text(_ref70), "it" if len(after) == 1 else "them",
+                       "its changes" if len(after) == 1 else "their changes", MLOG_AFTER_CHECKPOINT_LABEL),
+                    "note", "volume not dismounted")]
+        tail_lines = tail_lines + _int_lines + _past_lines + _after_lines + mlog_block_order_lines(split)
         # N554 (j) (1.14.0): the 0x2d statement, once, on stderr, in every mode that lists the records (`--json` makes
         # it after its document: its records are read while it is written)
         if mode in ("csv", "parse"):
@@ -15860,17 +17254,18 @@ def cmd_mlog(image, remaining, partition_start):
         lines = ctrl_lines + tail_lines + view_lines
 
         if mode in ("csv", "parse"):
-            n_starts = sum(1 for txn in txns for r in txn["records"] if r["txn_start"])
+            n_tx = sum(r["transactions"] for r in lrows)                      # 1.15.0: the transactions the rows hold
             if mode == "csv":
                 say(lines)
-                ts_written, rows_written, starts_written = [0], [0], [0]      # the rows written (--id keeps some)
                 cols = (MLOG_CSV_COLUMNS + (["FormatMagic", "UUID", "EarlierLogOf"] if earlier_view else [])
-                        + (["PastLogEnd"] if past_end else []) + (["MatchedBy"] if id_match else []))
+                        + (["MatchedBy"] if id_match else []))
+                written = []                                                  # the rows written (--id keeps some)
+                classes = set()                                               # 1.15.0: the classes they use
 
                 def _write_csv(out):
                     w = _csv.writer(out)
                     w.writerow(cols)
-                    for i, txn in enumerate(txns, 1):
+                    for i, txn in enumerate(lrows, 1):
                         _by = id_match[0](txn) if id_match else None
                         if id_match:
                             id_counts["_total"] = i
@@ -15880,16 +17275,16 @@ def cmd_mlog(image, remaining, partition_start):
                         t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map, redo_ops,      # F1210B EARLIER
                                               earlier_volume=(earlier_view and split.case(txn["instance"])
                                                                              == "earlier volume"))
-                        if t["ts_str"]:
-                            ts_written[0] += 1
-                        rows_written[0] += 1
-                        starts_written[0] += sum(1 for r in txn["records"] if r["txn_start"])
-                        row = (_mlog_row(i, t, txn["instance"], split.case(txn["instance"])) if earlier_view
-                               else _mlog_row(i, t, past_end=past_end))
+                        written.append(txn)
+                        row = (_mlog_row(t, txn["instance"], split.case(txn["instance"])) if earlier_view
+                               else _mlog_row(t, past_end=past_end, after=after))
                         if id_match:
                             row["MatchedBy"] = _MLOG_MATCH_WORDS[_by]
-                        w.writerow(_csv_row([";".join(row[c]) if isinstance(row[c], list) else row[c]
-                                             for c in cols]))
+                        if row.get("DerivedAction"):
+                            classes.add(row["DerivedAction"])
+                        w.writerow(_csv_row([";".join(row[c]) if isinstance(row[c], list)
+                                             else ("true" if row[c] else "false") if isinstance(row[c], bool)
+                                             else row[c] for c in cols]))
                 if csv_arg == "-":
                     with _Utf8Out() as _so:                                            # N291
                         _write_csv(_so)
@@ -15897,21 +17292,26 @@ def cmd_mlog(image, remaining, partition_start):
                     _check_out(csv_arg)
                     with _written(csv_arg, newline="") as cf:                           # N291; N534: `.partial`
                         _write_csv(cf)
-                    # C57: the rows are log PAYLOADS; a payload can merge up to 15 redo blocks
-                    print("Wrote %d log payload(s) (%d transaction starts) to %s (%d carry an embedded time — the "
-                          "rest have an empty Timestamp column and do not appear in `timeline --source MLOG`)."
-                          % (rows_written[0], starts_written[0], csv_arg, ts_written[0]), file=sys.stderr)  # N326
+                    # 1.15.0: the rows are operations (`mlog_rows`); the counts line of DESIGN_LOG_ROWS.md section 5
+                    # (the review of 2026-12-18, F5: with --id the payloads and transactions were the whole log's
+                    # and the time counts the kept rows': one scope, the whole log's, as the text view and the
+                    # JSON's RowCounts give it)
+                    _eprint("count", "", "Wrote %s to %s (%slog payloads: %d; transactions: %d; %s%s)."
+                          % (count_noun(len(written), "row"), csv_arg, "the whole log: " if id_match else "",
+                             len(txns), n_tx, "rows: %d; " % len(lrows) if id_match else "",
+                             _mlog_counts_words(mlog_rows_counts(lrows))))         # N326
                 if id_match:                                                            # U12 (1.14.1)
-                    print("[%s] mlog %s" % (PROG, mlog_id_statement(
+                    _eprint("count", "", "[%s] mlog %s" % (PROG, mlog_id_statement(
                         mlog_ref_txt, mlog_ref, {k: v for k, v in id_counts.items() if k != "_total"},
-                        id_counts.get("_total", 0), id_match[1])), file=sys.stderr)
+                        id_counts.get("_total", 0), id_match[1])))
+                say(mlog_class_statements(classes))       # 1.15.0: the classes the rows use, one line each
             else:
                 print("Building OID → path map …")
                 print("  %s resolved" % count_noun(len(oid_paths), "path"))
                 print()
                 print("=" * W)
-                # N434 (N-4): the rows are log PAYLOADS (C57), not transactions
-                print("MLog Log Payloads (parsed)%s" % (" — earlier logs" if earlier_view else ""))
+                # 1.15.0: the rows are OPERATIONS (`mlog_rows`): the log's transactions that belong together
+                print("MLog Log Rows (parsed: one row per operation)%s" % (" — earlier logs" if earlier_view else ""))
                 print("=" * W)
                 say(lines)
                 if lines:
@@ -15919,30 +17319,38 @@ def cmd_mlog(image, remaining, partition_start):
                 if not txns:
                     print("  No log payloads found.")
                 else:
-                    # I3: the rows are log PAYLOADS, not transactions -- a payload merges up to 15 redo blocks
-                    print("  Log payloads: %d (%d transaction starts)" % (len(txns), n_starts))
-                    # N189: what a row's time is
-                    print("  A row's time is the latest time its log payload's records carry (a volume-information")
-                    print("  update gives its write time); a payload can merge up to 15 redo blocks, whose own times")
-                    print("  can differ. A rename or delete that embeds none takes the time of the next log record's")
-                    print("  $SI update of the same object.")
+                    # 1.15.0 (DESIGN_LOG_ROWS.md section 5): the counts line; then what a row and its time are
+                    print("  Log payloads: %d; transactions: %d; rows: %d" % (len(txns), n_tx, len(lrows)))
+                    print("  (%s)" % _mlog_counts_words(mlog_rows_counts(lrows)))
+                    print("  A row (a log row) is one operation: the log's transactions that belong together, read in")
+                    print("  the log's own order%s." % (" (in this view a row ends at its log payload's end)" if earlier_view
+                                                      else ""))
+                    # (the maintainer, 2026-12-18: what is read, what is derived)
+                    print("  The records are READ. The rows are DERIVED: which transactions belong together follows a")
+                    print("  rule (`mlog -h`), and so do a row's class, its time and the order of times.")
+                    print("  Its time is the latest time its own records carry; a name change or a table move takes")
+                    print("  the time of the updates that follow it; a deletion carries none. A row with no time, or")
+                    print("  whose time is behind or ahead of the log's order of times, shows the two times around it")
+                    print("  in the log's order.")
                     # P8 / P10 (decision 49 point 6, 1.14.0): what the class and the path are
                     print("  [CLASS] is DERIVED from the records (`mlog --info`), not read; a path is")
                     print("  where the object is TODAY (the live tree), not necessarily where it was at the event.\n")
                     if verbose:
-                        print("  (-v: each redo record is shown as  <opcode> <name>  target_oid  @PLCN.blk+offset  "
+                        print("  (-v: each redo record is shown as  <opcode> <name>  table_oid  @PLCN.blk+offset  "
                               "key -- on disk at")
                         # N533 / review F1 (1.14.0): N218's "the table its handle (+0x20) was opened on" withdrawn
-                        print("   ps + PLCN*cluster_size + blk*0x1000 + offset. target_oid = the OID of the table "
+                        print("   ps + PLCN*cluster_size + blk*0x1000 + offset. table_oid = the OID of the table "
                               "the record's key names")
                         print("   (key component 0), or, when the key names none, '(inherited)': the table the "
                               "driver's redo pass keeps")
                         print("   current, the previous record's; '(none)': not determined.)\n")
                     action_counts = {}
+                    _shown = 0                   # the rows printed (--id keeps some)
                     ts_count = 0
                     wb_count = 0                 # D2b: rows whose records carry only written-back times
                     undetermined = {}            # N431: per action (MOVE, RENAME), the rows printed with both sets
-                    for _seq, txn in enumerate(txns, 1):
+                    _pcols = MLOG_CSV_COLUMNS + (["FormatMagic", "UUID", "EarlierLogOf"] if earlier_view else [])
+                    for _seq, txn in enumerate(lrows, 1):
                         _by = id_match[0](txn) if id_match else None
                         if id_match:
                             id_counts["_total"] = _seq
@@ -15953,6 +17361,7 @@ def cmd_mlog(image, remaining, partition_start):
                                               earlier_volume=(earlier_view and split.case(txn["instance"])
                                                                              == "earlier volume"))
                         action = t["action"]
+                        _shown += 1
                         action_counts[action] = action_counts.get(action, 0) + 1
                         if t["move_undetermined"]:
                             undetermined[action] = undetermined.get(action, 0) + 1
@@ -15960,15 +17369,24 @@ def cmd_mlog(image, remaining, partition_start):
                             ts_count += 1
                         elif t.get("ts_written_back"):
                             wb_count += 1
-                        ts_part = "  %s" % t["ts_str"] if t["ts_str"] else ""
+                        ts_part = "  %s" % _mlog_time_text(t)
                         detail_part = "  (%s)" % t["op_detail"] if t["op_detail"] else ""
                         case_part = "  [%s]" % case_text(txn["instance"]) if earlier_view else ""     # LB53
                         # D4 (1.14.3): a record an older generation left past the log end (`mlog_past_end`)
                         if (txn["plcn"], txn.get("block", 0)) in past_end:
                             case_part += "  [%s]" % MLOG_PAST_END_LABEL
-                        by_part = "  {by %s; Seq %d}" % (_MLOG_MATCH_WORDS[_by], _seq) if id_match else ""   # U12
+                        if txn["log_start"]:
+                            case_part += "  [%s]" % MLOG_LOG_START_LABEL
+                        if after and any(x in after for x in txn.get("lsns") or ()):
+                            case_part += "  [%s]" % MLOG_AFTER_CHECKPOINT_LABEL
+                        by_part = ("  {by %s; Seq %d, part %d of %d}" % (_MLOG_MATCH_WORDS[_by], txn["seq"], txn["part"],
+                                                                        txn["parts"]) if id_match else "")   # U12
                         print("  [%-12s] %s%s%s%s%s" % (action, t["label"], detail_part, ts_part, case_part, by_part))
                         if verbose:
+                            # 1.15.0 (parity): the row's block -- every column of the CSV under its name
+                            _prow = (_mlog_row(t, txn["instance"], split.case(txn["instance"])) if earlier_view
+                                     else _mlog_row(t, past_end=past_end, after=after))
+                            _print_row_block(_mlog_csv_cells(_prow, _pcols), _pcols, indent="      ")
                             # -v: per-record byte-level PROOF — opcode, table OID, and the exact PLCN+offset
                             # where the record lives, so an analyst can verify any field against the raw disk.
                             # N533 (1.14.0): target_oid is the record's table -- its own path's (READ), or
@@ -15989,22 +17407,35 @@ def cmd_mlog(image, remaining, partition_start):
                                     # review 20: a new parent of several components is a table inside that directory
                                     sch += "  to=0x%x%s %s" % (_rp[2], " (depth %d)" % _rp[1] if _rp[1] > 1 else "",
                                                                '"%s"' % _mlog_name_show(_rp[3][1]) if _rp[3][0] == "name"
-                                                               else "FileId 0x%x" % _rp[3][1] if _rp[3][0] == "fid"
+                                                               else "FileOrdinal 0x%x" % _rp[3][1] if _rp[3][0] == "fid"
                                                                else "(row)")
-                                print("      0x%-4x %-38s target_oid=%-10s @PLCN %s+0x%x%s%s"
+                                # 1.15.0 (decided 2026-12-16; the review of 2026-12-18, F1): the time the
+                                # record carries (READ), and whether it is the row's time
+                                if r.get("timestamp"):
+                                    sch += "  time=%s%s" % (filetime_to_iso(r["timestamp"]),
+                                                            " (the row's time)" if r["timestamp"] == t["timestamp"]
+                                                            else "")
+                                print("      0x%-4x %-38s table_oid=%-10s @PLCN %s+0x%x%s%s"
                                       % (r["opcode"], r["op_name"], _toid,
                                          mlog_block_loc(r["plcn"], r.get("block", 0)), r.get("rec_off", 0), key, sch))
                         else:
-                            print("    %s" % "; ".join("%s %s" % (h, m) for h, m in zip(t["opcodes"], t["ops"])))
+                            # (1.15.0: a row can hold hundreds of records: the first twelve, -v lists every one)
+                            _ops = ["%s %s" % (h, m) for h, m in zip(t["opcodes"], t["ops"])]
+                            print("    %s%s" % ("; ".join(_ops[:12]), "; ... and %d more (-v lists every record)"
+                                                % (len(_ops) - 12) if len(_ops) > 12 else ""))
                             for r in t["recs"]:
                                 if r["filename"] and r["filename"] != "$I30":
                                     oid = r.get("table_oid", r["target_oid"])
                                     # F1210B EARLIER (1.14.3): no path today for an earlier volume's directory, its
-                                    # root included (the review of 2026-12-11: the root's entries kept "in .")
-                                    _op = ("" if earlier_view and (oid == 0x600 or oid >= 0x700)
-                                           and split.case(txn["instance"]) == "earlier volume"
-                                           else oid_paths.get(oid, ""))
-                                    oid_path = _mlog_k22_path(_op) if _op else ""
+                                    # root included (the review of 2026-12-11: the root's entries kept "in .").
+                                    # 1.15.0 (the auditor's remark 1 of 2026-12-11): the label takes the path's
+                                    # place, `(in <earlier volume 0x600>, Directory)`; "(Directory)" alone read as
+                                    # if the named entry were a directory (it is the kind of the table holding it)
+                                    _earlier = (earlier_view and (oid == 0x600 or oid >= 0x700)
+                                                and split.case(txn["instance"]) == "earlier volume")
+                                    _op = "" if _earlier else oid_paths.get(oid, "")
+                                    oid_path = (_mlog_k22_path(_op) if _op else
+                                                ("<earlier volume 0x%x>" % oid if _earlier else ""))
                                     schema_name = MLOG_SCHEMA_NAMES.get(r["attr_schema"], "")
                                     # F1210B NAME (1.14.3): a stream's name says so
                                     detail_parts = ["a named stream"] if r.get("name_kind") == "stream" else []
@@ -16044,16 +17475,16 @@ def cmd_mlog(image, remaining, partition_start):
                         print("  one directory on one side or on both); they are shown as 'parents undetermined' "
                               "with both sets.")
                     print()
-                    # C57: it counts log payloads
-                    print("  %d of %s %s an embedded timestamp; only those appear in"
-                          % (ts_count, count_noun(len(txns), "log payload"), "carries" if ts_count == 1 else "carry"))
-                    print("  `timeline --source MLOG` (an untimestamped payload cannot be placed on a timeline).")
+                    # 1.15.0: every row is in `timeline --source MLOG`; one with no time, or whose time is behind
+                    # or ahead of the log's order, is placed there by the log's order
+                    _wprint("  %d of %s %s a time. A row with no time, or whose time is behind or ahead of the log's "
+                            "order, is placed in `timeline --source MLOG` by the log's order, with the two times "
+                            "around it." % (ts_count, count_noun(_shown, "row"), "carries" if ts_count == 1 else "carry"))
                     if wb_count:
                         # D2b (1.14.3)
-                        print("  %d more %s only the times a table rebuild writes back (TABLE_REKEYED: the object's "
-                              "earlier times)," % (wb_count, "carries" if wb_count == 1 else "carry"))
-                        print("  which do not date %s: %s not on the timeline either."
-                              % (("it", "it is") if wb_count == 1 else ("them", "they are")))
+                        _wprint("  %d more %s only the times a table rebuild writes back (TABLE_REKEYED: the object's "
+                                "earlier times), which do not date %s." % (
+                                    wb_count, "carries" if wb_count == 1 else "carry", "it" if wb_count == 1 else "them"))
             return 0
 
         if mode == "json":
@@ -16095,13 +17526,116 @@ def cmd_mlog(image, remaining, partition_start):
                 return MLogSplit(ctrl, earlier=earlier_view, magic=vmagic).pages(
                     scan_mlog_data_area(f, ps, cs, tr, mlog_info, ctrl))
 
+            # 1.15.0 (the log rows) with LB66's bound: the rows are made as a stream (`_mlog_rows_iter`), so no more
+            # than one row's records are held. Three passes over the log after the count: (1) the rows, of which only
+            # each row's time and numbers and each record's row are kept -- the document states the row counts before
+            # its records, and a record names its row; (2) `Records`, in the blocks' order; (3) the rows again, written.
+            _pos, _ds, _bpc = _mlog_log_positions(mlog_info, ctrl, cs, split)
+            # The log's order is read from the records' own positions when every log record of the view has one
+            # (`split.own`); then the blocks are read one at a time in that order. The earlier-logs view keeps the
+            # blocks' order (`mlog_rows`). Otherwise (a log record the scan gave no position: a damaged header) the
+            # payloads are held and ordered as `mlog_rows` orders them: exact, without the bound.
+            _jm = {"by_lsn": (not earlier_view and bool(_pos) and len(_pos) == len(split.own)
+                              and jcount["types"].get(PAGE_TYPE_MLOG, 0) == len(split.own)),
+                   "held": None, "payloads": 0}
+
+            class _NotInLogOrder(Exception):
+                """A block does not hold the record the scan placed there: the log's order is not streamed."""
+
+            def json_payloads(first_index=None, counts=None):
+                """The view's payloads as the row rule reads them, each with its place in the log (`_mlog_rows_iter`'s
+                source), every deep record carrying its position in `Records` (`rec_index`: the blocks' order,
+                `json_records()`'s). In the log's order that position is known only once every block's records are
+                counted (`counts`, filled by the first pass; `first_index`, given to the last)."""
+                st, last_bi, first = {}, None, 0
+                if _jm["by_lsn"]:
+                    blocks = ((None, off) for off in sorted(_pos, key=lambda o: _pos[o][0]))
+                else:
+                    blocks = ((pg, (pg["plcn"] - _ds) * _bpc + pg.get("block", 0)) for pg in view_blocks())
+                for pg, off in blocks:
+                    lsn, seg, gap = _pos.get(off, (None, None, False))
+                    if pg is None:
+                        _pl, _bl = _ds + off // _bpc, off % _bpc
+                        _blk = _seek_read(f, ps + _pl * cs + _bl * MLOG_BLOCK, MLOG_BLOCK)                  # N371
+                        if len(_blk) < 0x30 or le64(_blk, 0x28) != lsn:
+                            raise _NotInLogOrder()
+                        pg = {"plcn": _pl, "block": _bl, "block_index": _pl * _bpc + _bl,
+                              "type": classify_mlog_page(_blk), "page": _blk}
+                        # the table a record without a path inherits is carried from the log record before it as a
+                        # pass in the blocks' order carries it (`extract_mlog_transactions`): not across the log's
+                        # wrap, where the record before lies at the area's end
+                        if last_bi is not None and pg["block_index"] < last_bi:
+                            st.clear()
+                        last_bi = pg["block_index"]
+                    recs = extract_redo_records([pg], redo_ops)
+                    bi = pg["plcn"] * _bpc + pg.get("block", 0)
+                    if counts is not None and recs:
+                        counts[bi] = len(recs)
+                    base = first if not _jm["by_lsn"] else first_index.get(bi) if first_index is not None else None
+                    first += len(recs)
+                    for txn in extract_mlog_transactions([pg], redo_ops, st):
+                        if base is not None:
+                            _at = {r["rec_off"]: base + j for j, r in enumerate(recs)}
+                            for r in txn["records"]:
+                                r["rec_index"] = _at.get(r["rec_off"])
+                        yield txn, lsn, seg, gap
+
+            def json_rows(first_index=None, counts=None):
+                """One pass over the view's rows, in the log's order, without the order of times."""
+                if _jm["held"] is not None:
+                    return iter(_jm["held"])
+                return _mlog_rows_iter(json_payloads(first_index, counts), cross=not earlier_view,
+                                       opens=getattr(split, "opens", None))
+
+            def first_pass():
+                _jm["payloads"] = 0
+                times, seqs, parts, ntx, rowof, counts = [], array.array("I"), array.array("I"), 0, {}, {}
+                for ri, _lr in enumerate(json_rows(counts=counts)):
+                    times.append(_lr["row_time"])
+                    seqs.append(_lr["seq"])
+                    parts.append(_lr["part"])
+                    ntx += _lr["transactions"]
+                    _jm["payloads"] = max(_jm["payloads"], _lr["seq"] + _lr["payloads"] - 1)
+                    for r in _lr["records"]:
+                        rowof.setdefault(r["plcn"] * _bpc + r.get("block", 0), array.array("I")).append(ri)
+                return times, seqs, parts, ntx, rowof, counts
+
+            def hold_rows():
+                _jm["by_lsn"] = False
+                _jm["held"] = mlog_rows([t for t, _l, _s, _g in json_payloads()], mlog_info, ctrl, cs, split,
+                                        cross=not earlier_view)
+
+            if not _jm["by_lsn"] and not earlier_view:
+                hold_rows()
+            try:
+                _rtime, _rseq, _rpart, _rtx, _rowof, _nrec = first_pass()
+            except _NotInLogOrder:
+                hold_rows()
+                _rtime, _rseq, _rpart, _rtx, _rowof, _nrec = first_pass()
+            say(mlog_block_order_lines(split))       # (the rows are made here, after the other statements were said)
+            _around = mlog_time_order(_rtime)
+            _first_index, _n = {}, 0
+            for _bi in sorted(_nrec):
+                _first_index[_bi] = _n
+                _n += _nrec[_bi]
+            _row_counts = (len(_rtime), sum(1 for t in _rtime if t), sum(1 for t in _rtime if not t),
+                           sum(1 for st, _b, _a in _around if st == "behind"),
+                           sum(1 for st, _b, _a in _around if st == "ahead"))
+
             def json_records():
                 # LB66: each record once, with what the transaction parser read from the same record (both parse a log
-                # record's payload with the same framing; matched by the record's offset in its 4 KiB block)
-                _st = {}                                 # N533 / F2: the current table across log records
+                # record's payload with the same framing; matched by the record's offset in its 4 KiB block) and the
+                # row it is in (1.15.0)
+                _st = {}
                 for p in view_blocks():
                     recs = extract_redo_records([p], redo_ops)
-                    deep = {r["rec_off"]: r for t in extract_mlog_transactions([p], redo_ops, _st) for r in t["records"]}
+                    deep = {}
+                    for _t in extract_mlog_transactions([p], redo_ops, _st):
+                        _ro = _rowof.get(p["plcn"] * _bpc + p.get("block", 0), ())
+                        for j, r in enumerate(_t["records"]):
+                            if j < len(_ro):
+                                r["row_id"] = (_rseq[_ro[j]], _rpart[_ro[j]])
+                            deep[r["rec_off"]] = r
                     if not recs:
                         continue
                     inst = mlog_instance(p["page"]) if earlier_view else None
@@ -16111,31 +17645,31 @@ def cmd_mlog(image, remaining, partition_start):
 
             def json_transactions():
                 # N310 (decision 24): the CSV's rows, the same fields and values; LB66: each refers to its records by
-                # their positions in Records, which this pass counts the way `json_records()` writes them (the same
-                # blocks, in the same order, through the same parser)
-                first, seq, _st = 0, 0, {}
-                for p in view_blocks():
-                    recs = extract_redo_records([p], redo_ops)
-                    at = {r["rec_off"]: first + j for j, r in enumerate(recs)}
-                    first += len(recs)
-                    for txn in extract_mlog_transactions([p], redo_ops, _st):
-                        seq += 1
-                        _by = id_match[0](txn) if id_match else None
-                        if id_match and not _by:
-                            continue
-                        t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map, redo_ops,      # F1210B EARLIER
-                                              earlier_volume=(earlier_view and split.case(txn["instance"])
-                                                                             == "earlier volume"))
-                        row = (_mlog_row(seq, t, txn["instance"], split.case(txn["instance"])) if earlier_view
-                               else _mlog_row(seq, t, past_end=past_end))
-                        if id_match:
-                            row["MatchedBy"] = _MLOG_MATCH_WORDS[_by]
-                        for k in ("Timestamp", "TimeSource", "PathToday", "ParentPathToday", "Name", "OID") + (
-                                ("PastLogEnd",) if past_end else ()):
-                            row[k] = row[k] or None                     # K20 A: absent is null in JSON, '' in CSV
-                        row.update(mlog_record_refs(at[r["rec_off"]] for r in txn["records"]))
-                        row["Entries"] = _mlog_entries_json(t["entries"])          # N556 (1.14.0)
-                        yield row
+                # their positions in Records (`rec_index`, counted as `json_records()` writes them)
+                for ri, txn in enumerate(json_rows(first_index=_first_index)):
+                    st, _b, _a = _around[ri]
+                    txn["order"] = st
+                    txn["time_before"] = _rtime[_b] if _b is not None else 0
+                    txn["time_after"] = _rtime[_a] if _a is not None else 0
+                    _by = id_match[0](txn) if id_match else None
+                    if id_match and not _by:
+                        continue
+                    t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map, redo_ops,      # F1210B EARLIER
+                                          earlier_volume=(earlier_view and split.case(txn["instance"])
+                                                                         == "earlier volume"))
+                    row = (_mlog_row(t, txn["instance"], split.case(txn["instance"])) if earlier_view
+                           else _mlog_row(t, past_end=past_end, after=after))
+                    if id_match:
+                        row["MatchedBy"] = _MLOG_MATCH_WORDS[_by]
+                    for k in ("LSN", "Timestamp", "TimeSource", "TimeBefore", "TimeAfter", "NameChangeTime",
+                              "FileName", "FileRef", "WindowsFileId128",
+                              "ParentOID", "ParentPathToday", "NewFileName", "NewParentOID", "NewParentPathToday",
+                              "TablePathToday",
+                              "TableOID", "PastLogEnd"):
+                        row[k] = row[k] or None                     # K20 A: absent is null in JSON, '' in CSV
+                    row.update(mlog_record_refs(r["rec_index"] for r in txn["records"]))
+                    row["Entries"] = _mlog_entries_json(t["entries"])          # N556 (1.14.0)
+                    yield row
 
             n2d = [0]                                    # N554 (j): the 0x2d records written
             recs_out = _JsonItems(json_records())
@@ -16175,12 +17709,19 @@ def cmd_mlog(image, remaining, partition_start):
                                              "Stored": "0x%08x" % st, "Computed": "0x%08x" % co}
                                             for pl, bl, bi, st, co in iv["failures"]],
                                "FailuresTruncated": iv["failures_truncated"]}),
+                # 1.15.0 (the log rows): the counts line of the text view
+                ("RowCounts", dict(zip(("Rows", "WithTime", "WithoutTime", "BehindLogOrder", "AheadOfLogOrder"),
+                                       _row_counts), LogPayloads=_jm["payloads"], Transactions=_rtx)),
                 # LB66: each record once; the transactions refer to them by index
                 ("Records", recs_out),
-                ("Transactions", _JsonItems(json_transactions())),
+                # 1.15.0 (the log rows): the rows, under `LogRows` (the maintainer, 2026-12-18; they were `Transactions`
+                # when a row was a log payload; a row now holds `Transactions`, the number of transactions it groups)
+                ("LogRows", _JsonItems(json_transactions())),
+                # (the 0x2d note is known once the records are read: recorded here, printed after the document)
+                ("Statements", _JsonLate(lambda: (_redo_say_0x2d_note(n2d[0], redo_ops), _statements_doc())[1])),
             ], json_arg)
             if json_arg not in (None, "-"):
-                print("Wrote %s to %s" % (count_noun(recs_out.count, "redo record"), json_arg), file=sys.stderr)      # N326
+                _eprint("count", "", "Wrote %s to %s" % (count_noun(recs_out.count, "redo record"), json_arg))      # N326
             _redo_print_0x2d_note([{"opcode": 0x2D}] * n2d[0], redo_ops)
             return 0
 
@@ -16344,9 +17885,11 @@ def cmd_mlog(image, remaining, partition_start):
                     # N533 (1.14.0): +0x20 is the allocator clock when the record was added (E147), in decimal as the
                     # checkpoint's clocks are (N218's "Handle" withdrawn); 0 is printed as 0 -- a value, not an absence
                     _ci = case_at.get((r["plcn"], r.get("block", 0)))
-                    print("  %4d  %-6s  %-40s  %10d  %-24s  %5d%s" % (
+                    # 1.15.0 (the accepted quick win "mlog -v tables mark past-end records"): the mark `--parse` gives
+                    _pe = ("  [%s]" % MLOG_PAST_END_LABEL) if (r["plcn"], r.get("block", 0)) in past_end else ""
+                    print("  %4d  %-6s  %-40s  %10d  %-24s  %5d%s%s" % (
                         i, "0x%x" % r["opcode"], r["op_name"], r["alloc_clock"],
-                        _mlog_flags_text(r["flags"]), r["size"], "  " + case_text(_ci) if _ci else ""))   # LB53
+                        _mlog_flags_text(r["flags"]), r["size"], "  " + case_text(_ci) if _ci else "", _pe))   # LB53
                 print()
 
         # LogCore record headers (verbose) — the outer wrapper around each redo block
@@ -16374,10 +17917,11 @@ def cmd_mlog(image, remaining, partition_start):
                     chain = "" if (prev is None or plsn == prev) else " !chain"
                     prev = lsn
                     _ci = case_at.get((h["plcn"], h["block"]))
-                    print("  %-12s  %s  %s  0x%08x  %4d  0x%x%s%s" % (
+                    _pe = ("  [%s]" % MLOG_PAST_END_LABEL) if (h["plcn"], h["block"]) in past_end else ""   # 1.15.0
+                    print("  %-12s  %s  %s  0x%08x  %4d  0x%x%s%s%s" % (
                         mlog_block_loc(h["plcn"], h["block"]), mlog_lsn_hex(lsn), mlog_lsn_hex(plsn),
                         h["checksum"] & 0xFFFFFFFF, h["record_type"], h["payload_offset"], chain,
-                        "  (%s)" % case_text(_ci) if _ci else ""))                                  # LB53
+                        "  (%s)" % case_text(_ci) if _ci else "", _pe))                             # LB53
                 if len(hdrs) > 64:
                     print("  … %d more" % (len(hdrs) - 64))
                 magics = sorted(set(h["format_magic"] for h in hdrs))
@@ -16481,9 +18025,27 @@ def cmd_mlog(image, remaining, partition_start):
 # JSON's keys, with the same values (the reason and the attributes as their names and as hex, the identifiers in hex,
 # the record's offset in $J). The CSV wrote the reason's names under `reason` where the JSON wrote its integer, the ids
 # as hex strings where the JSON wrote integers, and neither carried the offset `--list -v` prints.
-USN_CSV_COLUMNS = ["usn", "timestamp", "reason", "reason_hex", "file_name", "is_directory", "object_ref", "home_oid",
-                   "file_id", "parent_oid", "full_path", "file_attributes", "file_attributes_hex", "record_length",
-                   "security_id", "source_info", "source_info_hex", "parent_file_id", "stream_offset"]
+USN_CSV_COLUMNS = ["usn", "timestamp", "reason", "reason_hex", "file_name", "is_directory", "object_ref",
+                   "windows_file_id128", "home_oid",
+                   "file_id", "parent_oid", "parent_path_today", "file_attributes", "file_attributes_hex",
+                   "record_length",
+                   "security_id", "source_info", "source_info_hex", "stream_offset"]
+
+
+def usn_is_directory(r):
+    """1.15.0: a journal record names a directory when its own attributes say so (FILE_ATTRIBUTE_DIRECTORY, 0x10): READ
+    from the record. Until 1.15.0 the tool took it from the ordinal being 0; the two agree on every record measured
+    (`_usn_identity_counts` counts the records where they do not, and `usn` says so)."""
+    return bool(r.file_attrs & 0x10)
+
+
+def _usn_identity_counts(records):
+    """(records whose directory attribute and ordinal disagree, records whose parent reference has a second half that
+    is not 0, the first USN of each or None). A directory's FileRef is OID:0x0 and a parent is a directory, so both
+    are expected to be 0; `usn` prints ParentOID, the parent reference's first half."""
+    dis = [r for r in records if usn_is_directory(r) != (r.file_idx == 0)]
+    par = [r for r in records if r.parent_idx != 0]
+    return len(dis), len(par), (dis[0].usn if dis else None), (par[0].usn if par else None)
 
 
 def usn_source_text(v):
@@ -16495,13 +18057,19 @@ def _usn_record(r, oid_paths, obj_map):
     """The machine record of one USN record (`USN_CSV_COLUMNS`, internal names; the emitters write the output names)."""
     return {"usn": r.usn, "timestamp": _usn_filetime_iso(r.timestamp),
             "reason": usn_reason_names(r.reason), "reason_hex": "0x%x" % r.reason, "file_name": r.filename,
-            "is_directory": r.file_idx == 0, "object_ref": "0x%x:0x%x" % (r.file_oid, r.file_idx),
-            "home_oid": "0x%x" % r.file_oid, "file_id": "0x%x" % r.file_idx, "parent_oid": "0x%x" % r.parent_oid,
-            "full_path": _usn_full_path(_usn_resolve_path(r.parent_oid, oid_paths, obj_map), r.filename),
+            "is_directory": usn_is_directory(r), "object_ref": "0x%x:0x%x" % (r.file_oid, r.file_idx),
+            "windows_file_id128": "0x%016x%016x" % (r.file_oid, r.file_idx),
+            # a directory row has no creation directory on record: HomeOID is empty, as in `files` (1.15.0)
+            "home_oid": "" if r.file_idx == 0 else "0x%x" % r.file_oid, "file_id": "0x%x" % r.file_idx,
+            "parent_oid": "0x%x" % r.parent_oid,
+            # 1.15.0 (the maintainer, 2026-12-15): the path today of the record's parent directory, as `mlog` and
+            # `timeline` give it; no joined path (the parent's path today joined to the name at the event can be a path
+            # that never existed: the directory moved since, or the file was renamed since)
+            "parent_path_today": _usn_resolve_path(r.parent_oid, oid_paths, obj_map),
             "file_attributes": _usn_attrs_short(r.file_attrs), "file_attributes_hex": "0x%x" % r.file_attrs,
             "record_length": r.record_length, "security_id": "0x%x" % r.security_id,
             "source_info": flag_cells(r.source_info, USN_SOURCE_FLAGS)[0],          # K14 A (review S3)
-            "source_info_hex": "0x%x" % r.source_info, "parent_file_id": "0x%x" % r.parent_idx,
+            "source_info_hex": "0x%x" % r.source_info,
             "stream_offset": "0x%x" % r.offset if getattr(r, "offset", None) is not None else ""}
 
 
@@ -16586,13 +18154,13 @@ def cmd_usn(image, remaining, partition_start):
             json_arg = remaining[i + 1] if i + 1 < len(remaining) and not remaining[i + 1].startswith("-") else "-"
 
     # U12 (1.14.1, the maintainer 2026-11-27: "usn, i would like to make a search based on a fileref"): `--id` keeps the
-    # records of ONE object -- a file's FileRef HomeOID:FileID, or a directory's OID (its records carry OID:0) -- for
+    # records of ONE object -- a file's FileRef HomeOID:FileOrdinal, or a directory's OID (its records carry OID:0) -- for
     # the list, the statistics and the exports; the journal's state is still checked over every record
     usn_id = usn_id_txt = None
     if "--id" in remaining:
         _i = remaining.index("--id")
         if _i + 1 >= len(remaining) or remaining[_i + 1].startswith("-"):
-            die("usn --id: give an id, an OID (0x703) or a FileRef HomeOID:FileID (0x703:0x2e)")
+            die("usn --id: give an id, an OID (0x703) or a FileRef HomeOID:FileOrdinal (0x703:0x2e)")
         usn_id_txt = remaining[_i + 1]
         usn_id = _parse_id_ref(usn_id_txt)
         if do_info:
@@ -16625,12 +18193,6 @@ def cmd_usn(image, remaining, partition_start):
     try:
         W = 78
         vd, entry_meta = locate_change_journal(f, ps, cs, tr, obj_map)
-        if vd is None and _machine:
-            _empty_document()
-            _so = sys.stdout
-            sys.stdout = sys.stderr                    # the statements below go to stderr (the document is on stdout)
-        else:
-            _so = None
         if vd is None:
             # B4/K047: only claim "not activated" when the directory was actually READ and held no
             # journal. If the walk failed or was incomplete, say so -- a destroyed directory page
@@ -16640,23 +18202,27 @@ def cmd_usn(image, remaining, partition_start):
                 None if OID_FS_METADATA in obj_map else
                 "the system metadata table, OID 0x520, is not in the object map") or (   # N257: unknown, as `summary`
                 _fsmeta_root_failed_text())                                              # N608: an altered root page
-            try:
-                if _undet:
-                    # N358 / N445 (a): whether there is a journal is not known -- no "absent", no "not activated"
-                    print("Change Journal of %s: not determined" % _display_image(image))    # N275
-                    print("  (%s)" % _undet)
-                    return 2
-                print("No Change Journal found in %s" % _display_image(image))             # N275
-                if _unread:
-                    print("  (OID 0x520 present, but the FS-metadata directory could NOT be fully read — "
-                          "this is NOT evidence the journal was never activated; see the warning below)")
-                    return 2
+            if _undet:
+                # N358 / N445 (a): whether there is a journal is not known -- no "absent", no "not activated"
+                _nj = ("incomplete", ["Change Journal of %s: not determined" % _display_image(image),     # N275
+                                      "  (%s)" % _undet], 2)
+            elif _unread:
+                _nj = ("incomplete", ["No Change Journal found in %s" % _display_image(image),            # N275
+                                      "  (OID 0x520 present, but the FS-metadata directory could NOT be fully read — "
+                                      "this is NOT evidence the journal was never activated; see the warning below)"], 2)
+            else:
                 # N257 (1.14.0): the state in `summary`'s words
-                print("  USN Journal: Inactive (the system metadata table, OID 0x520, holds no Change Journal)")
-                return 0
-            finally:
-                if _so is not None:
-                    sys.stdout = _so
+                _nj = ("note", ["No Change Journal found in %s" % _display_image(image),
+                                "  USN Journal: Inactive (the system metadata table, OID 0x520, holds no Change "
+                                "Journal)"], 0)
+            # the statement first (one, of the two lines), then the empty document that carries it, then the lines:
+            # on stderr beside a document on stdout
+            _say(_nj[0], "journal state", " ".join(ln.strip() for ln in _nj[1]))
+            if _machine:
+                _empty_document()
+            for ln in _nj[1]:
+                print(ln, file=sys.stderr if _machine else sys.stdout)
+            return _nj[2]
 
         streams = parse_usn_journal_streams(vd, cs, tr)
         if not streams["j_extents"]:
@@ -16680,34 +18246,50 @@ def cmd_usn(image, remaining, partition_start):
         all_records = records
         if usn_id is not None:
             records = [r for r in all_records if (r.file_oid, r.file_idx) == usn_id]
-            print(f"[{PROG}] usn --id {usn_id_txt}: {len(records)} of {count_noun(len(all_records), 'record')} carry this "
-                  f"file reference", file=sys.stderr)
+            _eprint("count", "", f"[{PROG}] usn --id {usn_id_txt}: {len(records)} of {count_noun(len(all_records), 'record')} carry this "
+                  f"file reference")
         journal_meta = parse_usn_journal_metadata(streams, f, ps, cs)
 
         oid_paths = build_oid_path_map(f, ps, cs, tr, obj_map)
 
         _jstate = {}
 
-        def _usn_tail_check(to_stderr, indent="  "):
+        def _usn_tail_check(to_stderr, indent="  ", out=None):
             """N133 / group 3: every mode that presents the records says the journal's state -- a re-creation and
             the boundary between two numberings or instances (decisions 30, 31), records missing against their own
             instance's pointers (A10, S2), an empty $J (N131) -- and exits 2 where it is a finding, as `usn --info`
             does. stderr when stdout carries the export. True when something was said on the output."""
+            # 1.15.0 (the statements): `out` is a buffer the caller prints after it has written its JSON document, which
+            # must hold the findings this check records
             _st = _usn_journal_report(f, ps, cs, tr, obj_map, all_records, journal_meta.get("journal_id"), j_data,
                                       len(j_data), _jh, _jw, indent=indent,
-                                      file=sys.stderr if to_stderr else None)
+                                      file=out if out is not None else (sys.stderr if to_stderr else None))
             _jstate["st"] = _st                                   # RC3b D2: the cursor compares the current journal only
-            return bool(_st["missing"] or _st["recreated"])
+            _nd, _np, _ud, _up = _usn_identity_counts(records)            # 1.15.0: said only when one exists
+            _out = out if out is not None else (sys.stderr if to_stderr else sys.stdout)
+            # 1.15.0 (the maintainer, 2026-12-17): the two identity statements are findings (exit 2), as the other
+            # statements of this function: a record that breaks a rule the outputs rely on must not end as a clean run
+            if _nd:
+                _t = ("%s the directory attribute and the file ordinal disagree (a directory's ordinal is 0); "
+                      "IsDirectory follows the attribute. First: USN %d" % (count_noun(_nd, "record") + ":", _ud))
+                print(indent + _t, file=_out)
+                _finding("usn identity", "usn: " + _t)
+            if _np:
+                _t = ("%s the parent reference has a second half that is not 0; ParentOID gives its first half. "
+                      "First: USN %d" % (count_noun(_np, "record") + ":", _up))
+                print(indent + _t, file=_out)
+                _finding("usn identity", "usn: " + _t)
+            return bool(_st["missing"] or _st["recreated"] or _nd or _np)
 
         def _usn_stats():
-            """Activity summary — bare `usn`, `usn --stats`, and (2usn-7) alongside a `--csv/--json FILE` export."""
+            """Activity summary — bare `usn` and `usn --stats` (until 1.15.0 also beside a `--csv/--json FILE` export)."""
             print("=" * 78)
             print("USN Journal Statistics (%s)" % count_noun(len(records), "record"))
             print("=" * 78); print()
             if not records:
                 print("  (no records)"); return
             reason_counts = {}; file_counts = {}; dir_set = set(); ts_min = ts_max = None
-            # identity audit W04 (1.14.3): the top list counts OBJECTS by their FileRef (HomeOID:FileID), with the names
+            # identity audit W04 (1.14.3): the top list counts OBJECTS by their FileRef (HomeOID:FileOrdinal), with the names
             # their records carry; keyed by name it merged files that shared a name and split a renamed file
             ref_counts = {}; ref_names = {}
             for r in records:
@@ -16823,8 +18405,8 @@ def cmd_usn(image, remaining, partition_start):
                 (0x00, 4, "Record length (u32)"),
                 (0x04, 2, "Major version (u16) = 3"),
                 (0x06, 2, "Minor version (u16) = 0"),
-                (0x08, 16, "File ID (u128)"),
-                (0x18, 16, "Parent file ID (u128)"),
+                (0x08, 16, "FileReferenceNumber (u128)"),
+                (0x18, 16, "ParentFileReferenceNumber (u128)"),
                 (0x28, 8, "USN (u64)"),
                 (0x30, 8, "Timestamp (FILETIME)"),
                 (0x38, 4, "Reason (u32)"),
@@ -16844,7 +18426,7 @@ def cmd_usn(image, remaining, partition_start):
             print("  Note: Source info (0x3c) holds the USN source flags (USN_SOURCE_*) a process set on its handle")
             print("        with FSCTL_MARK_HANDLE, as the driver's code reads; in tests, writes through marked handles")
             print("        left it 0, so a 0 does not show that no handle was marked. Security ID (0x40) is 0")
-            print("        in every ReFS USN record (refs.sys writes 0 there), and the parent file-ID ordinal is 0")
+            print("        in every ReFS USN record (refs.sys writes 0 there), and the parent's file ordinal is 0")
             print("        by construction (a parent is a directory, addressed as OID:0). In the --csv/--json")
             print("        output these three fields follow RecordLength (SourceInfo with SourceInfoHex beside it).")
             print()
@@ -16858,9 +18440,7 @@ def cmd_usn(image, remaining, partition_start):
             # N308 (1.14.0): the one record (USN_CSV_COLUMNS) through the shared writer
             _emit_records([_usn_record(r, oid_paths, obj_map) for r in records], USN_CSV_COLUMNS, "csv", csv_arg,
                           "records")
-            if csv_arg != "-":
-                print()
-                _usn_stats()   # 2usn-7: activity summary alongside a file export
+            # 1.15.0: beside an export, the statements only (see the JSON branch); the activity summary is `usn`'s
             _usn_tail_check(csv_arg == "-")
             return 0
 
@@ -16884,12 +18464,22 @@ def cmd_usn(image, remaining, partition_start):
                                    "valid_data_length": _dec["vdl"], "disk_allocation": _dec["disk_alloc"]}
                                   if _dec else None)
             jdoc["j_declared_mismatch"] = ([n for n, _o in _USN_LEN_FIELDS if _dec[n] != _alloc] if _dec else None)
-            obj = {"journal": jdoc, "record_count": len(entries), "records": entries}
+            _nd, _np = _usn_identity_counts(records)[:2]
+            obj = {"journal": jdoc, "record_count": len(entries), "directory_attribute_disagreement_count": _nd,
+                   "parent_ordinal_nonzero_count": _np, "records": entries}
+            # 1.15.0 (the statements): the journal's state is established before the document is written, so its
+            # `Statements` hold the findings; the lines are printed where they were, after the document
+            _jerr = not json_arg or json_arg == "-"
+            _jbuf = io.StringIO()
+            _usn_tail_check(_jerr, out=_jbuf)
             _emit_json_obj(obj, json_arg, count_noun(len(entries), "USN record"))
-            if json_arg and json_arg != "-":
-                print()
-                _usn_stats()   # 2usn-7: activity summary alongside a file export
-            _usn_tail_check(not json_arg or json_arg == "-")
+            # 1.15.0 (the maintainer, 2026-12-18, on `deleted`; the same rule here): beside an export a command says
+            # its statements only -- the activity summary is the text view's (`usn`), and it was printed beside a FILE
+            # and not beside an export on stdout (the two destinations did not say the same)
+            if _jerr:
+                sys.stderr.write(_jbuf.getvalue())
+            else:
+                _wprint(_jbuf.getvalue(), end="")          # (wrapped on stdout, as each line is when printed there)
             return 0
 
         if do_stats:
@@ -16916,7 +18506,8 @@ def cmd_usn(image, remaining, partition_start):
             print("    Time:    %s" % _usn_filetime_short(r.timestamp))
             print("    Reason:  %s" % usn_reason_text(r.reason))                                       # K14
             print("    FileRef: 0x%x:0x%x  (%s)" % (
-                r.file_oid, r.file_idx, "directory" if r.file_idx == 0 else "file"))
+                r.file_oid, r.file_idx, "directory" if usn_is_directory(r) else "file"))
+            print("    Windows: 0x%016x%016x" % (r.file_oid, r.file_idx))
             print("    Parent:  0x%x  -> %s" % (r.parent_oid, parent_path))
             print("    Attrs:   %s" % flag_text(r.file_attrs, FILE_ATTR_FLAGS))                          # K14
             if r.source_info:
@@ -16926,10 +18517,15 @@ def cmd_usn(image, remaining, partition_start):
                         src_parts.append(name)
                 print("    Source:  %s" % usn_source_text(r.source_info))          # K14 text: hex first (review S4)
             if r.security_id:
-                print("    SecID:   %s" % security_id_text(r.security_id))         # K3
+                print("    SecId:   %s" % security_id_text(r.security_id))         # K3
             if verbose:
                 print("    RecLen:  %d  Version: %d.%d  StreamOff: 0x%x" % (
                     r.record_length, r.major_version, r.minor_version, r.offset))
+                # 1.15.0 (parity, part 2; the maintainer 2026-12-17): the value of the CSV's row that the lines above
+                # lack -- a file's HomeOID (the parent's path today is on the Parent line). No block: it would repeat them.
+                _ur = _usn_record(r, oid_paths, obj_map)
+                if _ur.get("home_oid"):
+                    print("    HomeOID: %s" % _csv_cell(_ur["home_oid"]))
             print()
 
         return 0
@@ -16939,6 +18535,65 @@ def cmd_usn(image, remaining, partition_start):
         return 1
     finally:
         f.close()
+
+# 1.15.0: the mark of an MLog event whose time is earlier than the volume's creation (it was "MLog time unreliable",
+# on a time that was then not shown)
+MLOG_BEFORE_VOLUME_LABEL = "time earlier than the volume's creation"
+# 1.15.0 (A4): `timeline`'s columns -- `OID` is replaced by `FileRef` (a $SI or USN row: the file's; an MLog row: the
+# one its records give) and `TableOID` (an MLog row: the first user table its records change); `TimeBefore` and
+# `TimeAfter` on an MLog row placed by the log's order
+# 1.15.0 (the maintainer, 2026-12-15): the event commands give the name (`FileName`) and the path today of the
+# directory that holds it (`ParentPathToday`, with `ParentOID`), never the two joined; `WindowsFileId128` beside `FileRef`
+_TL_COLS = ["timestamp_utc", "time_source", "time_before", "time_after", "source", "file_ref", "windows_file_id128",
+            "table_oid", "file_name", "parent_oid", "parent_path_today", "event"]
+_TL_KEYS = {"timestamp_utc": "Timestamp", "time_source": "TimeSource", "time_before": "TimeBefore",
+            "time_after": "TimeAfter", "source": "Source", "file_ref": "FileRef",
+            "windows_file_id128": "WindowsFileId128", "table_oid": "TableOID", "file_name": "FileName",
+            "parent_oid": "ParentOID", "parent_path_today": "ParentPathToday", "event": "Event"}
+_TL_TSRC = {"USN": "USN record", "$SI": "$SI field"}
+
+
+def _tl_recs(events):
+    """`timeline`'s rows as its CSV / JSON write them, from the events (K5; K20: no '(none)'; P9: where the time comes
+    from; K21 / P10 / Q-C: the name the source carries; 1.15.0: its directory -- OID and path today -- and the long
+    form of the FileRef)."""
+    return [{"timestamp_utc": filetime_to_iso(m["own"] if m is not None else ts),
+             "time_source": _TL_TSRC[src] if src in _TL_TSRC else m["tsrc"],
+             "time_before": filetime_to_iso(m["before"]) if m is not None and m["before"] else "",
+             "time_after": filetime_to_iso(m["after"]) if m is not None and m["after"] else "",
+             "source": src, "file_ref": "0x%x:0x%x" % ref if ref else "",
+             "windows_file_id128": "0x%016x%016x" % ref if ref else "",
+             "table_oid": "0x%x" % m["table"] if m is not None and m["table"] else "",
+             "file_name": nmv, "parent_oid": _tl_parent_oid(par[0]),
+             "parent_path_today": par[1] if par[0] else "", "event": det}
+            for (ts, src, _oid, _disp, det, nmv, par, ref, m) in events]
+
+
+def _tl_parent_oid(p):
+    """A row's ParentOID cell: a USN row carries `usn`'s cell as it is (the record's parent reference, `0x0` on a
+    record that names none); a $SI or MLog row an OID, or 0 for none (empty)."""
+    if isinstance(p, str):
+        return p
+    return "0x%x" % p if p else ""
+
+
+def _tl_where_text(nmv, par):
+    """`timeline`'s text column for a row's name: "directory today → name", as `mlog --parse` writes it; a child of the
+    root, or a row whose directory is not known, is its bare name."""
+    if par[0] and par[1] and par[1] not in (".", "/"):
+        return "%s → %s" % (par[1], nmv) if nmv else par[1]
+    return nmv or ""
+
+
+def _tl_placed_text(m):
+    """The words of an MLog row placed by the log's order, in `timeline`'s text view."""
+    b = filetime_to_iso(m["before"]) if m["before"] else ""
+    a_ = filetime_to_iso(m["after"]) if m["after"] else ""
+    where = ("between %s and %s" % (b, a_) if b and a_ else "after %s" % b if b else "before %s" % a_ if a_
+             else "no dated MLog row around it")
+    return "%s: %s" % ({"behind": "behind the log's order", "ahead": "ahead of the log's order",
+                        "": "placed by the log's order"}.get(m["order"], "no time"), where)
+
 
 def cmd_timeline(image, remaining, partition_start):
     # Phase-2: --csv/--json/--jsonl [FILE] (stdout if no FILE). Pulled out before the command's own parser.
@@ -16951,7 +18606,7 @@ def cmd_timeline(image, remaining, partition_start):
     name_filter = args["file"].lower() if args["file"] else None
     oid_filter = _int_arg(args["oid"], "--oid", 0) if args["oid"] else None
     fileref_filter = None
-    # U12 (1.14.1): `--id` keeps ONE object's rows -- a file's FileRef HomeOID:FileID, or a directory's OID (its rows carry
+    # U12 (1.14.1): `--id` keeps ONE object's rows -- a file's FileRef HomeOID:FileOrdinal, or a directory's OID (its rows carry
     # OID:0, N256) -- the id `details` and `usn` take; `--fileref` stays accepted, not documented (U1)
     if args["id"] and args["fileref"]:
         die("timeline: give --id or --fileref, not both (they are the same filter)")
@@ -16960,7 +18615,7 @@ def cmd_timeline(image, remaining, partition_start):
     elif args["fileref"]:
         _fr = args["fileref"].split(":")
         if len(_fr) != 2:
-            die("--fileref wants HOMEOID:FILEID, as `files` prints ObjectRef (e.g. 0x701:0x2)")
+            die("--fileref wants HomeOID:FileOrdinal, as `files` prints FileRef (e.g. 0x701:0x2)")
         fileref_filter = (_int_arg(_fr[0], "--fileref", 0), _int_arg(_fr[1], "--fileref", 0))
     limit = _int_arg(args["limit"], "--limit") if args["limit"] else 0
     # accept the source token with or without the leading '$' (event labels are "$SI"/"USN"/"MLog";
@@ -16971,11 +18626,14 @@ def cmd_timeline(image, remaining, partition_start):
         f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
     except (ValueError, OSError) as e:
         die(str(e))
+    _not_dismounted_note(f, ps, cs, tr, obj_map, chkp_lcns)       # 1.15.0: a note when the log runs past the checkpoint
 
     try:
         oid_paths = build_oid_path_map(f, ps, cs, tr, obj_map)
-        events = []   # (filetime, source, oid, name/path, detail)
-        _mlog_tsrc = {}   # P9: id(an MLog event) -> its time source
+        # (the time the row is sorted by, source, the OID it is filed under, name/path (what --file reads), detail,
+        #  name, (its directory's OID, that directory's path today), the file's reference or None, an MLog row's facts
+        #  or None)
+        events = []
         counts = {"USN": 0, "MLog": 0, "$SI": 0}
 
         # (3-of-3 validated parsers — see report; merge order doesn't matter, we sort by time)
@@ -17001,8 +18659,10 @@ def cmd_timeline(image, remaining, partition_start):
                                  ("change_time", "Metadata-Changed"), ("access_time", "Accessed")):
                     ts = e.get(fld, 0)
                     if ts:
-                        # Q-C (1.14.0): every event carries (Name, PathToday) -- the name and the live tree's path
-                        events.append((ts, "$SI", oid, path, lbl, e.get("name") or path.rsplit("/", 1)[-1], path))
+                        # 1.15.0: every event carries the name, its directory (OID, path today), the file's
+                        # reference (a directory's: its OID and 0), then None (the ninth field is an MLog row's facts)
+                        events.append((ts, "$SI", oid, path, lbl, e.get("name") or path.rsplit("/", 1)[-1],
+                                       (e.get("parent_oid") or 0, e.get("parent_path") or ""), _ref, None))
                         counts["$SI"] += 1
 
         # (2) USN — per-record change events (only if the journal is active)
@@ -17025,10 +18685,12 @@ def cmd_timeline(image, remaining, partition_start):
                     # of the record's home OID there, which for a file is its containing DIRECTORY: a deletion was
                     # filed under a directory's path in the timeline.
                     nm = getattr(r, "filename", "")
-                    # Q-C (1.14.0): the record's name in Name; no PathToday -- the path the record had at the event is
-                    # not read (PLAN_1.14 feature 1 / T2), and its parent's path today joined to the name at the event
-                    # would be neither the path then nor the path now
-                    events.append((r.timestamp, "USN", r.file_oid, nm, usn_reason_names(r.reason), nm, ""))
+                    # 1.15.0: the record's name, its parent and that directory's path today, as `usn` gives them; never
+                    # joined -- the path the record had at the event is not read, and the parent's path today joined to
+                    # the name at the event would be neither the path then nor the path now
+                    events.append((r.timestamp, "USN", r.file_oid, nm, usn_reason_names(r.reason), nm,
+                                   ("0x%x" % r.parent_oid, _usn_resolve_path(r.parent_oid, oid_paths, obj_map)),
+                                   (r.file_oid, r.file_idx), None))
                     counts["USN"] += 1
                 # B3/K069: a timeline built on a journal whose records are missing is missing events, and
                 # nothing in the stream says so -- the per-file LastUsn pointers do. Say it on the
@@ -17044,15 +18706,15 @@ def cmd_timeline(image, remaining, partition_start):
                     indent="" if _to_err else "  ", file=sys.stderr if _to_err else None,
                     prefix="[%s] " % PROG if _to_err else "")
 
-        # (3) MLog — one event per log payload that carries an embedded timestamp
+        # (3) MLog — one event per log row (1.15.0: one row per operation, `mlog_rows`)
         redo_ops = _redo_ops_for_version(vmin)
-        # MLog events have NO true wall-clock time — a row's time is the latest time its log payload's records carry
-        # (N189 / N646: a payload merges up to 15 redo blocks, whose own times can differ), or the next log record's
-        # $SI update's for a rename or delete that embeds none (T1, 1.14.3); for a RENAME/MOVE it need not be the operation's time
-        # and can be old/stomped. A time that PREDATES the volume's own creation is therefore a provably-wrong
-        # mis-extraction (an operation cannot occur before the volume existed): we UNDATE it (so it no longer
-        # mis-sorts before real events, e.g. a rename appearing before its create) and mark it. (Fixes the
-        # timeline MLog-timestamp misdating, ~1% of MLog rows on win11refstestmftecmd.)
+        # A log row has no wall-clock time of its own: its time is the one its records carry, by the rule of
+        # `_MlogRowRule` (the first joining transaction's time; a creation keeps its own; `_mlog_rows_iter` dates a
+        # table rebuild from the whole row), never a time taken from another log block. It can be old or set by a
+        # caller, so a row whose time is not in the log's order of times is placed by the log's order
+        # (`mlog_time_order`). A time that PREDATES the volume's own creation is not the moment of the change (an
+        # operation cannot occur before the volume existed): it is shown, marked, and the row is placed by the log's
+        # order (so it does not sort before real events), and the run says so.
         mlog_info = get_mlog_info(f, ps, cs, tr, obj_map)
         if mlog_info is None:
             # N423 / LB61: no Logfile Information Table (neither OID 0x9 nor 0xA): a finding of the MLog source, stated
@@ -17068,12 +18730,12 @@ def cmd_timeline(image, remaining, partition_start):
             mlog_info = None
         elif mlog_info and name_filter and src_filter in (None, "MLOG"):
             # I2: say what --file matches in the MLog source
-            print(f"[{PROG}] note: --file matches an MLog row by the directory path it is filed under, not by a file's "
-                  f"name (`mlog --parse` lists the file names a transaction's records hold)", file=sys.stderr)
+            _eprint("note", "options", f"[{PROG}] note: --file matches an MLog row by the directory path it is filed under, not by a file's "
+                  f"name (`mlog --parse` lists the file names a transaction's records hold)")
         if src_filter and src_filter != "MLOG":
             mlog_info = None     # --source USN / SI: the MLog source is not read at all (its rows would be filtered out)
         mlog_lines = []          # 1.14.0: the MLog source's statements (stdout in the text view, stderr for an export)
-        old_events, undated_events = [], []
+        old_events = []
         if mlog_info:
             _vinfo, _vinfo_why = volume_information_read(f, ps, cs, tr, obj_map, "timeline")     # C1-9 (a)
             _vol_create = _vinfo.get("vol_create_time", 0)
@@ -17095,12 +18757,47 @@ def cmd_timeline(image, remaining, partition_start):
             _split = MLogSplit(ctrl, magic=_vmagic)
             # stream the block generator straight into the transaction extractor (single pass) so the
             # full 1 GiB log is never materialized — fixes timeline OOM on very large logs.
-            mlog_undated = 0
-            _n2d = 0                                     # N554 (j): the 0x2d records read (the note, below)
-            _mlog_pos = {}                               # D4b: each MLog event's (PLCN, block), for `mlog_past_end`
-            for txn in extract_mlog_transactions(
-                    _split.pages(scan_mlog_data_area(f, ps, cs, tr, mlog_info, ctrl)), redo_ops):
-                _n2d += sum(1 for r in txn["records"] if r["opcode"] == 0x2D)
+            # 1.15.0 (the log rows): one row per operation, in the log's order (`mlog_rows`), and EVERY row is an event.
+            # A row in the log's order of times is placed by its time. A row with no time, or whose time is behind or
+            # ahead of that order, is placed by the log's order: it is sorted by its TimeBefore (the time of the last
+            # row in order before it; by its TimeAfter when there is none), keeps its own time in Timestamp, and
+            # carries the two times around it.
+            # A time EARLIER THAN THE VOLUME'S CREATION (by more than a day) is shown as `mlog` shows it (the
+            # maintainer, 2026-12-18; 1.14.0 hid it as a wrong reading of a payload: it is the row's own records'
+            # time now, e.g. winsiderv2's seven directories carrying times of 2023 to 2026). READ: the time. DERIVED:
+            # that it is earlier than the volume, and where the row lies in the log's order. NOT KNOWN from the log: why
+            # the time is old. Such a row is always placed by the log's order, and its event says so.
+            _ltx = extract_mlog_transactions(_split.pages(scan_mlog_data_area(f, ps, cs, tr, mlog_info, ctrl)), redo_ops)
+            _n2d = sum(1 for txn in _ltx for r in txn["records"] if r["opcode"] == 0x2D)   # N554 (j): the note, below
+            _lrows = mlog_rows(_ltx, mlog_info, ctrl, cs, _split)
+            mlog_lines += mlog_block_order_lines(_split)
+
+            def _is_before_volume(tm):
+                return bool(tm and _vol_create and tm < _vol_create - TS_MARGIN_100NS)
+
+            # A time earlier than the volume's creation bounds NO row (the review of 2026-12-18, F2). Such a time is
+            # in the log's order only where nothing earlier is carried: the log's first dated rows. The rows after
+            # them (no time, behind, ahead) took it as their TimeBefore and were sorted by it, years early, before the
+            # row they follow in the log. Where the log holds such rows, every row placed by the log's order takes
+            # its two times from the rows in order that are not dated before the volume (`_bounds`: the nearest
+            # before and after, one pass each way). `mlog` does not read the volume's creation and gives the row's
+            # own records' bounds: the two commands differ there, on these rows only, and the statement says why.
+            _good = [r["order"] == "" and bool(r["row_time"]) and not _is_before_volume(r["row_time"])
+                     for r in _lrows]
+            _bounds = None
+            if any(r["order"] == "" and _is_before_volume(r["row_time"]) for r in _lrows):
+                _bb, _ba, _last = [0] * len(_lrows), [0] * len(_lrows), 0
+                for _i, _r in enumerate(_lrows):
+                    _bb[_i] = _last
+                    if _good[_i]:
+                        _last = _r["row_time"]
+                _last = 0
+                for _i in range(len(_lrows) - 1, -1, -1):
+                    _ba[_i] = _last
+                    if _good[_i]:
+                        _last = _lrows[_i]["row_time"]
+                _bounds = (_bb, _ba)
+            for _ri, txn in enumerate(_lrows):
                 _by = tl_id_match[0](txn) if tl_id_match else None
                 if tl_id_match:
                     tl_id_counts["_total"] = tl_id_counts.get("_total", 0) + 1
@@ -17109,27 +18806,33 @@ def cmd_timeline(image, remaining, partition_start):
                     tl_id_counts[_by] = tl_id_counts.get(_by, 0) + 1
                 t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map, redo_ops)
                 _by_txt = " [by %s]" % _MLOG_MATCH_WORDS[_by] if _by else ""                   # U12 (1.14.1)
-                if t["timestamp"]:
-                    mts = t["timestamp"]; action = t["action"] + " (derived)" + _by_txt     # P8
-                    if _vol_create and mts < _vol_create - TS_MARGIN_100NS:
-                        mts = 0; action = t["action"] + " (derived) [MLog time unreliable]" + _by_txt; mlog_undated += 1
-                    # Q-C (1.14.0): `mlog`'s Name and PathToday (the row's object: the entry, or the directory itself)
-                    _ev = (mts, "MLog", t["oid"], t["full_path"] or t["name"], action, t["name"], t["full_path"])
-                    events.append(_ev)
-                    _mlog_tsrc[id(_ev)] = mlog_time_source(t) if mts else ""        # P9 (no time: no source)
-                    _mlog_pos[id(_ev)] = (txn["plcn"], txn.get("block", 0))
-                    counts["MLog"] += 1
-                else:
-                    # I1 / LB28: a payload with no time is not a row; the rows it would have been are counted
-                    undated_events.append((0, "MLog", t["oid"], t["full_path"] or t["name"], t["action"],
-                                           t.get("ts_written_back")))
+                _own, _pre, action = t["timestamp"], False, t["action"] + " (derived)" + _by_txt     # P8
+                _tb, _ta = txn["time_before"], txn["time_after"]
+                if _is_before_volume(_own):
+                    _pre = True
+                    action = t["action"] + " (derived) [%s]" % MLOG_BEFORE_VOLUME_LABEL + _by_txt
+                _placed = bool(txn["order"]) or _pre
+                if _placed and _bounds is not None:
+                    _tb, _ta = _bounds[0][_ri], _bounds[1][_ri]
+                _m = {"own": _own, "order": "no time" if not _own else txn["order"], "pre": _pre,
+                      "before": _tb if _placed else 0, "after": _ta if _placed else 0,
+                      # P9: where the time comes from; a row with no time says how it is placed
+                      # (no time shown: no source, as in `mlog`; TimeBefore / TimeAfter say where the row lies)
+                      "tsrc": mlog_time_source(t) if _own else "",
+                      "pos": (txn["plcn"], txn.get("block", 0)), "table": t["oid"],
+                      "wb": bool(t.get("ts_written_back"))}
+                # Q-C (1.14.0): `mlog`'s FileName and the path today of the row's object (the entry, or the directory)
+                # 1.15.0: the row's directory as `mlog` gives it (ParentOID, ParentPathToday)
+                events.append(((_tb or _ta or 0) if _placed else _own, "MLog", t["oid"],
+                               t["full_path"] or t["name"], action, t["name"],
+                               (t["parent_oid"] or 0, (t["parent_path"] or t["old_dir_path"]) if t["parent_oid"] else ""),
+                               t["file_ref"], _m))
+                counts["MLog"] += 1
             if tl_id_match:
-                print("[%s] timeline %s" % (PROG, mlog_id_statement(
+                _eprint("count", "", "[%s] timeline %s" % (PROG, mlog_id_statement(
                     "%s" % ("0x%x:0x%x" % fileref_filter), fileref_filter,
                     {k: v for k, v in tl_id_counts.items() if k != "_total"}, tl_id_counts.get("_total", 0),
-                    tl_id_match[1])), file=sys.stderr)
-            if mlog_undated:
-                counts["mlog_undated"] = mlog_undated
+                    tl_id_match[1])))
             _redo_print_0x2d_note([{"opcode": 0x2D}] * _n2d, redo_ops)     # N554 (j): as `mlog` states it
             mlog_lines += mlog_tail_check(f, ps, cs, mlog_info, ctrl, _split)
             mlog_lines += mlog_interior_check(f, ps, cs, mlog_info, ctrl, _split)[0]         # 1.14.2 (F7)
@@ -17140,22 +18843,20 @@ def cmd_timeline(image, remaining, partition_start):
             mlog_lines += _past_lines
             if _past_end:
                 for _ei, _ev in enumerate(events):
-                    if _ev[1] == "MLog" and _mlog_pos.get(id(_ev)) in _past_end:
-                        _nev = _ev[:4] + (_ev[4] + " [%s]" % MLOG_PAST_END_LABEL,) + _ev[5:]
-                        _mlog_tsrc[id(_nev)] = _mlog_tsrc.pop(id(_ev), "")
-                        events[_ei] = _nev
+                    if _ev[1] == "MLog" and _ev[8]["pos"] in _past_end:
+                        events[_ei] = _ev[:4] + (_ev[4] + " [%s]" % MLOG_PAST_END_LABEL,) + _ev[5:]
             if _split.earlier_records:
                 # the earlier logs' records, resolved as this view would have shown them, to count its ROWS per case
                 _old = MLogSplit(ctrl, earlier=True, magic=_vmagic)
-                for txn in extract_mlog_transactions(
-                        _old.pages(scan_mlog_data_area(f, ps, cs, tr, mlog_info, ctrl)), redo_ops):
+                for txn in mlog_rows(extract_mlog_transactions(
+                        _old.pages(scan_mlog_data_area(f, ps, cs, tr, mlog_info, ctrl)), redo_ops),
+                        mlog_info, ctrl, cs, _old, cross=False):
                     if tl_id_match and not tl_id_match[0](txn):
                         continue                                                       # U12 (1.14.1)
                     t = _mlog_resolve_txn(txn, oid_paths, f, ps, cs, obj_map, redo_ops,      # F1210B EARLIER
                                           earlier_volume=_split.case(txn["instance"]) == "earlier volume")
-                    if t["timestamp"]:
-                        old_events.append(((t["timestamp"], "MLog", t["oid"], t["full_path"] or t["name"], t["action"]),
-                                           _split.case(txn["instance"])))
+                    old_events.append(((t["timestamp"], "MLog", t["oid"], t["full_path"] or t["name"], t["action"]),
+                                       _split.case(txn["instance"])))
 
         # filter
         def _keep_ev(evs):
@@ -17168,34 +18869,54 @@ def cmd_timeline(image, remaining, partition_start):
             return evs
         events = _keep_ev(events)
         if mlog_info:
-            if _vinfo_why and any(ev[1] == "MLog" and ev[0] for ev in events):
+            if _vinfo_why and any(ev[1] == "MLog" and ev[8]["own"] for ev in events):
                 if object_table_read_state(obj_map) is None:
                     _finding("volume information", _vinfo_why)                  # the review N6 (N427's rule)
                 # C1-9 (a): said where a row's derived time was not compared (a view with no dated MLog row compared
                 # nothing), first among the source's statements
                 mlog_lines.insert(0, "The MLog rows' derived times are not compared with the volume's creation time: "
                                      "%s." % _vinfo_why)
-            n_undated = len(_keep_ev(undated_events))
             n_old = {case: len(_keep_ev([ev for ev, c in old_events if c == case])) for case, _w in MLOG_EARLIER_CASES}
             if any(n_old.values()):
                 mlog_lines += mlog_earlier_statement(_split, unit="MLog row(s)", counts=n_old)
-            # D2b (1.14.3): a table rebuild whose records carry only the times it writes back is undated too, and said so
-            n_wb = sum(1 for ev in _keep_ev(undated_events) if ev[5])
-            if n_undated and not n_wb:
-                mlog_lines.append("%d MLog row(s) are left out: their log payloads carry no embedded time (an undated "
-                                  "payload cannot be placed on a timeline; `mlog --parse` lists it)." % n_undated)
-            elif n_undated:
-                mlog_lines.append("%d MLog row(s) are left out: %d log payload(s) carry no embedded time, and %d table "
-                                  "rebuild(s) (TABLE_REKEYED) carry only the object's earlier times, which the rebuild "
-                                  "writes back (an undated payload cannot be placed on a timeline; `mlog --parse` lists "
-                                  "it)." % (n_undated, n_undated - n_wb, n_wb))
-            # WE-6 (1.14.0): the rows KEPT without a time -- their derived time is earlier than the volume's creation
-            # (`[MLog time unreliable]`): Timestamp and TimeSource are empty, which the statements did not say
-            _n_pre = sum(1 for ev in events if ev[1] == "MLog" and not ev[0])
+            # 1.15.0 (the log rows): every row is listed; how many are placed by the log's order, and why
+            _mrows = [ev[8] for ev in events if ev[1] == "MLog"]
+            _n_no = sum(1 for m in _mrows if m["order"] == "no time" and not m["pre"])
+            _n_b = sum(1 for m in _mrows if m["order"] == "behind")
+            _n_a = sum(1 for m in _mrows if m["order"] == "ahead")
+            # (the review of 2026-12-18, F3: a row dated before the volume that the order of times does not set
+            # apart -- the log's first dated rows -- is placed by the log's order too, and was not counted)
+            _n_p = sum(1 for m in _mrows if m["pre"] and m["order"] == "")
+            # D2b (1.14.3): a table rebuild whose records carry only the times it writes back has no time, and said so
+            n_wb = sum(1 for m in _mrows if m["order"] == "no time" and m["wb"])
+            if _n_no or _n_b or _n_a or _n_p:
+                mlog_lines.append(
+                    "%d MLog row(s) are placed by the log's order, each after the last MLog row before it whose time is "
+                    "in the log's order (before the next such row when none comes before it): %d have no time%s, %d "
+                    "carry a time behind the log's order and %d a time ahead of it%s. Each keeps the time its records "
+                    "carry in Timestamp and gives the two times around it (TimeBefore, TimeAfter), which are read "
+                    "from other rows and are not a proof of an interval." % (
+                        _n_no + _n_b + _n_a + _n_p, _n_no,
+                        " (%d of them table rebuilds, TABLE_REKEYED, whose records carry only the object's earlier "
+                        "times, which the rebuild writes back)" % n_wb if n_wb else "", _n_b, _n_a,
+                        "; %d more carry a time earlier than the volume's creation" % _n_p if _n_p else ""))
+            # WE-6 (1.14.0), 1.15.0: the rows whose time is earlier than the volume's creation -- shown, marked, and
+            # said for what they are: what is read, what is derived, what the log does not tell
+            _n_pre = sum(1 for m in _mrows if m["pre"])
             if _n_pre:
-                mlog_lines.append("%d MLog row(s) carry no time: the time derived for each is earlier than the volume's "
-                                  "creation (%s), so it is not shown." % (_n_pre, filetime_to_iso(_vol_create)))
-        # chronological sort (undated events — ts==0 — sink to the end)
+                # (counted over the rows listed, as the statement is: the JSON's MLogRowsBeforeVolume counted them
+                # before the --oid / --file filter -- the review of 2026-12-18)
+                counts["mlog_before_volume"] = _n_pre
+                mlog_lines.append(
+                    "%d MLog row(s) carry a time earlier than the volume's creation (%s). The time is the one the "
+                    "row's records carry (READ). It is not the moment of the change. The log's order places the row "
+                    "between its TimeBefore and TimeAfter (DERIVED); the two times are read from the rows around it, "
+                    "a time earlier than the volume's creation left out, and are not a proof of an interval. Why the "
+                    "time is old is not told by the log: a program can set a file's times, and a copy can bring them "
+                    "with it. Each such event is marked [%s]." % (
+                        _n_pre, filetime_to_iso(_vol_create), MLOG_BEFORE_VOLUME_LABEL))
+        # chronological sort (undated events — ts==0 — sink to the end); the sort is stable, so MLog rows with the same
+        # sort time keep the log's order
         events.sort(key=lambda ev: ev[0] if ev[0] else (1 << 63))
         if limit:
             events = events[:limit]
@@ -17204,21 +18925,19 @@ def cmd_timeline(image, remaining, partition_start):
             # LB10 / LB38: with an export on stdout the MLog source's statements go to stderr, so the export holds the
             # export only; N545 (1.14.0, the maintainer's rule (b)): with the export in a FILE they go to stdout, in
             # the journal statements' form
+            _say_lines(mlog_lines, "note", "mlog source")              # 1.15.0: recorded as statements
             for ln in mlog_lines:
                 if out_dest in (None, "-"):
                     print("[%s] %s" % (PROG, ln), file=sys.stderr)
                 else:
                     _wprint("  " + ln)
-            cols = ["timestamp_utc", "time_source", "source", "oid", "name", "path_today", "event"]
-            _tsrc = {"USN": "USN record", "$SI": "$SI field"}
-            recs = [{"timestamp_utc": filetime_to_iso(ts), "source": src,                   # K5; K20: no '(none)'
-                     # P9 (1.14.0): where the time comes from (an MLog row's: its records, or the next log record's $SI update)
-                     "time_source": _tsrc[src] if src in _tsrc else _mlog_tsrc.get(id(ev), ""),
-                     "oid": "0x%x" % oid if oid else "", "name": nmv, "path_today": ptoday, "event": det}
-                    for ev in events for (ts, src, oid, _disp, det, nmv, ptoday) in (ev,)]
+            # 1.15.0 (parity R3): the count the JSON document gives as USNRecordsRead, beside a CSV or JSONL export
+            if out_fmt != "json" and "usn_read" in counts:
+                _say_beside(["Change journal: %s read." % count_noun(counts["usn_read"], "record")], out_dest)
+            cols, recs = _TL_COLS, _tl_recs(events)
             # K21: the rows' names -- the time is UTC like every time; P10 / Q-C: the name the source carries, and the
             # live tree's path today ($SI and MLog rows; empty on a USN row)
-            _tk = {"timestamp_utc": "Timestamp", "name": "Name", "path_today": "PathToday"}
+            _tk = _TL_KEYS
             if out_fmt == "json":
                 # N312 (1.14.0): an envelope like `usn`, `timestomp` and `mlog` -- the source counts and the statements
                 # the text prints, then the events (it was a bare array with none of the header's facts)
@@ -17226,8 +18945,9 @@ def cmd_timeline(image, remaining, partition_start):
                 _doc = {"source_counts": {k: counts.get(k, 0) for k in ("USN", "MLog", "$SI")}}
                 if "usn_read" in counts:
                     _doc["usn_records_read"] = counts["usn_read"]
-                if counts.get("mlog_undated"):
-                    _doc["mlog_rows_undated"] = counts["mlog_undated"]
+                if counts.get("mlog_before_volume"):
+                    # 1.15.0: the rows are shown with their time (the key was mlog_rows_undated: they were undated)
+                    _doc["mlog_rows_before_volume"] = counts["mlog_before_volume"]
                 _doc.update({"statements": list(mlog_lines), "events": recs})
                 _emit_json_obj(_doc, out_dest, count_noun(len(recs), "event"), keys=_tk)
             else:
@@ -17243,9 +18963,9 @@ def cmd_timeline(image, remaining, partition_start):
         # they were "correlated by name/path"
         print("  Sources merged: USN=%d  MLog=%d  $SI-MACB=%d  (sorted by time; rows are not joined across sources:" % (
             counts["USN"], counts["MLog"], counts["$SI"]))
-        print("                  a file is listed under its HOME directory's OID in $SI and USN -- the")
-        print("                  FileRef high half, kept after a move or hard link -- and an MLog row under")
-        print("                  the first user table its records change; the OID column never names the file)")
+        print("                  the third column is the row's FileRef -- its home directory's OID and its")
+        print("                  file ordinal, kept after a move or hard link -- or, for an MLog row that")
+        print("                  names no one file, `t` and the first user table its records change)")
         if skip_si:
             print("  MODE: --fast — $SI MACB walk skipped; change-journals only (USN + MLog).")
         elif len(obj_map) > 8000:
@@ -17280,29 +19000,39 @@ def cmd_timeline(image, remaining, partition_start):
                 print("  NOTE: USN Journal: %s — timeline is $SI + MLog only."
                       % journal_state_text(journal_state(obj_map, False)))
         # N189 / I1: what an MLog row's time is, as the extractor takes it (`_mlog_resolve_txn`)
-        print("  Caveat: USN and $SI carry exact FILETIMEs. MLog has NO wall-clock time — an MLog row's time is")
-        print("          the latest time its log payload's records carry (a payload can merge up to 15 redo")
-        print("          blocks, whose own times can differ), or, for a rename or delete that embeds none, the")
-        print("          time of the next log record's $SI update of the same object. MLog times that predate the")
-        print("          volume are undated + marked.")
+        print("  Caveat: USN and $SI carry exact FILETIMEs. MLog has NO wall-clock time — an MLog row is one")
+        print("          operation (`mlog --parse`), and its time is the latest time its own records carry (a name")
+        print("          change or a table move: the time of the updates that follow it; a deletion: none). A row")
+        print("          with no time, or whose time is behind or ahead of the log's order of times, is placed by")
+        print("          the log's order and shows the two times around it. An MLog time earlier than the volume's")
+        print("          creation is shown and marked: it is what the records carry, not the moment of the change.")
         print("          An $SI Accessed event exists only while last-access updating was on.")      # PLAN 10.2 G2
         # P8 / P10 (decision 49 point 6, 1.14.0)
-        print("          An MLog row's event is DERIVED from its records (`mlog --info`). A $SI or")
-        print("          MLog row shows the live tree's path TODAY (PathToday), not the path at the event; a USN row,")
-        print("          and an MLog row with no path today (a rename or move, or a row that changes only system")
-        print("          tables), the name its record carries (its path at the event is not read).")
-        if counts.get("mlog_undated"):
-            print(f"          ({counts['mlog_undated']} MLog rows had an impossible pre-volume time → undated.)")
+        print("          An MLog row's event is DERIVED from its records (`mlog --info`). Each row gives a name")
+        print("          (FileName) and the path TODAY of the directory that holds it (ParentPathToday, with")
+        print("          ParentOID), shown as `directory → name`: a $SI row's file and its directory now; a USN or")
+        print("          MLog row the name its records carry and the directory they name, as that directory is")
+        print("          today. Whether the name is still there is not checked; the path at the event is not read.")
         for ln in mlog_lines:
             _wprint("  " + ln)
         print("-" * W)
-        print("  %-28s  %-5s  %-10s  %-26s  %s" % ("Timestamp (UTC)", "Src", "OID", "Path today / name", "Event"))
+        # 1.15.0 (A4): the OID column is the file's reference on a $SI or USN row, and on an MLog row the reference its
+        # records give, else the table they change (`t 0x..`); -v: every column of the CSV under each row
+        print("  %-28s  %-5s  %-14s  %-26s  %s" % ("Timestamp (UTC)", "Src", "FileRef/table", "Directory today → name",
+                                                     "Event"))
         print("  %s" % ("-" * (W - 2)))
-        for ts, src, oid, nm, det, *_np in events:
+        _vrecs = _tl_recs(events) if verbose else None
+        for _ei, (ts, src, oid, _disp, det, _nmv, _par, _ref, _m) in enumerate(events):
+            nm = _tl_where_text(_nmv, _par)
             tn = (nm or "") if verbose else ((nm[:24] + "…") if nm and len(nm) > 25 else (nm or ""))
-            print("  %-28s  %-5s  %-10s  %-26s  %s" % (
-                ft_text(ts), src,                                                    # K5 / K20: '(none)' 
-                "0x%x" % oid if oid else "—", tn, det))
+            if _m is not None and (_m["before"] or _m["after"] or _m["order"]):
+                det += "  [%s]" % _tl_placed_text(_m)
+            print("  %-28s  %-5s  %-14s  %-26s  %s" % (
+                ft_text(_m["own"] if _m is not None else ts), src,                   # K5 / K20: '(none)'
+                "0x%x:0x%x" % _ref if _ref else ("t 0x%x" % _m["table"] if _m is not None and _m["table"] else "—"),
+                tn, det))
+            if verbose:
+                _print_row_block(_vrecs[_ei], _TL_COLS, keys=_TL_KEYS, indent="      ")
         if not events:
             print("  (no events — try without --file/--oid filters)")
         print("-" * W)
@@ -18302,10 +20032,11 @@ def _extent_node_map(buf, N, f, ps, cs, tr, depth=4, seen=None):
     for b, ro in _extent_leaf_rows(buf, N, f, ps, cs, tr, depth, seen):
         if ro + 0x18 > len(b):
             continue
-        row_sz = le16(b, ro + 0x0A)
         run = le32(b, ro + 0x14)
-        # a plain run row is 24 bytes; an integrity-stream row appends one u32 CRC32-C per cluster
-        if run == 0 or row_sz not in (24, 24 + run * 4):
+        # a plain run row is 24 bytes; an integrity-stream row appends its checksums. T1 (1.15.0): the one size rule
+        # (`_extent_row_size`); this test of its own (24 or 24 + 4 x run) dropped the rows of a 64 KiB-cluster volume's
+        # integrity stream, so `dataruns` decoded no map for the file
+        if run == 0 or not _extent_row_size(b, ro, run):
             continue
         vlcn = le64(b, ro)
         flags = le32(b, ro + 8)
@@ -18447,19 +20178,32 @@ def _analyze_dir_extents(f, ps, cs, tr, obj_map, dir_oid, home_cache=None):
                 _home_cache[oid] = copy.deepcopy(home_cache[oid])
                 return _home_cache[oid]
             _mark = _run_state_mark(tr) if home_cache is not None else None
+            # C04 (1.15.0, the identity review): every backing of an ordinal is kept with its key's +0x10 (the key's
+            # second word, as `type40_map` keys it); `_home_pick` takes the one keyed to the home when an ordinal has
+            # more than one. Until 1.15.0 the first one walked won (`setdefault` on the ordinal alone): latent, no
+            # corpus home tree holds two backings of one ordinal (to measure at the install: old vs new identical)
             m = {}
             if oid in obj_map:
                 for rkd, rvd in walk_bplus(f, ps, cs, tr, obj_map[oid], oid=oid):
                     if len(rkd) >= 24 and le16(rkd, 0) == 0x40 and len(rvd) >= 0x68:
-                        m.setdefault(le64(rkd, 8), {"extents": _decode_holder_extents(bytes(rvd), cs, tr,
-                                                                                          (f, ps, cs, tr)),
-                                                    "obj_size": le64(rvd, 0x58), "obj_alloc": le64(rvd, 0x60),
-                                                    "raw": bytes(rvd),     # for _stream_data_form (W6)
-                                                    "inline": _backing_inline_data(rvd, (f, ps, cs, tr))})
+                        m.setdefault(le64(rkd, 8), []).append(
+                            (le64(rkd, 0x10), {"extents": _decode_holder_extents(bytes(rvd), cs, tr, (f, ps, cs, tr)),
+                                               "obj_size": le64(rvd, 0x58), "obj_alloc": le64(rvd, 0x60),
+                                               "raw": bytes(rvd),     # for _stream_data_form (W6)
+                                               "inline": _backing_inline_data(rvd, (f, ps, cs, tr))}))
             _home_cache[oid] = m
             if _mark is not None and _run_state_mark(tr) == _mark:
                 home_cache[oid] = copy.deepcopy(m)       # the decode's own, before this call's use of it
         return _home_cache[oid]
+
+    def _home_pick(oid, ordinal):
+        """C04 (1.15.0): the backing of `ordinal` in home tree `oid` -- the only one, or, of several, the one whose key's
+        +0x10 is the home; None when several are there and none is keyed to the home (never an arbitrary first)."""
+        cands = _home_streams(oid).get(ordinal) or []
+        if len(cands) == 1:
+            return cands[0][1]
+        keyed = [info for k10, info in cands if k10 == oid]
+        return keyed[0] if len(keyed) == 1 else None
     for name, stream_idx, target_oid, file_size, alloc_size, file_attrs, ts in files:
         # B1 fix: a non-resident file's $DATA backing is the type-0x40 stream owned by its HOME object
         # (target_oid = dir-entry value+0x08). Resolve from the home tree; keying by the enclosing
@@ -18470,7 +20214,7 @@ def _analyze_dir_extents(f, ps, cs, tr, obj_map, dir_oid, home_cache=None):
             ext_info = type40_map.get((stream_idx, dir_oid))     # self-hosted: backing is in this dir's tree
             if ext_info: source = "local"
         elif target_oid in obj_map:
-            ext_info = _home_streams(target_oid).get(stream_idx)  # resolve from the HOME tree (authoritative)
+            ext_info = _home_pick(target_oid, stream_idx)          # resolve from the HOME tree (authoritative; C04)
             if ext_info: source = "remote"
         # C1: the OBJECT's size wins over the name's cached copy. `files` already does this (the F-1
         # hardening); doing it here makes `dataruns`, `extract` and `export` agree with it, so the recovered
@@ -18502,7 +20246,7 @@ def _analyze_dir_extents(f, ps, cs, tr, obj_map, dir_oid, home_cache=None):
         if _inline is not None and not (ext_info.get("extents") or []):
             results.append({
                 "name": name, "stream_idx": stream_idx, "target_oid": target_oid,
-                "object_ref": _object_ref(target_oid, stream_idx),      # B11: the export index's ObjectRef
+                "object_ref": _object_ref(target_oid, stream_idx),      # B11: the export index's FileRef
                 "file_size": file_size, "alloc_size": alloc_size,
                 "file_attrs": file_attrs, "timestamps": ts,
                 "extents": [], "storage": "resident", "extent_source": source,
@@ -18716,7 +20460,7 @@ def _entry_identity(vd, is_dir, parent_oid):
     """(home_oid, file_id) for a directory entry's value -- the FileRef the change journal uses.
 
     B6: `_walk_dir_tree` left both at 0, so `timestomp` had no identity to correlate on and fell back to
-    the filename for every file. The rules mirror `walk_directory_tree`'s (the CSV's `ObjectRef`):
+    the filename for every file. The rules mirror `walk_directory_tree`'s (the CSV's `FileRef`):
     a NON-RESIDENT entry keeps `file_id` at value+0x00 and, for a FILE, the home-directory backref at
     value+0x08; a RESIDENT file's home is its containing directory and its id is at value+0x80. A
     directory has no home slot -- the journal references it as `own_oid:0`.
@@ -18760,7 +20504,7 @@ def _home_backings(f, ps, cs, tr, obj_map, home, cache):
                 _skip_note("_walk_dir_tree", "a home tree", _e)
         if dup:
             _skip_note("_home_backings", "home 0x%x" % home, ValueError(
-                "%d file id(s) carried by two or more type-0x40 records (first 0x%x): no record is chosen for them"
+                "%d file ordinal(s) carried by two or more type-0x40 records (first 0x%x): no record is chosen for them"
                 % (len(dup), min(dup))))
         cache[home] = m
     return cache[home]
@@ -18882,7 +20626,9 @@ def cmd_timestomp(image, remaining, partition_start):
     produces; LOW otherwise (no current signal reaches it, B4). A count of intrinsic signals never reaches HIGH."""
     # Phase 2: standardized --csv/--json [FILE] (bare = stdout). Pulled out before the command's own parser.
     out_fmt, out_dest, remaining = _extract_output_fmt(remaining, allow=("--csv", "--json"))
-    args = _parse_args(remaining, flags=["--all"], valued=["--min", "--margin-days", "--depth"], max_rest=0)
+    args = _parse_args(remaining, flags=["--all", "-v", "--verbose"], valued=["--min", "--margin-days", "--depth"],
+                       max_rest=0)
+    _ts_verbose = args["v"] or args["verbose"]     # 1.15.0 (parity): -v adds each row's block, every column
     do_json = (out_fmt == "json")
     show_all = args["all"]
     # Phase 3 (§5 timestomp): the default screen view shows HIGH-confidence rows only (the authoritative
@@ -18910,9 +20656,10 @@ def cmd_timestomp(image, remaining, partition_start):
         die("invalid value for --min: '%s' (one of HIGH, MEDIUM, LOW, INFO)" % args["min"])
 
     try:
-        f, ps, cs, tr, roots, obj_map, vmaj, vmin, _ = bootstrap(image, partition_start)
+        f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
     except (ValueError, OSError) as e:
         die(str(e))
+    _not_dismounted_note(f, ps, cs, tr, obj_map, chkp_lcns)       # 1.15.0: a note when the log runs past the checkpoint
 
     try:
         _vinfo, _vinfo_why = volume_information_read(f, ps, cs, tr, obj_map, "timestomp")      # C1-7 / C1-9 (a)
@@ -19010,8 +20757,8 @@ def cmd_timestomp(image, remaining, partition_start):
         # home_oid + file_id) CAN disagree on Created, which NTFS's links cannot. Observed on disk:
         # win11refs8g.raw File ID 0x1e, f6.bin Created 2011 vs f6_link.bin Created 2026 (E59 / FN_LINK_003).
         #
-        # What this signal does NOT establish (MD_TS_RA_008): a later lab measurement called SetFileTime
-        # through one name of a two-name file and found BOTH rows byte-identical across all 84 bytes.
+        # What this signal does NOT establish (MD_TS_RA_008): a later lab measurement set Created (the .NET property
+        # setter; 15.1: the labs never called SetFileTime directly) through one name of a two-name file and found BOTH rows byte-identical across all 84 bytes.
         # The mechanism (K083, driver RefsUpdateFileDupInfo) is TWO LAYERS: the file's OWN RECORD takes the
         # new time at once -- the file has one truth -- while each NAME'S INDEX ENTRY is a lazily refreshed
         # cache that the driver refreshes only for the name that was OPENED. The lab measurement opened both
@@ -19024,7 +20771,7 @@ def cmd_timestomp(image, remaining, partition_start):
         # not tell a reader which name is authentic, and neither must the set of rows we flag.
         hl_groups = _hardlink_groups(files)
         # EVERY name of a diverging group is flagged, not just the older one. Flagging only the older
-        # name would say the newer one is clean, and that is the retracted claim: a SetFileTime through
+        # name would say the newer one is clean, and that is the retracted claim: a time set through
         # one name updates the file's own record for every name at once (MD_TS_RA_008), so that call is not
         # itself the divergence; the divergence is the per-name cache lag above, and being stale names a
         # name nobody opened, not a name nobody forged -- no evidence names one name authentic. The finding the signal supports is about the GROUP -- these
@@ -19100,7 +20847,7 @@ def cmd_timestomp(image, remaining, partition_start):
             if tier == "NONE" and not show_all:
                 continue
             rows.append({
-                # N313 / N314 / B9 (d) (1.14.0): the same keys in every format -- the ObjectRef (a row joined `files`
+                # N313 / N314 / B9 (d) (1.14.0): the same keys in every format -- the FileRef (a row joined `files`
                 # by its path only), both of `files`' axes (the `storage` cell held a directory's OID, or a residency
                 # word in parentheses), the basis the text prints, one tier key
                 "object_ref": (f"0x{r['oid']:x}:0x0" if r.get("oid") else _file_ref(r)) or "",
@@ -19143,6 +20890,10 @@ def cmd_timestomp(image, remaining, partition_start):
                 ["Rows that would have been corroborated by the missing records are reported at a LOWER tier than the "
                  "evidence warrants, so a missing HIGH here is NOT evidence that nothing was stomped."]
                 if journal_truncated else [])
+
+        # the statements, whatever the view and before any document is written: the coverage lines here; `_jlines` were
+        # recorded where they were built (`_usn_journal_report`)
+        _say_lines([_jtxt] + [_l for _l in _jmore if _l not in _jlines], "note", "journal coverage")
 
         def _say_journal(to_file):
             # N407 (1.14.0): the journal statements in every mode -- the no-journal one too, which the CSV and JSON
@@ -19233,6 +20984,8 @@ def cmd_timestomp(image, remaining, partition_start):
                   f"{x['path']}")
             print(f"  {'':<6} signals: {', '.join(sigs) or '(none)'}"
                   + (f"   evidence: {', '.join(x['evidence_ref'])}" if x.get("evidence_ref") else ""))   # N313
+            if _ts_verbose:
+                _print_row_block(x, TIMESTOMP_COLUMNS, keys=_TIMESTOMP_KEYS, indent="         ")
         if not show_all and min_conf == "HIGH" and (counts["MEDIUM"] or counts["LOW"] or counts["INFO"]):
             print()
             # INFO ranks below LOW, so `--min LOW` does not show it; the trailer counted it in the condition and
@@ -19249,8 +21002,10 @@ def cmd_timestomp(image, remaining, partition_start):
         print("                             MACB). No routine cause was observed on the corpus; which name is")
         print("                             authentic is NOT established, and its absence means nothing")
         print("    [HEURISTIC — $SI only, corroborate]")
-        print("      CHANGE_LATE            $SI change-time post-dates created/modified (SetFileTime/PowerShell/.NET")
-        print("                             can't reach change-time) — defeated by a native-API/raw-disk stomp")
+        # 1.15.0 (FEATURES_1.15 section 15.1): the calls the labs made, as run -- no statement about an API no lab traced
+        print("      CHANGE_LATE            $SI change-time post-dates created/modified (the labs' .NET and PowerShell")
+        print("                             time-setting calls left it at the call's moment) — defeated by a tool")
+        print("                             that sets the change time too, or by a raw-disk edit")
         print("      PRE_FORMAT             created before the volume existed")
         print("      CREATE_GT_MODIFY       created after last write")
         print("      ROUND_TIMESTAMPS       created AND modified are whole-second (.0000000) — a tool often sets a")
@@ -19266,14 +21021,20 @@ def cmd_timestomp(image, remaining, partition_start):
     finally:
         f.close()
 
-# U1 (1.14.1): the form of an id typed as `details`' target -- an OID, or a FileRef HomeOID:FileID, 0x-hex (the ordinal also
-# decimal), as `files` prints ObjectRef. Anything else is a path.
+# U1 (1.14.1): the form of an id typed as `details`' target -- an OID, or a FileRef HomeOID:FileOrdinal, 0x-hex (the ordinal also
+# decimal), as `files` prints FileRef. Anything else is a path.
 _ID_TARGET = re.compile(r"^0[xX][0-9a-fA-F]+(?::(?:0[xX][0-9a-fA-F]+|[0-9]+))?$")
 
 
 def _parse_id_ref(id_str):
-    """Parse a `--id HomeOid:FileId` reference (e.g. 0x3069:0x2) into (home_oid, file_id) ints (4.F). Both
+    """Parse a `--id HomeOID:FileOrdinal` reference (e.g. 0x3069:0x2) into (home_oid, file_id) ints (4.F). Both
     parts accept 0x-hex or decimal. Dies on a malformed reference."""
+    _long = re.fullmatch(r"(?:0[xX])?([0-9a-fA-F]{16})([0-9a-fA-F]{16})", id_str)
+    if _long:                               # 1.15.0: the long form Windows prints (WindowsFileId128; fsutil's 32 digits)
+        return int(_long.group(1), 16), int(_long.group(2), 16)
+    if ":" not in id_str and re.fullmatch(r"0[xX][0-9a-fA-F]{17,}", id_str):
+        die(f"--id: {id_str!r} is longer than an OID (16 hexadecimal digits) and is not the long form of a FileRef "
+            f"(32 digits, as WindowsFileId128)")
     if ":" not in id_str:
         # A bare OID is a directory / system object: its own reference is `OID:0` (FileId 0 == the object
         # itself), which is exactly how the change journal identifies a directory. So `--id 0x703` and
@@ -19281,13 +21042,13 @@ def _parse_id_ref(id_str):
         try:
             return int(id_str, 0), 0
         except ValueError:
-            die(f"--id: expected an OID (e.g. 0x703) or a FileRef HomeOID:FileID (e.g. 0x703:0x2e), "
+            die(f"--id: expected an OID (e.g. 0x703) or a FileRef HomeOID:FileOrdinal (e.g. 0x703:0x2e), "
                 f"got {id_str!r}")
     a, b = id_str.split(":", 1)
     try:
         return int(a, 0), int(b, 0)
     except ValueError:
-        die(f"--id: bad reference {id_str!r} — expected HomeOID:FileID (hex or decimal)")
+        die(f"--id: bad reference {id_str!r} — expected HomeOID:FileOrdinal (hex or decimal)")
 
 def _resolve_id_entry(f, ps, cs, tr, obj_map, home_oid, file_id):
     """Resolve the USN 128-bit reference (home_oid, file_id) to its walked entry (with full 'path'), or None.
@@ -19513,27 +21274,27 @@ def _bundle_open(bdir):
         sys.argv += ["--partition-start", str(_bundle_base(man))]       # N350: the source image's
     prov = man.get("provenance", {}) or {}
     inl = man.get("inline_content") or {}
-    print("[%s] METADATA BUNDLE: %s" % (PROG, os.path.abspath(bdir)), file=sys.stderr)
-    print("[%s]   exported %s by %s v%s from %s"
+    _eprint("note", "bundle", "[%s] METADATA BUNDLE: %s" % (PROG, os.path.abspath(bdir)))
+    _eprint("note", "bundle", "[%s]   exported %s by %s v%s from %s"
           % (PROG, prov.get("exported_utc", "?"), prov.get("tool", "?"),
-             prov.get("tool_version", "?"), prov.get("source_path", "?")), file=sys.stderr)
-    print("[%s]   File CONTENT is not in a bundle except what ReFS stores inline: %s stream(s), %s byte(s). "
+             prov.get("tool_version", "?"), prov.get("source_path", "?")))
+    _eprint("note", "bundle", "[%s]   File CONTENT is not in a bundle except what ReFS stores inline: %s stream(s), %s byte(s). "
           "Extent-backed content is absent, and reads of it are refused rather than returned as zeros."
-          % (PROG, inl.get("streams", "?"), inl.get("bytes", "?")), file=sys.stderr)
+          % (PROG, inl.get("streams", "?"), inl.get("bytes", "?")))
     if man.get("carries"):                                                                # I6
-        print("[%s]   It carries: %s." % (PROG, "; ".join(man["carries"])), file=sys.stderr)
+        _eprint("note", "bundle", "[%s]   It carries: %s." % (PROG, "; ".join(man["carries"])))
     for w in (man.get("warnings") or []):
-        print("[%s]   bundle warning: %s: %s" % (PROG, w.get("what"), w.get("reason")), file=sys.stderr)
+        _eprint("note", "bundle", "[%s]   bundle warning: %s: %s" % (PROG, w.get("what"), w.get("reason")))
     if "SourceHolesCover" not in man:
         # N397 / N436: a bundle made before 1.14.0 lists the source image's holes of its metadata pages only
-        print("[%s]   this bundle does not record which bytes of its $J and MLog data came from holes of the source "
-              "image (made before 1.14.0): zeros there are read as written" % PROG, file=sys.stderr)
+        _eprint("note", "bundle", "[%s]   this bundle does not record which bytes of its $J and MLog data came from holes of the source "
+              "image (made before 1.14.0): zeros there are read as written" % PROG)
     if man.get("absent_pages"):
-        print("[%s]   %d page(s) were ALREADY absent when this bundle was made"
-              % (PROG, len(man["absent_pages"])), file=sys.stderr)
+        _eprint("note", "bundle", "[%s]   %d page(s) were ALREADY absent when this bundle was made"
+              % (PROG, len(man["absent_pages"])))
     if missing:
-        print("[%s]   %d artefact(s) could not be placed: %s"
-              % (PROG, len(missing), ", ".join(missing[:3])), file=sys.stderr)
+        _eprint("note", "bundle", "[%s]   %d artefact(s) could not be placed: %s"
+              % (PROG, len(missing), ", ".join(missing[:3])))
 
 
 # N259 (1.14.0): the column is `BlockIndex` since 1.14.0 (`block_lcn` before; both are read, `_mlog_index_key`).
@@ -19737,6 +21498,8 @@ def _bundle_content_caveat():
     """
     if _BUNDLE is None:
         return
+    _say("note", "bundle", "metadata bundle — verdicts below describe the RECORDS. Extent-backed content is not in a "
+                           "bundle; only what ReFS stores inline can be read back.")
     print("  NOTE:         metadata bundle — verdicts below describe the RECORDS. Extent-backed content")
     print("                is not in a bundle; only what ReFS stores inline can be read back.")
 
@@ -20115,10 +21878,11 @@ def _hole_unchecked(why):
     if _HOLE_UNCHECKED:
         return
     _HOLE_UNCHECKED.append(why)
-    print(f"[{PROG}] NOTE: could not check whether the bytes this run read come from holes in the image file ({why}); "
+    _eprint("incomplete", "hole coverage", f"[{PROG}] NOTE: could not check whether the bytes this run read come from holes in the image file ({why}); "
           f"their completeness is not verified, and a range said to read as zeros may be one the image stores as a "
-          f"hole.", file=sys.stderr)
-    _finding("hole coverage", "could not check whether bytes read come from holes in the image file (%s)" % why)
+          f"hole.")
+    _finding("hole coverage", "could not check whether bytes read come from holes in the image file (%s)" % why,
+             said=True)
 
 
 def _image_hole_state(f, ps, cs, start, end):
@@ -20250,16 +22014,15 @@ def content_holes(f, ps, cs, runs, what, stream_size=None):
         if _BUNDLE is not None:
             # Not the same statement as on a raw image. Here the absence is KNOWN, not ambiguous: a
             # metadata bundle never carried extent content, so these zeros are certainly not the file's.
-            print(f"[{PROG}] WARNING: {total} byte(s) of {what} are NOT IN THIS BUNDLE. A metadata bundle "
+            _eprint("finding", "holes", f"[{PROG}] WARNING: {total} byte(s) of {what} are NOT IN THIS BUNDLE. A metadata bundle "
                   f"carries file content only where ReFS stores it inline; extent-backed bytes were never "
                   f"exported. These zeros were not read from the volume — read this stream from the source "
-                  f"image.", file=sys.stderr)
+                  f"image.")
         else:
-            print(f"[{PROG}] WARNING: {total} byte(s) of {what} come from ranges the image stores as HOLES "
+            _eprint("finding", "holes", f"[{PROG}] WARNING: {total} byte(s) of {what} come from ranges the image stores as HOLES "
                   f"and read back as zeros. A sparse image stores a file's own zero content the same way it "
                   f"stores a range never captured, so this does not by itself prove data is missing — and it "
-                  f"does not confirm the zeros are the file's. Corroborate before relying on them.",
-                  file=sys.stderr)
+                  f"does not confirm the zeros are the file's. Corroborate before relying on them.")
     return total
 
 
@@ -20270,9 +22033,9 @@ def _content_hole_summary():
         # equally how the file's OWN zero content is kept, and the tool cannot separate the two. The
         # shipped snapshots sample proves the point: 69,632 bytes of one version read from holes on a
         # perfectly healthy image. Say what is true -- the bytes came from holes -- and no more.
-        print(f"[{PROG}] {len(_CONTENT_HOLES)} output stream(s) drew {n} byte(s) from ranges the image "
+        _eprint("finding", "holes", f"[{PROG}] {len(_CONTENT_HOLES)} output stream(s) drew {n} byte(s) from ranges the image "
               f"stores as holes. Those bytes read back as zeros; whether they are the file's own zeros or "
-              f"a range never captured cannot be told from this image alone.", file=sys.stderr)
+              f"a range never captured cannot be told from this image alone.")
 
 
 # `extract` reports a hole-sourced stream three ways: a note, a `.holes.json` sidecar, and exit 2 -- and
@@ -20346,9 +22109,9 @@ def _bulk_hole_finish(out_dir):
             json.dump(hole_doc(doc), fh, indent=2, ensure_ascii=False)
     except OSError as _e:
         _listed = False
-        print(f"[{PROG}] WARNING: could not write {os.path.join(out_dir, 'holes.json')}: {_e}",
-              file=sys.stderr)
-        _finding("output not written", "%s could not be written" % os.path.join(out_dir, "holes.json"))   # N570
+        _eprint("incomplete", "output not written", f"[{PROG}] WARNING: could not write {os.path.join(out_dir, 'holes.json')}: {_e}")
+        _finding("output not written", "%s could not be written" % os.path.join(out_dir, "holes.json"),   # N570
+                 said=True)
     if _HOLE_REFUSALS:
         # N571: "every other stream was written normally" was false beside a write that failed
         if not _ref_undet:
@@ -20358,31 +22121,31 @@ def _bulk_hole_finish(out_dir):
         else:
             _why = (": %d because their bytes would have come from image holes, %d because their hole coverage "
                     "could not be checked on this host" % (_ref_holes, _ref_undet))
-        print(f"[{PROG}] --refuse-holes: {len(_HOLE_REFUSALS)} output stream(s) were NOT written{_why}; no other "
-              f"stream was withheld.", file=sys.stderr)
+        _eprint("note", "holes", f"[{PROG}] --refuse-holes: {len(_HOLE_REFUSALS)} output stream(s) were NOT written{_why}; no other "
+              f"stream was withheld.")
     rc = 0
     if not _listed:
         # N571 (1.14.0, gate prep): the lines below said "wrote holes.json" after the warning that it could not be
         # written, and the streams were named nowhere; they are named here instead
         if _HOLE_STREAMS:
-            print(f"[{PROG}] {len(_HOLE_STREAMS)} stream(s) drew from holes (holes.json, which would name them, was "
-                  f"not written): " + _first_names(h["what"] for h in _HOLE_STREAMS), file=sys.stderr)
+            _eprint("finding", "holes", f"[{PROG}] {len(_HOLE_STREAMS)} stream(s) drew from holes (holes.json, which would name them, was "
+                  f"not written): " + _first_names(h["what"] for h in _HOLE_STREAMS))
         if _UNDET_STREAMS:
-            print(f"[{PROG}] hole coverage could NOT be determined for {len(_UNDET_STREAMS)} stream(s) on this host "
+            _eprint("finding", "holes", f"[{PROG}] hole coverage could NOT be determined for {len(_UNDET_STREAMS)} stream(s) on this host "
                   f"— they are not known to be clean, only unchecked (holes.json, which would name them, was not "
-                  f"written): " + _first_names(h["what"] for h in _UNDET_STREAMS), file=sys.stderr)
+                  f"written): " + _first_names(h["what"] for h in _UNDET_STREAMS))
         if _HOLE_STREAMS or _UNDET_STREAMS:
             rc = 2
     elif _HOLE_STREAMS:
-        print(f"[{PROG}] wrote {os.path.join(out_dir, 'holes.json')} naming the "
-              f"{len(_HOLE_STREAMS)} stream(s) that drew from holes.", file=sys.stderr)
+        _eprint("count", "", f"[{PROG}] wrote {os.path.join(out_dir, 'holes.json')} naming the "
+              f"{len(_HOLE_STREAMS)} stream(s) that drew from holes.")
         rc = 2
     elif _UNDET_STREAMS:
         # K018 / N208 (decision 23): an unmeasured stream is not a clean one -- exit 2, as `extract` does since 1.14.0
         # (this comment said so of 1.13.1's `extract`, which exited 0 there)
-        print(f"[{PROG}] wrote {os.path.join(out_dir, 'holes.json')}: hole coverage could NOT be "
+        _eprint("incomplete", "hole coverage", f"[{PROG}] wrote {os.path.join(out_dir, 'holes.json')}: hole coverage could NOT be "
               f"determined for {len(_UNDET_STREAMS)} stream(s) on this host — they are not known to be "
-              f"clean, only unchecked.", file=sys.stderr)
+              f"clean, only unchecked.")
         rc = 2
     # C1-6 (1.14.0): this export's records are done -- the next bulk export in the same process starts empty (its
     # holes.json listed both exports' streams)
@@ -20532,6 +22295,9 @@ def get_file_content(f, ps, cs, tr, info, verify_integrity=False, _content_what=
         content_holes(f, ps, cs, _runs, _content_what, stream_size=file_size)
     out = bytes(memoryview(buf)[:file_size])
     meta = {"source": "extents", "size": file_size, "n_extents": len(sorted_exts)}
+    if _content_what:
+        # 1.15.0: the runs marked never written, counted as `extract` counts them (the caller says them)
+        meta["never_written"] = _never_written_census(f, ps, cs, sorted_exts, file_size, _content_what, "content")
     if verify_integrity:                       # A3: branch (A) attached this; branch (B) never did
         meta["integrity"] = _verify_inline_integrity(f, ps, cs, tr, info.get("raw_value", b""))
     # Only ask about holes when the content is entirely zero -- that is the only case where a hole changes
@@ -20554,9 +22320,9 @@ def _efs_said(name, size, alloc):
         tail = (" The ciphertext goes on past them to the end of the allocation (%d B; its clusters: `dataruns`), and "
                 "whether these %d B decrypt on their own is not known%s." % (
                     alloc, size, " (%d is not a multiple of the 16-byte AES block)" % size if size % 16 else ""))
-    print(f"[{PROG}] WARNING: '{name}' is EFS-encrypted (FILE_ATTRIBUTE_ENCRYPTED): the bytes written are CIPHERTEXT, "
+    _eprint("note", "efs", f"[{PROG}] WARNING: '{name}' is EFS-encrypted (FILE_ATTRIBUTE_ENCRYPTED): the bytes written are CIPHERTEXT, "
           f"cut at the logical size ({size} B).{tail} Plaintext needs the user's RSA private key (off the volume; see "
-          f"docs/attributes/EFS.md).", file=sys.stderr)
+          f"docs/attributes/EFS.md).")
 
 
 def _inline_map_undecoded_why(vd):
@@ -20613,8 +22379,9 @@ class _StreamedContent(object):
     `len()` is the planned length; `written` is the length written once `write` has run."""
     _BATCH = 256
 
-    def __init__(self, f, ps, cs, exts, limit, fill=False):
+    def __init__(self, f, ps, cs, exts, limit, fill=False, later=False):
         self.f, self.ps, self.cs, self.exts, self.limit, self.fill = f, ps, cs, exts, limit, fill
+        self.later = later          # 1.15.0 (--later-data): read the clusters of a run marked never written
         self.unread, self.written = [], None
 
     def __len__(self):
@@ -20641,7 +22408,7 @@ class _StreamedContent(object):
                 self._zeros(out, off - pos, sparse)
                 pos = off
             run = min(e["clusters"] * cs, end - off)
-            if _ext_skip_read(e):
+            if _ext_skip_read(e) and not (self.later and _ext_unwritten_allocated(e)):
                 self._zeros(out, run, sparse)
                 pos += run
                 continue
@@ -20705,14 +22472,14 @@ class _StreamedContent(object):
 def cmd_extract(image, remaining, partition_start):
     # `extract` branches on args["refuse_holes"] directly rather than the module global, so a bundle has
     # to be folded in HERE or every branch below would still write zeros it knows are not the file's.
-    args = _parse_args(remaining, flags=["--no-verify-integrity", "--refuse-holes", "--fill-holes"],
+    args = _parse_args(remaining, flags=["--no-verify-integrity", "--refuse-holes", "--fill-holes", "--later-data"],
                        valued=["--oid", "--depth", "--path", "--id", "-o", "--output", "--_into"], max_rest=1)
-    # accept a bare name, an absolute /dir/file path, --path, or --id HomeOid:FileId (symmetric with `details`)
+    # accept a bare name, an absolute /dir/file path, --path, or --id HomeOID:FileOrdinal (symmetric with `details`)
     if _BUNDLE is not None:
         args["refuse_holes"] = True
     id_arg = args["id"]
     filename = args["path"] or (args["_rest"][0] if args["_rest"] else None)
-    # 1.14.2 (the auditor's check of 1.14.1): a target that reads as an id -- an OID, or a FileRef HomeOID:FileID, what
+    # 1.14.2 (the auditor's check of 1.14.1): a target that reads as an id -- an OID, or a FileRef HomeOID:FileOrdinal, what
     # --id takes -- is the id, as `details` reads it since 1.14.1 (U1); 1.14.1 read `extract 0x819:0xd` as name:stream.
     # A name that reads as an id is reached as a path: with its leading slash (/0x819:0xd) or with --path
     if id_arg is None and not args["path"] and filename is not None and _ID_TARGET.match(filename):
@@ -20722,6 +22489,8 @@ def cmd_extract(image, remaining, partition_start):
     # any real tree depth. A full PATH does not use this at all (it resolves directly; see below). `--depth` overrides.
     max_depth = _int_arg(args["depth"], "--depth") if args["depth"] else DEFAULT_DEPTH
     outp = args["o"] or args["output"]
+    if outp == "-":
+        outp = None          # 1.15.0: `-o -` is the standard output, as `-` is for every export (it wrote a file named `-`)
     if outp and os.path.isdir(outp):
         # N643 (1.14.0, RC3b): refused BEFORE anything is written. The check sat in the write itself, after the
         # `<FILE>.holes.json` sidecar, so a refused run left `<DIR>.holes.json` beside the directory.
@@ -20755,8 +22524,8 @@ def cmd_extract(image, remaining, partition_start):
             with _written(path) as _sf:                                           # N534: `.partial`
                 json.dump(hole_doc(doc), _sf, indent=2, ensure_ascii=False)
         except OSError as _e:
-            print(f"[{PROG}] WARNING: could not write {path}: {_e}", file=sys.stderr)
-            _finding("output not written", "%s could not be written" % path)                 # N570: exit 2
+            _eprint("incomplete", "output not written", f"[{PROG}] WARNING: could not write {path}: {_e}")
+            _finding("output not written", "%s could not be written" % path, said=True)      # N570: exit 2
 
     def _emit_checked(data, hb0, ranges=None, size=None, subject=None, undet=False):
         """THE content exit of `cmd_extract`. Returns the process exit code.
@@ -20799,8 +22568,8 @@ def cmd_extract(image, remaining, partition_start):
         if not ranges and not _hb:
             if _und:
                 # decision 23: the examiner must look (exit 2), in one neutral sentence; --refuse-holes refuses
-                print(f"[{PROG}] NOTE: '{_subj}': could not check whether these bytes come from holes in the image "
-                      f"file; their completeness is not verified.", file=sys.stderr)
+                _eprint("incomplete", "hole coverage", f"[{PROG}] NOTE: '{_subj}': could not check whether these bytes come from holes in the image "
+                      f"file; their completeness is not verified.")
             if outp and not (_und and args["refuse_holes"]):
                 # B12 (1.14.0): the sidecar is written for a clean file too ("none": checked, no byte from a hole),
                 # so its absence never has to be read as either; one status vocabulary with the bulk holes.json
@@ -20811,8 +22580,7 @@ def cmd_extract(image, remaining, partition_start):
                              "checked on this host; their completeness is not verified." if _und else
                              "Checked: no byte of this file was read from a range the image stores as a hole.")})
             if _und and args["refuse_holes"]:
-                print(f"[{PROG}] --refuse-holes: hole coverage could not be checked, so nothing written.",
-                      file=sys.stderr)
+                _eprint("note", "holes", f"[{PROG}] --refuse-holes: hole coverage could not be checked, so nothing written.")
                 return 2
             if not _pre:
                 _emit_raw(data)
@@ -20828,25 +22596,25 @@ def cmd_extract(image, remaining, partition_start):
                 _rtxt = ": " + ", ".join(f"{o}-{o + n - 1}" for o, n in ranges[:8])
                 if len(ranges) > 8:
                     _rtxt += f", … ({count_noun(len(ranges), 'range')})"
-            print(f"[{PROG}] NOTE: {_hb} of {count_noun(_sz, 'byte')} of '{_subj}' {_verb} ranges this bundle does not carry, "
+            _eprint("finding", "holes", f"[{PROG}] NOTE: {_hb} of {count_noun(_sz, 'byte')} of '{_subj}' {_verb} ranges this bundle does not carry, "
                   f"which read back as zeros{_rtxt}. A metadata bundle carries file content only where ReFS stores "
                   f"it inline; extent-backed bytes were never exported, so these zeros were not read from the "
-                  f"volume — read this stream from the source image.", file=sys.stderr)
+                  f"volume — read this stream from the source image.")
         elif ranges:
             _rtxt = ", ".join(f"{o}-{o + n - 1}" for o, n in ranges[:8])
             if len(ranges) > 8:
                 _rtxt += f", … ({count_noun(len(ranges), 'range')})"
-            print(f"[{PROG}] NOTE: {_hb} of {count_noun(_sz, 'byte')} of '{_subj}' {_verb} ranges the "
+            _eprint("finding", "holes", f"[{PROG}] NOTE: {_hb} of {count_noun(_sz, 'byte')} of '{_subj}' {_verb} ranges the "
                   f"image stores as holes, which read back as zeros: {_rtxt}. A sparse image stores a file's "
                   f"own zero content the same way it stores a range that was never captured, so this does "
                   f"not by itself mean the data is missing — and does not confirm the zeros are the file's. "
-                  f"Corroborate before relying on them.", file=sys.stderr)
+                  f"Corroborate before relying on them.")
         else:
-            print(f"[{PROG}] NOTE: {_hb} of {count_noun(_sz, 'byte')} of '{_subj}' {_verb} ranges the image "
+            _eprint("finding", "holes", f"[{PROG}] NOTE: {_hb} of {count_noun(_sz, 'byte')} of '{_subj}' {_verb} ranges the image "
                   f"stores as holes, which read back as zeros. A sparse image stores a file's own zero "
                   f"content the same way it stores a range that was never captured, so this does not by "
                   f"itself mean the data is missing — and does not confirm the zeros are the file's. "
-                  f"Corroborate before relying on them.", file=sys.stderr)
+                  f"Corroborate before relying on them.")
         if outp and not args["refuse_holes"]:          # no sidecar beside a file we are not writing
             _sidecar = outp + ".holes.json"
             _doc = {"file": _subj, "size": _sz, "status": "holes_present", "hole_bytes": _hb,
@@ -20866,13 +22634,13 @@ def cmd_extract(image, remaining, partition_start):
                 with _written(_sidecar) as _sf:                                   # N534: `.partial`
                     # K21: the machine forms of every sidecar (`hole_doc`) -- this branch wrote the raw keys
                     json.dump(hole_doc(_doc), _sf, indent=2, ensure_ascii=False)
-                print(f"[{PROG}] wrote {_sidecar} listing those ranges." if ranges else
-                      f"[{PROG}] wrote {_sidecar} recording those bytes.", file=sys.stderr)
+                _eprint("count", "", f"[{PROG}] wrote {_sidecar} listing those ranges." if ranges else
+                      f"[{PROG}] wrote {_sidecar} recording those bytes.")
             except OSError as _e:
-                print(f"[{PROG}] WARNING: could not write {_sidecar}: {_e}", file=sys.stderr)
-                _finding("output not written", "%s could not be written" % _sidecar)         # N570: exit 2
+                _eprint("incomplete", "output not written", f"[{PROG}] WARNING: could not write {_sidecar}: {_e}")
+                _finding("output not written", "%s could not be written" % _sidecar, said=True)   # N570: exit 2
         if args["refuse_holes"]:
-            print(f"[{PROG}] --refuse-holes: nothing written.", file=sys.stderr)
+            _eprint("note", "holes", f"[{PROG}] --refuse-holes: nothing written.")
             return 2
         if not _pre:
             _emit_raw(data)
@@ -20907,16 +22675,15 @@ def cmd_extract(image, remaining, partition_start):
             if data.unread:
                 # N380's warning and recorded skip for a read that failed while streaming (exit 2 at the dispatcher)
                 _o, _e = data.unread[0]
-                print(f"[{PROG}] WARNING: {len(data.unread)} cluster(s) of '{target['name']}' could not be read (the "
+                _eprint("incomplete", "extract", f"[{PROG}] WARNING: {len(data.unread)} cluster(s) of '{target['name']}' could not be read (the "
                       f"first at file offset {_o}: {type(_e).__name__}: {_e}); "
                       + ("they were zero-filled, not read (--fill-holes)." if data.fill else
-                         "the output ends at the first of them (--fill-holes writes zeros for them instead)."),
-                      file=sys.stderr)
+                         "the output ends at the first of them (--fill-holes writes zeros for them instead)."))
                 for _o, _e in data.unread:
                     _skip_note("extract", "a cluster of '%s' at file offset %d" % (target["name"], _o), _e)
-            print(f"[{PROG}] wrote {count_noun(data.written, 'byte')} to {outp}" + (" (%s)" % "; ".join(_into_notes) if _into_notes
+            _eprint("count", "", f"[{PROG}] wrote {count_noun(data.written, 'byte')} to {outp}" + (" (%s)" % "; ".join(_into_notes) if _into_notes
                                                                        else "") if outp else
-                  f"[{PROG}] ({count_noun(data.written, 'byte')} to stdout — add `-o FILE` to save to a file)", file=sys.stderr)
+                  f"[{PROG}] ({count_noun(data.written, 'byte')} to stdout — add `-o FILE` to save to a file)")
             return
         if outp:
             if os.path.isdir(outp):                                  # A2: friendly error, not a traceback
@@ -20931,8 +22698,8 @@ def cmd_extract(image, remaining, partition_start):
                     _pf.close(_ok)
             except OSError as _e:
                 die(f"could not write {outp!r}: {_e}")
-            print(f"[{PROG}] wrote {count_noun(len(data), 'byte')} to {outp}"
-                  + (" (%s)" % "; ".join(_into_notes) if _into_notes else ""), file=sys.stderr)
+            _eprint("count", "", f"[{PROG}] wrote {count_noun(len(data), 'byte')} to {outp}"
+                  + (" (%s)" % "; ".join(_into_notes) if _into_notes else ""))
         else:
             sys.stdout.buffer.write(data)
             # C1: text payload to a TTY -> add a trailing newline so the shell prompt starts on its own line.
@@ -20940,11 +22707,10 @@ def cmd_extract(image, remaining, partition_start):
             if data and sys.stdout.isatty() and not data.endswith(b"\n") and _looks_text(data):
                 sys.stdout.buffer.write(b"\n")
             if data:
-                print(f"[{PROG}] ({count_noun(len(data), 'byte')} to stdout — add `-o FILE` to save to a file)",
-                      file=sys.stderr)
+                _eprint("count", "", f"[{PROG}] ({count_noun(len(data), 'byte')} to stdout — add `-o FILE` to save to a file)")
 
     if not filename and not id_arg:
-        die("extract requires a filename, a /path, or --id HomeOID:FileID")
+        die("extract requires a filename, a /path, or --id HomeOID:FileOrdinal")
 
     stream_name = None
     if filename and ":" in filename:
@@ -20962,11 +22728,11 @@ def cmd_extract(image, remaining, partition_start):
             # 4.F: resolve the file by its (home_oid, file_id) reference to a full path, then extract normally.
             home_oid, file_id = _parse_id_ref(id_arg)
             if file_id == 0:
-                die(f"extract: --id {id_arg} refers to a DIRECTORY (file_id 0) — directories have no content")
+                die(f"extract: --id {id_arg} refers to a DIRECTORY (file ordinal 0) — directories have no content")
             ent = _resolve_id_entry(f, ps, cs, tr, obj_map, home_oid, file_id)
             if ent is None:
                 # N339 (1.14.0): after a recorded skip, not found is not evidence of absence (exit 2)
-                _not_found_exit(f, f"{PROG}: error: extract: no file found for --id {id_arg} (home_oid:file_id)")
+                _not_found_exit(f, f"{PROG}: error: extract: no file found for --id {id_arg} (HomeOID:FileOrdinal)")
             filename = ent["path"]; args["path"] = ent["path"]; start_oid = 0x600
         if start_oid not in obj_map:
             # N427 (Q10): the default start, the root directory, is a required structure; another start OID is the
@@ -21045,15 +22811,15 @@ def cmd_extract(image, remaining, partition_start):
                 content = ads_match.get("content")
                 if content is None:
                     die(f"ADS '{stream_name}' has no extractable content")
-                print(f"Extracting '{target['name']}:{stream_name}' ({count_noun(len(content), 'byte')}):", file=sys.stderr)
+                _eprint("count", "", f"Extracting '{target['name']}:{stream_name}' ({count_noun(len(content), 'byte')}):")
                 return _emit_checked(content, len(_CONTENT_HOLES), size=len(content))
             if ads_match["storage"] == DATA_EXTENTS and ads_match.get("extents"):
                 # E61: a large (>=2 KB) non-resident ADS — content in on-disk extents (type-0x0 record).
                 _hb0 = _hole_mark()                 # N208: both registers
                 buf = _read_vlcn_extents(f, ps, cs, tr, ads_match["extents"], ads_match["stream_size"],
                                          _content_what=f"'{target['name']}:{stream_name}'")
-                print(f"Extracting '{target['name']}:{stream_name}' ({count_noun(len(buf), 'byte')} — an ADS in extents, "
-                      f"{count_noun(len(ads_match['extents']), 'extent')}):", file=sys.stderr)
+                _eprint("count", "", f"Extracting '{target['name']}:{stream_name}' ({count_noun(len(buf), 'byte')} — an ADS in extents, "
+                      f"{count_noun(len(ads_match['extents']), 'extent')}):")
                 if target.get("file_attrs", 0) & 0x4000:
                     _efs_said(f"{target['name']}:{stream_name}", ads_match.get("stream_size", len(buf)),
                               ads_match.get("alloc_size") or 0)                                  # N201
@@ -21099,7 +22865,7 @@ def cmd_extract(image, remaining, partition_start):
             # WE-2 (N491, 1.14.0): a split name whose record holding the data (its type-0x40 backing) was not found --
             # N279's `unknown` in the views. The file is listed; its data is not read: said, a recorded skip (exit 2),
             # never "not found" (exit 1, 1.13.2-dev) nor "empty"
-            _skip_note("extract", "'%s': the record holding its data (the backing of ObjectRef %s) was not found, so "
+            _skip_note("extract", "'%s': the record holding its data (the backing of FileRef %s) was not found, so "
                        "nothing is extracted" % (target["name"], target.get("object_ref", "?")),
                        LookupError("backing not found"))
             return 2
@@ -21108,7 +22874,7 @@ def cmd_extract(image, remaining, partition_start):
             # An empty file whose record was split out of its name row: there are no bytes and no
             # extents, so the correct result is an empty output, not a failure. Reported without
             # the word "resident" because this record does not carry the inline form.
-            print(f"Extracting '{target['name']}' (0 bytes — {_empty_why(target)}):", file=sys.stderr)
+            _eprint("count", "", f"Extracting '{target['name']}' (0 bytes — {_empty_why(target)}):")
             return _emit_checked(b"", len(_CONTENT_HOLES), size=0)
         if target.get("data_residency") == DATA_SPARSE and not target["extents"] and target.get("file_size", 0) > 0:
             # U05 (1.14.0 RC3b, N665): a stream that owns no clusters and that no snapshot shares (`unallocated`) reads as
@@ -21117,24 +22883,24 @@ def cmd_extract(image, remaining, partition_start):
             # and the state is said. Until RC3 nothing was written and the run exited 2: sparse.dat (423,456,789 B) and
             # bigsparse.dat (1,234,567,891 B) on win11refs4gattributestest2.
             _fsz = target["file_size"]
-            print(f"Extracting '{target['name']}' ({count_noun(_fsz, 'byte')} — the stream owns no clusters and no "
-                  f"snapshot shares them (unallocated): every byte reads as zero, written as zeros):", file=sys.stderr)
+            _eprint("count", "", f"Extracting '{target['name']}' ({count_noun(_fsz, 'byte')} — the stream owns no clusters and no "
+                  f"snapshot shares them (unallocated): every byte reads as zero, written as zeros):")
             return _emit_checked(_StreamedContent(f, ps, cs, [], _fsz), _hole_mark(), size=_fsz)
         if target["storage"] == "resident" and not target["extents"]:
             if target.get("file_size", 0) == 0:
                 # "inline form" only when the data IS inline: an embedded record's data can be extent-form (files:
                 # `extents`), and the placement label `storage` is "resident" for every embedded record.
                 _form = ", inline form" if target.get("data_residency") == DATA_INLINE else ""
-                print(f"Extracting '{target['name']}' (0 bytes — {_empty_why(target)}{_form}):", file=sys.stderr)
+                _eprint("count", "", f"Extracting '{target['name']}' (0 bytes — {_empty_why(target)}{_form}):")
                 return _emit_checked(b"", len(_CONTENT_HOLES), size=0)
             # Q7: resident files store their $DATA inline in the directory value — write those bytes.
             content = target.get("resident_content")
             if content is not None:
                 fsz = target.get("file_size", 0)
-                print(f"Extracting '{target['name']}' ({count_noun(len(content), 'byte')} — inline):", file=sys.stderr)
+                _eprint("count", "", f"Extracting '{target['name']}' ({count_noun(len(content), 'byte')} — inline):")
                 if len(content) != fsz:
-                    print(f"[{PROG}] WARNING: inline content is {count_noun(len(content), 'byte')} but the record's size is {fsz} "
-                          f"— verify before relying on the output.", file=sys.stderr)
+                    _eprint("finding", "extract", f"[{PROG}] WARNING: inline content is {count_noun(len(content), 'byte')} but the record's size is {fsz} "
+                          f"— verify before relying on the output.")
                 return _emit_checked(content, len(_CONTENT_HOLES), size=fsz)
             # Q7/CoW: a resident file unmodified since a snapshot keeps its live bytes shared with the newest
             # snapshot (current 0x10028 holder has disk_alloc==0). Recovered via the tested snapshot extractor.
@@ -21149,11 +22915,9 @@ def cmd_extract(image, remaining, partition_start):
                 if _re is not None:
                     cow = _re
                 fsz = target.get("file_size", 0)
-                print(f"Extracting '{target['name']}' ({count_noun(len(cow), 'byte')} — snapshot-shared with the latest snapshot):",
-                      file=sys.stderr)
+                _eprint("count", "", f"Extracting '{target['name']}' ({count_noun(len(cow), 'byte')} — snapshot-shared with the latest snapshot):")
                 if len(cow) != fsz and len(_CONTENT_HOLES) == _hb0[0]:
-                    print(f"[{PROG}] WARNING: recovered {count_noun(len(cow), 'byte')} but $DATA size is {fsz} — verify.",
-                          file=sys.stderr)
+                    _eprint("finding", "extract", f"[{PROG}] WARNING: recovered {count_noun(len(cow), 'byte')} but $DATA size is {fsz} — verify.")
                 return _emit_checked(cow, _hb0, size=fsz)
             # Fell through: the $DATA is not a plain inline stream.
             if target.get("extent_backed"):
@@ -21170,19 +22934,16 @@ def cmd_extract(image, remaining, partition_start):
                     # A REQUESTED file was declined for an evidence reason (not the structural "this
                     # holder form is not supported" defer). Exiting 0 here would leave the caller with a
                     # missing file and a clean status -- the silent-default class in another form.
-                    print(f"[{PROG}] '{target['name']}' was NOT written: the volume does not support "
-                          f"reassembling it (see the warning above). Nothing was fabricated.",
-                          file=sys.stderr)
+                    _eprint("incomplete", "extract", f"[{PROG}] '{target['name']}' was NOT written: the volume does not support "
+                          f"reassembling it (see the warning above). Nothing was fabricated.")
                     return 2
                 if _ic is not None:
                     fsz = target.get("file_size", 0)
-                    print(f"Extracting '{target['name']}' ({count_noun(len(_ic), 'byte')} — extent-backed, inline extent map):",
-                          file=sys.stderr)
+                    _eprint("count", "", f"Extracting '{target['name']}' ({count_noun(len(_ic), 'byte')} — extent-backed, inline extent map):")
                     if target.get("file_attrs", 0) & 0x4000:
                         _efs_said(target["name"], fsz, target.get("alloc_size") or 0)          # N201
                     if len(_ic) != fsz:
-                        print(f"[{PROG}] WARNING: reassembled {count_noun(len(_ic), 'byte')} but $DATA size is {fsz} — verify.",
-                              file=sys.stderr)
+                        _eprint("finding", "extract", f"[{PROG}] WARNING: reassembled {count_noun(len(_ic), 'byte')} but $DATA size is {fsz} — verify.")
                     if not args["no_verify_integrity"]:
                         _ivw = []
                         _iv = _verify_inline_integrity(f, ps, cs, tr, target.get("raw_value", b""), why=_ivw)
@@ -21193,24 +22954,23 @@ def cmd_extract(image, remaining, partition_start):
                 # N390 (1.14.0): a readable volume, a file whose content this branch cannot reassemble: the examiner
                 # must look (exit 2), and the reason is said. 1.13.1 exited 1 and sent the reader to `dataruns`, which
                 # does not decode such a map either (win11refs8gdedup DedupIndex.db: "With decoded extents: 762" of 763)
-                print(f"File '{target['name']}' has its data in extents (not inline) — its $DATA is stored in on-disk "
+                _eprint("note", "extract", f"File '{target['name']}' has its data in extents (not inline) — its $DATA is stored in on-disk "
                       f"extents whose map is held in the directory value ({count_noun(target.get('file_size',0), 'byte')}). "  # N161
-                      f"{_inline_map_undecoded_why(target.get('raw_value', b''))}: nothing was written.",
-                      file=sys.stderr)
+                      f"{_inline_map_undecoded_why(target.get('raw_value', b''))}: nothing was written.")
                 _finding("extract", "'%s': the extent map did not decode; content not written" % target["name"])
                 return 2
             # A CoW'd / snapshotted resident file keeps its live bytes in a 0x10028 holder.
-            print(f"File '{target['name']}' has no extent map, but its $DATA is not a plain inline stream "
+            _eprint("note", "extract", f"File '{target['name']}' has no extent map, but its $DATA is not a plain inline stream "
                   f"({count_noun(target.get('file_size',0), 'byte')}) — for a CoW/snapshotted file use `snapshots --extract`. "
-                  f"Nothing was written.", file=sys.stderr)
+                  f"Nothing was written.")
             _finding("extract", "'%s': $DATA neither inline nor in a decoded extent map" % target["name"])
             return 2                                                       # N390: a readable volume (decision 26)
 
         if not target["extents"]:
             # N390 (1.14.0): exit 2 with the reason (the volume is readable; this file's map is not decoded), not 1
-            print(f"{PROG}: '{target['name']}': no extents decoded for a file whose data is in extents; nothing was "
-                  f"written", file=sys.stderr)
-            _finding("extract", "'%s': no extents decoded" % target["name"])
+            _eprint("incomplete", "extract", f"{PROG}: '{target['name']}': no extents decoded for a file whose data is in extents; nothing was "
+                  f"written")
+            _finding("extract", "'%s': no extents decoded" % target["name"], said=True)
             return 2
 
         # Q6: EFS guard — extracted bytes of an encrypted file are ciphertext, not plaintext.
@@ -21223,10 +22983,10 @@ def cmd_extract(image, remaining, partition_start):
         # refresh on every update, so a hard-link or moved name can carry a stale one. The object's size is
         # what gets extracted.
         if target.get("stale_name_size") is not None:
-            print(f"[{PROG}] NOTE: the name '{target['name']}' caches a stale size "
+            _eprint("note", "extract", f"[{PROG}] NOTE: the name '{target['name']}' caches a stale size "
                   f"{target['stale_name_size']} — the object's own record says "
-                  f"{target.get('file_size', 0)}, which is what is extracted.", file=sys.stderr)
-        print(f"Extracting '{target['name']}' ({count_noun(target.get('file_size',0), 'byte')}):", file=sys.stderr)
+                  f"{target.get('file_size', 0)}, which is what is extracted.")
+        _eprint("count", "", f"Extracting '{target['name']}' ({count_noun(target.get('file_size',0), 'byte')}):")
         if not args["no_verify_integrity"]:
             # A3: this is the branch `big10k.bin` and `small500.bin` actually take. It never called the
             # verifier, so an integrity stream extracted here carried NO checksum statement at all -- the
@@ -21259,8 +23019,14 @@ def cmd_extract(image, remaining, partition_start):
         _unread = []                    # N380: (file offset, the error) for clusters whose read failed
         if _streamed:
             _cut = _image_end_cut(sorted_exts, ps, cs, _img_end)          # N472, RW-7 (a)
+        # 1.15.0 (the lab read-out, intake A345 b): the runs the map marks never written, inside the file's size. They
+        # are written as zeros (what Windows reads); what their clusters hold on the image is counted and said, and
+        # `--later-data` writes those bytes instead (as `export deleted --carve --later-data` does for a remnant).
+        _later = bool(args.get("later_data"))
+        # (with --later-data the write below reads the same clusters and says a failed read itself: said once)
+        _nw = _never_written_census(f, ps, cs, sorted_exts, file_size, target["name"], "extract", quiet=_later)
         for ext in (() if _streamed else sorted_exts):
-            if _ext_skip_read(ext):
+            if _ext_skip_read(ext) and not (_later and _ext_unwritten_allocated(ext)):
                 continue                               # A1: hole or VLCN 0 -> buf stays zero; never read a cluster
             plcn = ext["plcn"]
             for i in range(ext["clusters"]):
@@ -21297,30 +23063,29 @@ def cmd_extract(image, remaining, partition_start):
                 del buf[_first_missing:]
                 written = _first_missing
         if _unread:
-            print(f"[{PROG}] WARNING: {len(_unread)} cluster(s) of '{target['name']}' could not be read (the first at "
+            _eprint("incomplete", "extract", f"[{PROG}] WARNING: {len(_unread)} cluster(s) of '{target['name']}' could not be read (the first at "
                   f"file offset {_unread[0][0]}: {type(_unread[0][1]).__name__}: {_unread[0][1]}); "
                   + ("they were zero-filled, not read (--fill-holes)." if args.get("fill_holes") else
-                     "the output ends at the first of them (--fill-holes writes zeros for them instead)."),
-                  file=sys.stderr)
+                     "the output ends at the first of them (--fill-holes writes zeros for them instead)."))
         if _cut:
             _lost = sum(w - g for _o, g, w in _cut)
             _what = ("were zero-filled, not read" if args.get("fill_holes")
                      else "are NOT in the output: it ends at the last byte this image holds")
-            print(f"[{PROG}] WARNING: the IMAGE ENDS inside '{target['name']}'. {_lost} byte(s) of it are "
+            _eprint("finding", "extract", f"[{PROG}] WARNING: the IMAGE ENDS inside '{target['name']}'. {_lost} byte(s) of it are "
                   f"past the end of this image file ({count_noun(_img_end, 'byte')}) and {_what}: "
                   f"first at file offset {_cut[0][0] + _cut[0][1]}. The extents themselves cover the "
-                  f"declared size — this is a truncated image, NOT a coverage gap or a sparse file.",
-                  file=sys.stderr)
+                  f"declared size — this is a truncated image, NOT a coverage gap or a sparse file.")
             # A11 / audit C1 (1.14.0): through the registered skip path, as every other skip (it appended to the
             # register directly)
             _skip_note("extract", "the bytes of '%s' past the image's end" % target["name"],
                        EOFError("the image ends inside the file"))
         elif _covered < file_size:
-            print(f"[{PROG}] WARNING: extracted {written} of {count_noun(file_size, 'declared byte')} for "
+            _eprint("finding", "extract", f"[{PROG}] WARNING: extracted {written} of {count_noun(file_size, 'declared byte')} for "
                   f"'{target['name']}' — decoded extents cover less than the file size (coverage gap "
-                  f"or a sparse file). Verify before relying on the output.", file=sys.stderr)
-        _out = (_StreamedContent(f, ps, cs, sorted_exts, written, fill=bool(args.get("fill_holes"))) if _streamed
-                else bytes(memoryview(buf)[:file_size]))
+                  f"or a sparse file). Verify before relying on the output.")
+        _out = (_StreamedContent(f, ps, cs, sorted_exts, written, fill=bool(args.get("fill_holes")), later=_later)
+                if _streamed else bytes(memoryview(buf)[:file_size]))
+        _never_written_statement(_nw, target["name"], "extract", later=_later)
         # D13. A hole in the image is NOT evidence that the data is missing. Raw images are stored
         # sparsely -- this corpus is 55 TB apparent / 58 GB allocated, and `cp --sparse=always` alone took
         # one 67 MB sample to 40 MB by turning REAL zero clusters into holes -- so on a sparse-stored image
@@ -21376,11 +23141,14 @@ def _walk_recycle(f, ps, cs, tr, obj_map, dir_oid, sid, depth, out):
     if depth < 0 or dir_oid not in obj_map:
         return
     child_dirs = []; names_here = set(); i_rows = []
+    refs_here = {}                    # 1.15.0 (parity R4): name -> FileRef of every row of this directory
     for kd, vd in walk_bplus(f, ps, cs, tr, obj_map[dir_oid], oid=dir_oid):
         if len(kd) < 4 or le16(kd, 0) != 0x30:
             continue
         name = kd[4:].decode("utf-16-le", errors="replace").rstrip("\x00")
         names_here.add(name)
+        refs_here[name] = (_dir_object_ref(le64(vd, 0x08) if len(vd) >= 0x10 else 0)
+                           if _name_row_attrs(vd) & 0x10000000 else _name_row_object_ref(dir_oid, vd))
         # file_attrs live at value+0x40 in the NON-resident (<=84 B) layout but at value+0x48 in the
         # resident (>84 B) layout — the $I metadata files are RESIDENT, so reading +0x40 for them gets
         # garbage and can wrongly set the directory bit (dropped $I6O4T60.md). Use the right offset.
@@ -21403,6 +23171,7 @@ def _walk_recycle(f, ps, cs, tr, obj_map, dir_oid, sid, depth, out):
         meta = _decode_recycle_i(content)
         r_name = "$R" + name[2:]
         out.append({"sid": sid, "i_name": name, "r_name": r_name,
+                    "i_ref": refs_here.get(name) or None, "r_ref": refs_here.get(r_name) or None,
                     "r_present": r_name in names_here, "meta": meta})
     for child_oid, cname in child_dirs:
         _walk_recycle(f, ps, cs, tr, obj_map, child_oid, sid or cname, depth - 1, out)
@@ -21413,11 +23182,13 @@ def cmd_recyclebin(image, remaining, partition_start):
     $R payload survives. The $I is a small resident file, so its bytes come from the same inline-$DATA path
     as `extract`."""
     out_fmt, out_dest, remaining = _extract_output_fmt(remaining)
-    _parse_args(remaining, max_rest=0)   # reject any stray flag or word
+    _rb_args = _parse_args(remaining, flags=["-v", "--verbose"], max_rest=0)   # reject any stray flag or word
+    verbose = _rb_args["v"] or _rb_args["verbose"]                 # 1.15.0 (parity): -v adds each item's row block
     try:
         f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
     except (ValueError, OSError) as e:
         die(str(e))
+    _not_dismounted_note(f, ps, cs, tr, obj_map, chkp_lcns)       # 1.15.0: a note when the log runs past the checkpoint
     try:
         recycle_oid = None
         if 0x600 in obj_map:
@@ -21436,24 +23207,32 @@ def cmd_recyclebin(image, remaining, partition_start):
         _undet = len(_CONTENT_UNDET) - _hm[1]
         rc = 2 if (_holes or _undet) else 0
         if rc:
-            print(f"[{PROG}] recyclebin: {_holes} $I stream(s) drew bytes from image holes"
+            _eprint("finding", "holes", f"[{PROG}] recyclebin: {_holes} $I stream(s) drew bytes from image holes"
                   + (f" and {_undet} could not be checked for holes" if _undet else "")
-                  + "; their decoded values are not confirmed (exit 2).", file=sys.stderr)
+                  + "; their decoded values are not confirmed (exit 2).")
 
         # N319 (1.14.0): one order for every form -- by deletion time (the text sorted after the records were written,
         # so the CSV / JSON kept the walk's order)
         recs.sort(key=lambda r: (filetime_to_iso(r["meta"]["deletion_time"]) if r["meta"] else ""))
-        if out_fmt:
-            cols = ["sid", "i_file", "r_file", "r_present", "decoded",
-                    "original_path", "deletion_time", "size"]
-            out = [{"sid": r["sid"], "i_file": r["i_name"], "r_file": r["r_name"],
+        # 1.15.0 (parity): ONE row per item, for the three machine formats and for the `-v` block of the text.
+        # R4: the FileRef of the two files of an item. The payload keeps the deleted file's FileRef (a deletion to the
+        # Recycle Bin is a move), so `RFileRef` joins the item with `usn` and `files`.
+        cols = ["sid", "i_file", "i_ref", "r_file", "r_ref", "r_present", "decoded",
+                "original_path", "deletion_time", "size"]
+        _rb_keys = {"sid": "UserSID", "i_file": "IFile", "r_file": "RFile", "r_present": "RFilePresent",
+                    "i_ref": "IFileRef", "r_ref": "RFileRef", "original_path": "OriginalPath"}
+
+        def _rb_rec(r):
+            return {"sid": r["sid"], "i_file": r["i_name"], "i_ref": r.get("i_ref"),
+                    "r_file": r["r_name"], "r_ref": r.get("r_ref"),
                     "r_present": r["r_present"], "decoded": r["meta"] is not None,
                     "original_path": r["meta"]["original_path"] if r["meta"] else None,
                     "deletion_time": filetime_to_iso(r["meta"]["deletion_time"]) if r["meta"] else None,
-                    "size": r["meta"]["size"] if r["meta"] else None} for r in recs]
-            _emit_records(out, cols, out_fmt, out_dest, "recycled items",
-                          keys={"sid": "UserSID", "i_file": "IFile", "r_file": "RFile", "r_present": "RFilePresent",
-                                "original_path": "OriginalPath"}); return rc
+                    "size": r["meta"]["size"] if r["meta"] else None}
+
+        if out_fmt:
+            _emit_records([_rb_rec(r) for r in recs], cols, out_fmt, out_dest, "recycled items", keys=_rb_keys)
+            return rc
 
         print("=" * 78)
         print(f"ReFS $RECYCLE.BIN — deleted-to-recycle-bin items ({_display_image(image)})")   # N275
@@ -21472,19 +23251,51 @@ def cmd_recyclebin(image, remaining, partition_start):
             else:
                 print("    ($I content could not be decoded from a plain inline record)")
             print(f"    Payload ({r['r_name']}): {'present' if r['r_present'] else 'MISSING (metadata only)'}")
+            if r.get("i_ref") or r.get("r_ref"):                                # 1.15.0 (parity R4)
+                print(f"    FileRef:        $I {r.get('i_ref') or '(not read)'}"
+                      + (f", $R {r['r_ref']}" if r.get("r_ref") else ""))
+
         print(f"\n  {len(recs)} recycled item(s).")
         if recs:
             print(f"  Recover the $R payloads with:  forefst {os.path.basename(_src_name(image))} export recyclebin "
                   f"<DIR>")                                                          # N275: the bundle to re-run on
+        if verbose:                 # 1.15.0 (the maintainer, 2026-12-17): nothing to add, and said so
+            print("  -v: this view already shows every column of the CSV; there is no further detail.")
         return rc
     finally:
         f.close()
 
+# 1.15.0 (parity): the CSV columns of `security --files` -- the names of the JSON's `FileMappings` rows, in their order
+SECURITY_FILES_CSV_COLUMNS = ["FileRef", "FullPath", "SecurityId", "FileAttributes", "FileAttributesHex", "IsDirectory",
+                              "OwnerSID"]
+
+
+# 1.15.0 (parity, part 2): the CSV columns of `security` (one row per descriptor) -- the JSON rows' names; and the
+# rows' own keys, each present on every row (R1)
+SECURITY_CSV_COLUMNS = ["SecurityId", "OwnerSID", "GroupSID", "Control", "ControlHex", "Revision", "Size", "DACL",
+                        "SACL", "SDHash", "ComputedHash", "HashValid", "Generation", "KeyHex", "KeyLength",
+                        "ValueLength", "ValueHex", "Note", "Error"]
+_SECURITY_ROW_KEYS = ("security_id", "owner_sid", "group_sid", "control", "revision", "size", "dacl", "sacl",
+                      "sd_hash", "computed_hash", "hash_valid", "generation", "key_hex", "key_len", "value_len",
+                      "value_hex", "note", "error")
+
+
+def _security_file_row(fe, sd_by_id):
+    """1.15.0 (parity): ONE row per file of `security --files`, for the CSV, the JSON's `FileMappings` and the `-v`
+    block of the text: the walk's entry and the owner of its descriptor."""
+    return dict({k: v for k, v in fe.items() if k != "_key"},
+                owner_sid=_sid_display_or_none((sd_by_id.get(fe.get("security_id")) or {}).get("owner")))
+
+
 def cmd_security(image, remaining, partition_start):
-    out_fmt, out_dest, remaining = _extract_output_fmt(remaining, allow=("--json",))
+    out_fmt, out_dest, remaining = _extract_output_fmt(remaining, allow=("--json", "--csv"))
     args = _parse_args(remaining, flags=["-v", "--verbose", "--files", "--audit"], valued=["--sid", "--file"],
                        max_rest=0)
     verbose = args["v"] or args["verbose"]
+    # 1.15.0 (parity): `--csv [FILE]` writes the FILE rows with `--files` / `--file` (the JSON's `FileMappings`), and
+    # without them the DESCRIPTOR rows (the JSON's `SecurityDescriptors`; part 2): `DACL` and `SACL` as JSON text
+    if out_fmt == "csv" and args["audit"]:
+        die("security --audit --csv: the audit is a verdict, not rows; it is in `--audit --json` and in the text")
 
     try:
         f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
@@ -21555,8 +23366,8 @@ def cmd_security(image, remaining, partition_start):
         if out_fmt:
             # N324 (1.14.0): the JSON answers what the text answers -- `--sid` selects the descriptor (every descriptor
             # was written), a table that could not be read in full says so (`Damage`; it was an empty list with
-            # exit 2), the owner and group in `files`' display form (OwnerSid / GroupSid; null when absent), the file
-            # mappings with `files`' names (FullPath, IsDirectory, SecurityId, ObjectRef, OwnerSid)
+            # exit 2), the owner and group in `files`' display form (OwnerSID / GroupSID; null when absent), the file
+            # mappings with `files`' names (FullPath, IsDirectory, SecurityId, FileRef, OwnerSID)
             _sel = [sd for sd in descriptors if sid_filter is None or sd.get("security_id", 0) == sid_filter]
             _dmg = _walk_damage_lines()
             _sds = []
@@ -21568,7 +23379,16 @@ def cmd_security(image, remaining, partition_start):
                 d["owner_sid"] = _sid_display_or_none(sd.get("owner"))
                 d["group_sid"] = _sid_display_or_none(sd.get("group"))
                 d.pop("owner", None); d.pop("group", None)
-                _sds.append(d)
+                # 1.15.0 (parity R1): a row holds every column of the CSV, null where it has no value (a row that did
+                # not decode has no descriptor fields; a decoded one has no `ValueHex`, `Note` or `Error`)
+                # ... in the CSV's column order: the same names in the same order in both formats (as part 1's rows)
+                _row = {}
+                for _c in _SECURITY_ROW_KEYS:
+                    _row[_c] = d.get(_c)
+                    if _c == "control" and d.get("control") is None:
+                        _row["control_hex"] = None
+                _row.update({_k: _v for _k, _v in d.items() if _k not in _row})   # a key the list does not know is kept
+                _sds.append(_row)
             output = {"security_descriptors": _sds, "damage": list(_dmg)}
             if args["files"] or args["file"]:
                 files = _walk_dir_files_with_sid(f, ps, cs, tr, obj_map, 0x600, "", 0, DEFAULT_DEPTH)   # N155
@@ -21577,10 +23397,17 @@ def cmd_security(image, remaining, partition_start):
                     files = [fe for fe in files if fl in fe["name"].lower()]
                 if sid_filter is not None:
                     files = [fe for fe in files if fe.get("security_id") == sid_filter]
-                output["file_mappings"] = [dict({k: v for k, v in fe.items() if k != "_key"},
-                                                owner_sid=_sid_display_or_none(
-                                                    (sd_by_id.get(fe.get("security_id")) or {}).get("owner")))
-                                           for fe in files]
+                output["file_mappings"] = [_security_file_row(fe, sd_by_id) for fe in files]
+            if out_fmt == "csv":
+                if args["files"] or args["file"]:
+                    _emit_csv_rows(output["file_mappings"], SECURITY_FILES_CSV_COLUMNS, out_dest, "files",
+                                   keys={"name": "FullPath"})
+                else:
+                    _emit_csv_rows(_sds, SECURITY_CSV_COLUMNS, out_dest, "security descriptors")
+                _say_beside(list(_dmg), out_dest, "finding" if _walk_damage_all_covered() else "incomplete",
+                            "metadata pages not read, second copy read" if _walk_damage_all_covered()
+                            else "metadata pages not read")
+                return 2 if _dmg else 0
             _emit_json_obj(output, out_dest, count_noun(len(_sds), "security descriptor"), keys={"name": "FullPath"})
             return 2 if _dmg else 0
 
@@ -21644,6 +23471,9 @@ def cmd_security(image, remaining, partition_start):
                     ftype = "DIR" if fe["is_dir"] else "FILE"
                     owner = (sd_by_id[sid].get("owner_name") or "(none)") if sid in sd_by_id else "(unknown)"
                     print(f"  {fe['name']:<40} {ftype:<6} {security_id_text(sid):<26} {owner}")
+                    if verbose:                      # 1.15.0 (parity, part 2): every column of the row, under its name
+                        _print_json_row_block(_security_file_row(fe, sd_by_id), SECURITY_FILES_CSV_COLUMNS,
+                                              keys={"name": "FullPath"}, indent="      ")
                 if verbose:
                     unique_sids = set(fe["security_id"] for fe in files)
                     print(f"\n  Referenced Security Descriptors ({len(unique_sids)} unique):")
@@ -21839,16 +23669,19 @@ def _parse_reparse_index(f, ps, cs, tr, obj_map):
             # and that directory's OID @0x10 (its creation directory, frozen across moves: 881 of 881 relocated reparse
             # files in E67's census); for a directory (a junction, a directory symbolic link), 0 @8 and its OWN OID @0x10.
             # N323 (1.14.0): not the "containing directory". 1.14.2 (item R8 (a)): a directory's row is named as
-            # `files` names the directory -- ObjectRef `<oid>:0x0`, HomeOID / FileID empty -- where 1.14.1 printed
-            # "(none)" with HomeOID its own OID and FileID 0
+            # `files` names the directory -- FileRef `<oid>:0x0`, HomeOID / FileOrdinal empty -- where 1.14.1 printed
+            # "(none)" with HomeOID its own OID and FileOrdinal 0
             _ho, _fi = le64(kd, 16), le64(kd, 8)
             _dir = _fi == 0
             entries.append({
                 "reparse_tag": le32(kd, 4), "tag_name": _tag_name(le32(kd, 4)),
                 "object_ref": (_dir_object_ref(_ho) if _dir else _object_ref(_ho, _fi)) or None,
-                "home_oid": None if _dir else _ho, "file_id": None if _dir else _fi,
+                # 1.15.0 (parity, part 2): a directory's ordinal is 0 (its FileRef is `OID:0x0`: the vocabulary's
+                # rule, as `files` gives it), its HomeOID stays empty; every row gives its key's length (the JSON
+                # had it on a short key only, the CSV not at all)
+                "home_oid": None if _dir else _ho, "file_id": _fi,
                 "marker": le32(kd, 0),
-                "key_hex": kd.hex(), "value_len": len(vd),
+                "key_hex": kd.hex(), "key_len": len(kd), "value_len": len(vd),
             })
         elif len(kd) >= 8:
             reparse_tag = le32(kd, 4) if len(kd) >= 8 else le32(kd, 0)
@@ -22033,7 +23866,7 @@ def _split_snapshot_entry(f, ps, cs, tr, obj_map, dir_oid, vd, full_path, result
 
 
 def _tree_objects(f, ps, cs, tr, obj_map, verify=True):
-    """N146 (1.14.0): {ObjectRef -> set(paths)} of every file and directory the tree of `obj_map` reaches, at any depth
+    """N146 (1.14.0): {FileRef -> set(paths)} of every file and directory the tree of `obj_map` reaches, at any depth
     (a file's `home:ordinal`, `_name_row_object_ref`; a directory's `oid:0x0`), for the checkpoint differential. N248:
     `verify=False` for a map built from ANOTHER checkpoint (build_object_map(register=False)): its root pages are not
     checked against the digests of the copy in use, which describe a different tree. Until 1.14.0 the differential
@@ -22306,7 +24139,7 @@ def _scan_foreign_said(foreign, vsig, log, f=None, ps=0, cs=0, tr=None):
     home, away = _foreign_split(foreign, f, ps, cs, tr) if f is not None else ([], list(foreign))
     if home:
         txt, n = _sig_counts(home)
-        log("  Orphan-page scan: %d earlier ReFS volume%s wrote pages here: the area was formatted again at least %d "
+        _log_said(log, "note", "scan coverage", "  Orphan-page scan: %d earlier ReFS volume%s wrote pages here: the area was formatted again at least %d "
             "time%s (%d metadata page(s) carry another volume's signature at the address they name: %s; this volume's "
             "is %s). They are not this volume's pages, and their rows are not listed (the first at %s); "
             "`deleted --earlier-volumes` lists them."
@@ -22316,7 +24149,7 @@ def _scan_foreign_said(foreign, vsig, log, f=None, ps=0, cs=0, tr=None):
         # not "another volume's signature": a deduplication index's pages carry a value of their own there (A93)
         _where = ("cluster(s) begin" if not any(x[2] for x in away) else
                   "place(s) (a cluster's start, or a 4 KiB step inside a cluster) begin")
-        log("  Orphan-page scan: %d %s with the page signature and carry a signature that is not this "
+        _log_said(log, "note", "scan coverage", "  Orphan-page scan: %d %s with the page signature and carry a signature that is not this "
             "volume's (%s; this volume's is %s) but do not lie at the address they name, so they are not counted as an "
             "earlier volume's: such bytes are a file's content (a deduplication index stores its data in this page "
             "format) or pages written under another layout. They are not read (the first at %s)."
@@ -22335,7 +24168,7 @@ def _scan_own_elsewhere_said(elsewhere, log):
     if not elsewhere:
         return
     elsewhere = sorted(elsewhere)
-    log("  Orphan-page scan: %d cluster(s) begin pages that carry this volume's signature but do not lie at the address "
+    _log_said(log, "note", "scan coverage", "  Orphan-page scan: %d cluster(s) begin pages that carry this volume's signature but do not lie at the address "
         "they name: such bytes are a copy of this volume's pages inside a file's content (an image or a backup of its "
         "metadata) or a page whose address is damaged, not a page the volume wrote there. They are not read (the first "
         "at cluster %s)." % (len(elsewhere), _hx(elsewhere[0])))
@@ -22448,9 +24281,8 @@ def _orphan_magic_unknown_said(scan):
     if scan in _ORPHAN_MAGIC_SAID:
         return
     _ORPHAN_MAGIC_SAID.add(scan)
-    print("[%s] note: deleted %s: the volume's format magic could not be read from its superblock copy, so pages that "
-          "carry another volume's signature are not told apart from this volume's in this scan" % (PROG, scan),
-          file=sys.stderr)
+    _eprint("note", "orphan-page scan", "[%s] note: deleted %s: the volume's format magic could not be read from its superblock copy, so pages that "
+          "carry another volume's signature are not told apart from this volume's in this scan" % (PROG, scan))
 
 
 _ORPHAN_MAGIC_SAID = set()     # WC-6: the orphan-page scans that said the volume's format magic is not known (a view)
@@ -22491,13 +24323,14 @@ def _scan_for_deleted_entries(f, ps, cs, tr, current_plcns, search_name=None, ma
     _nu, _fu = _scan_unread_said(_failed, "deleted --scan-pages: orphan-page scan")                          # A8
     _car = _bundle_scan_carried(f, ps, cs, max_clusters, "deleted --scan-pages: orphan-page scan")           # RC-2
     _hc = _scan_hole_clusters(f, ps, cs, max_clusters) if _car is None else None                             # WC-2
-    _wprint("  Orphan-page scan: " + _scan_coverage_note(max_clusters, vol_clusters, bounded, held, _nu, _fu, _car, _hc))
+    _log_said(_wprint, "note", "scan coverage",
+              "  Orphan-page scan: " + _scan_coverage_note(max_clusters, vol_clusters, bounded, held, _nu, _fu, _car, _hc))
     _scan_foreign_said(_foreign, _vsig, _wprint, f, ps, cs, tr)                                                    # N197
     _scan_own_elsewhere_said(_elsewhere, print)                                                                 # N474
-    print(f"  Found {orphan_count} orphaned MSB+ leaf pages")
+    _log_said(print, "count", "", f"  Found {orphan_count} orphaned MSB+ leaf pages")
     _aw = _slack_aside_text(aside)                                                                              # RW-9
     if _aw:
-        _wprint(f"  Rows {_aw}")
+        _log_said(_wprint, "note", "scan coverage", f"  Rows {_aw}")
     if stats is not None:
         stats["set_aside_scan_pages"] = dict(aside)
     return found
@@ -22545,6 +24378,34 @@ def _row_span_end(page, off, ko, kl, vo, vl):
     return off + rsz if ext <= rsz <= ext + 8 and off + rsz <= len(page) else 0
 
 
+def _row_not_whole(page, off, vo, end, listed):
+    """1.15.0 (the `deleted` break's WHOLENESS CHECK; the lab read-out of 2026-12-16, A351): a row found in free space
+    carries no checksum, so nothing proves it whole. Two things can be seen, and each says that part of the row's
+    bytes are not the row's:
+    - another row the page lists begins inside this row's span (the page reused that place);
+    - a run of 80 zero bytes or more begins exactly at a 4 KiB block start of the page inside the span, the byte
+      before it not zero (on the two 64 KiB lab images each of the three contents that were labelled EXACT and were
+      not the file's had it; why those 80 bytes are zero is not known). A row whose own bytes are zeros across the
+      block start does not match: the byte before is zero too (0 of 17,298 live rows on six images).
+    Returns None for a row that passes, else (kind, offset in the row's VALUE, length): kind 'listed row' (the
+    length 0) or 'zeros'. The offset is negative when the place lies in the row's header or key. `listed`: the
+    offsets of the rows the page lists, SORTED (the row's own offset among them is not "inside" it)."""
+    if not end:
+        return None
+    _i = bisect.bisect_right(listed, off)
+    if _i < len(listed) and listed[_i] < end:
+        return ("listed row", listed[_i] - (off + vo), 0)
+    b = (off | 0xFFF) + 1                       # the first 4 KiB block start after the row's first byte
+    while b + 80 <= end:
+        if page[b - 1] and not any(page[b:b + 80]):
+            n = 80
+            while b + n < end and not page[b + n]:
+                n += 1
+            return ("zeros", b - (off + vo), n)
+        b += 0x1000
+    return None
+
+
 def _scan_page_slack(page, plcn, tag, listed=False, aside=None):
     """Recover deleted directory entries from B+-tree node SLACK. ReFS deletion
     (`CmsBPlusTable::DeleteFromIndex` -> `MarkIndexEntryDeleted`) removes the row's slot from the offset array and marks
@@ -22583,6 +24444,7 @@ def _scan_page_slack(page, plcn, tag, listed=False, aside=None):
             if aa + 2 > len(page):
                 break
             live.add(thoff + le16(page, aa))
+    _listed_sorted = sorted(live)                       # 1.15.0: for the wholeness check (`_row_not_whole`)
     # N129: the spans of the listed rows; C45: the value length of an index node's listed (separator) rows
     covered = bytearray((len(page) >> 2) + 1)          # one flag per 4-byte step: inside a known row
     sep_vl = set()
@@ -22593,7 +24455,11 @@ def _scan_page_slack(page, plcn, tag, listed=False, aside=None):
         end = _row_span_end(page, ro, _ko, _kl, _vo, _vl)
         if end:
             covered[(ro >> 2) + 1:(end + 3) >> 2] = b"\x01" * max(0, ((end + 3) >> 2) - (ro >> 2) - 1)
-        if inner and _ko == 0x10 and ro + _ko + 2 <= len(page) and le16(page, ro + _ko) == 0x30:
+        # 1.15.0 (the lab read-out of 2026-12-16, intake A345 a): every row an index node lists is a separator, the
+        # leftmost child included, which has no key: its value is a page reference too. Until 1.15.0 the length was
+        # learnt from the keyed rows only, so on a node whose one listed row is the keyless one nothing was learnt and
+        # the older separator rows in its free space were listed as files (three on the lab: `a0:`, `b01/`, `b03/`).
+        if inner and _vl:
             sep_vl.add(_vl)
     if aside is None:
         aside = collections.Counter()
@@ -22636,6 +24502,12 @@ def _scan_page_slack(page, plcn, tag, listed=False, aside=None):
             "medium" if (_sane_filetime(ct) or _sane_filetime(mt)) else "partial")
         out.append(e)
         end = _row_span_end(page, off, ko, kl, vo, vl)
+        # 1.15.0: the wholeness check, on the span the row's own size gives (else on its key and value) -- for a
+        # row in free space and for a row an OLD page still lists alike (the review of group 2, F2: an old page's
+        # bytes can be written over as any freed page's)
+        _nw = _row_not_whole(page, off, vo, end or (off + max(ko + kl, vo + vl)), _listed_sorted)
+        if _nw:
+            e["not_whole"] = _nw
         if end:                                    # N129: the accepted row's own bytes are not read again
             covered[(off >> 2) + 1:(end + 3) >> 2] = b"\x01" * max(0, ((end + 3) >> 2) - (off >> 2) - 1)
     return out
@@ -22663,6 +24535,7 @@ def _scan_page_slack_t40(page):
             if aa + 2 > len(page):
                 break
             live.add(thoff + le16(page, aa))
+    _listed_sorted = sorted(live)
     for off in range(thoff, len(page) - 16, 4):
         if off in live:
             continue
@@ -22680,7 +24553,10 @@ def _scan_page_slack_t40(page):
         if len(kd) < 0x18 or le16(kd, 0) != 0x40:
             continue
         out.append({"file_id": le64(kd, 0x08), "parent_oid": le64(kd, 0x10),
-                    "vd": bytes(page[off + vo:off + vo + vl])})
+                    "vd": bytes(page[off + vo:off + vo + vl]),
+                    # 1.15.0: the wholeness check of the backing row (`_row_not_whole`)
+                    "not_whole": _row_not_whole(page, off, vo, _row_span_end(page, off, ko, kl, vo, vl)
+                                                or (off + max(ko + kl, vo + vl)), _listed_sorted)})
     return out
 
 def _scan_trash_table(f, ps, cs, tr, obj_map):
@@ -22688,10 +24564,10 @@ def _scan_trash_table(f, ps, cs, tr, obj_map):
     `_REFS_FILE_REFERENCE` {u64 +0x00, u64 +0x08} that `CmsTrashTable::AddFileTable` reparents the object's table
     under; the file and the directory delete paths build it from the object's `+0xF8` / `+0x100` (read twice:
     26100.9444, and 26100.8115 / Insider 29574 independently; 17134 queues files only, `AddStreamTable`). So its
-    ObjectRef is `<+0x08>:<+0x00>`: a file's `<directory>:<ordinal>` (3 of 3 corpus deletions, each against the file's
+    FileRef is `<+0x08>:<+0x00>`: a file's `<directory>:<ordinal>` (3 of 3 corpus deletions, each against the file's
     journal rows or the name row that made it), a directory's `<oid>:0x0` (`RefsDeleteFile` sends {0, oid} down the
     directory path; no directory seen in a Trash table). A key of another length, or with +0x08 = 0, is no reference:
-    no ObjectRef, the raw key. 1.14.0-dev wrote `<+0x08>:0x0` -- a file's DIRECTORY."""
+    no FileRef, the raw key. 1.14.0-dev wrote `<+0x08>:0x0` -- a file's DIRECTORY."""
     if 0xD not in obj_map: return []
     entries = []
     for kd, vd in walk_bplus(f, ps, cs, tr, obj_map[0xD], oid=0xD):
@@ -22763,7 +24639,7 @@ def find_orphan_objects(f, ps, cs, tr, obj_map, referenced_oids, log_fn=None):
 
 class _LiveIndex(dict):
     """The live tree's identities (`_build_live_identity`): the dict itself is {(name, create_time) -> set(directory
-    OIDs holding that name row)}; `refs` is {ObjectRef -> [(directory OID, name, (created, modified, changed,
+    OIDs holding that name row)}; `refs` is {FileRef -> [(directory OID, name, (created, modified, changed,
     accessed))]} -- a file's `home:ordinal` (`_name_row_object_ref`) or a directory's `oid:0x0` -- and `times` is
     {(name, create_time) -> [the four times of each live row of that identity]}."""
 
@@ -22795,7 +24671,7 @@ def _dates_against(row_times, live_times):
 
 
 def _build_live_identity(f, ps, cs, tr, obj_map):
-    """Map every LIVE type-0x30 row to its identities (`_LiveIndex`): name + creation time, and the ObjectRef the row
+    """Map every LIVE type-0x30 row to its identities (`_LiveIndex`): name + creation time, and the FileRef the row
     gives (B8).
 
     Walks the FULL object map (not depth-limited from root), so it is the authoritative "does a live file with
@@ -22824,7 +24700,7 @@ def _build_live_identity(f, ps, cs, tr, obj_map):
 
 
 def _journal_ref_lookup(f, ps, cs, tr, obj_map):
-    """B8 (1.14.0): the ObjectRef the change journal records for an EMBEDDED remnant. An embedded name row holds no
+    """B8 (1.14.0): the FileRef the change journal records for an EMBEDDED remnant. An embedded name row holds no
     home directory -- its home is the directory whose table holds it, and a page's free space can hold another
     directory's rows (N467) -- but it holds its LastUsn (value+0x68, the `$J` byte offset of the file's newest record
     when the row was written) and its UsnJournalId (+0x70). Returns lookup(vd, name) -> 'home:ordinal' when `$J`
@@ -22873,20 +24749,23 @@ def _journal_ref_lookup(f, ps, cs, tr, obj_map):
 
 # B8 + decision 49 (1.14.0): what a remnant entry is -- one field, `status`, the same word in the text, the CSV/JSON
 # `Status` column, the export index and the recovery log. "deleted" needs the file's own identity, read and live
-# nowhere; where the row records none that can be checked, "deleted, or renamed" (nothing decides).
+# nowhere; where the row records none that can be checked, "deleted or renamed" (nothing decides).
 _ST_DELETED = "deleted"
-_ST_DELETED_OR_RENAMED = "deleted, or renamed"
-_ST_RENAMED = "renamed"
+# 1.15.0 (the `deleted` break, decisions D3 / D5 of 2026-12-17): `deleted or renamed` loses its comma; `renamed` is
+# `live under another name or place` -- the same file is live and its name or its directory is not this row's (a
+# rename, a move, or one of several names removed: the row cannot tell which)
+_ST_DELETED_OR_RENAMED = "deleted or renamed"
+_ST_ELSEWHERE = "live under another name or place"
 _ST_OTHER_CTIME = "same file, other creation time"
 _ST_PRESENT = "still present"
-# where the ObjectRef was read: the row itself, the journal record its LastUsn points to, or (embedded rows only) the
-# directory whose page holds it + the row's ordinal, confirmed only by a live file of that ObjectRef AND creation time
+# where the FileRef was read: the row itself, the journal record its LastUsn points to, or (embedded rows only) the
+# directory whose page holds it + the row's ordinal, confirmed only by a live file of that FileRef AND creation time
 _ID_SOURCE_WORDS = {"row": "the row", "journal": "the change journal",
                     "page": "page owner + ordinal, same creation time"}
 
 
 def _remnant_identity(e, journal, plausible):
-    """(ObjectRef, source) a remnant records (`_ID_SOURCE_WORDS`), or ('', ''). A directory row: its own OID
+    """(FileRef, source) a remnant records (`_ID_SOURCE_WORDS`), or ('', ''). A directory row: its own OID
     (value+0x08). A split file row: home + ordinal (value+0x08, +0x00), both read from the row. An embedded file row:
     the journal's record (`_journal_ref_lookup`), else its page owner + ordinal (value+0x80) -- a candidate only.
     A row whose two timestamps are both outside the plausibility window (`partial`) gives none from its own fields:
@@ -22925,21 +24804,21 @@ def _classify_remnants(raw, live, oid_paths, obj_map, journal=None):
     - `still present`: a live row has this name AND creation time; `dates` = 'same' when the four times equal a live
       row's of that identity (a copy of the current entry), else 'differ' (an earlier version), `dates_differ` naming
       the times that differ (`_dates_against`; Q-B 1.14.0: a `renamed` / `same file, other creation time` entry gets
-      both too, against its identity's live rows, and every live-file entry its live files' ObjectRefs, `live_refs`,
+      both too, against its identity's live rows, and every live-file entry its live files' FileRefs, `live_refs`,
       for `_live_map_check`); `former_location`
       when the page the row was found in is not a directory the live file is in. RW-1 (wave D's close): a copy whose
-      identity is READ (from the row or the journal) and is not the ObjectRef of any live row of that name and
+      identity is READ (from the row or the journal) and is not the FileRef of any live row of that name and
       creation time is another object's row -- a file deleted and a new one made with the same name and times
       (`robocopy /MOV`, a tree copy that keeps times, a safe-save): such copies form their own entry, decided below
       by that identity, with `same_name_time_live` / `same_name_time_paths` naming the live object(s) it is not;
-    - else the ObjectRef the row records (`_remnant_identity`) names a live file or directory: `renamed` (live under
+    - else the FileRef the row records (`_remnant_identity`) names a live file or directory: `renamed` (live under
       another name: a rename, a move with a new name, or a removed hard-link name read alike) or `same file, other
       creation time` (live under this name; its creation time was set after this row was written); `live_paths`;
     - else, with an identity read from the row or the journal, live nowhere: `deleted` (OIDs and FileIds are never
       re-used, E66);
-    - else `deleted, or renamed`: the row records no identity that can be checked.
+    - else `deleted or renamed`: the row records no identity that can be checked.
 
-    `live` is `_build_live_identity`'s index (a plain {(name, ctime): dirs} map is accepted: no ObjectRef evidence).
+    `live` is `_build_live_identity`'s index (a plain {(name, ctime): dirs} map is accepted: no FileRef evidence).
     `oid_paths` is the OID -> path map or a function that builds it: it is read only when a path is needed."""
     _pm = {}
 
@@ -22954,7 +24833,7 @@ def _classify_remnants(raw, live, oid_paths, obj_map, journal=None):
     plausible = lambda o: bool(o) and (o in known or 0x600 <= o <= max_oid)    # noqa: E731
     # K22 (1.14.0): an unresolved directory has `_usn_resolve_path`'s label (`<unlinked 0x..>`, ...), not a bare OID
     path_of = lambda d, n: _join_path(_usn_resolve_path(d, _paths(), obj_map) or ("0x%x" % d), n)     # noqa: E731
-    # RW-1: the ObjectRefs of the live rows of each (name, creation time); without ObjectRef evidence (a plain map)
+    # RW-1: the FileRefs of the live rows of each (name, creation time); without FileRef evidence (a plain map)
     # nothing is split
     byid = {}
     for _ref, _hits in refs.items():
@@ -22964,17 +24843,25 @@ def _classify_remnants(raw, live, oid_paths, obj_map, journal=None):
     for x in raw:
         if "owning_path" not in x:
             oto = x.get("owning_table_oid", 0)
-            x["owning_path"] = _paths().get(oto, "") if oto in _paths() else (
-                "$DELETED/DIR_OID_0x%x" % oto if oto else "")
+            # 1.15.0: a directory that is not on the volume now has no path (it had the made-up
+            # `$DELETED/DIR_OID_0x..`): its id is the page's table (`owning_table_oid`, FoundInTable)
+            x["owning_path"] = _paths().get(oto, "") if oto in _paths() else ""
+            if oto and oto not in _paths():
+                x.setdefault("parent_deleted", True)
         _k = (x["name"], x.get("create_time", 0))
         other = ""
         if _k in live and byid.get(_k):
             _ref, _src = _remnant_identity(x, journal, plausible)
             if _ref and _src in ("row", "journal") and _ref not in byid[_k]:
                 other = _ref                    # RW-1: another object's row, its own entry
-        groups.setdefault(_k + (bool(x.get("is_dir")), other), []).append(x)
+        # 1.15.0 (D5; the lab read-out, A345 e: the old row of a moved file read "still present"): a row of a live
+        # file's name and creation time, found in a page of a directory the live file is NOT in, is its own entry --
+        # `live under another name or place`; the rows found in a directory the file is in stay `still present`
+        elsewhere = bool(_k in live and not other and live[_k] and x.get("owning_table_oid")
+                         and x["owning_table_oid"] not in live[_k])
+        groups.setdefault(_k + (bool(x.get("is_dir")), other, elsewhere), []).append(x)
     out = []
-    for (name, ct, _isd, other), cp in groups.items():
+    for (name, ct, _isd, other, elsewhere), cp in groups.items():
         e = cp[0]
         for x in cp:
             if len(x.get("vd") or b"") > len(e.get("vd") or b""):
@@ -22984,8 +24871,13 @@ def _classify_remnants(raw, live, oid_paths, obj_map, journal=None):
                         "times": _row_times(x), "value_len": len(x.get("vd") or b""), "shown": x is e} for x in cp]
         e["copies_differ"] = ("" if len(cp) == 1 else "no" if len({x.get("vd") for x in cp}) == 1 else
                               "dates" if len({_row_times(x) for x in cp}) > 1 else "other bytes")
-        e["all_owning_paths"] = sorted({x["owning_path"] or ("0x%x" % x["owning_table_oid"] if
-                                                             x.get("owning_table_oid") else "") for x in cp} - {""})
+        e["all_owning_paths"] = sorted({x["owning_path"] for x in cp} - {""})
+        if e["all_owning_paths"] and not e.get("owning_path"):
+            # 1.15.0 (the review of group 2, F5): the SHOWN row lies in a directory that has no path while another
+            # copy lies in one that has: the list begins with an empty place, so that its first element is the shown
+            # row's (whose table, cluster and offset the row gives) and not another copy's directory
+            e["all_owning_paths"] = [""] + e["all_owning_paths"]
+        e["all_owning_tables"] = sorted({x.get("owning_table_oid", 0) for x in cp} - {0})    # 1.15.0: the count's base
         for k in ("status", "dates", "dates_differ", "former_location", "live_paths", "identity_ref", "identity_source",
                   "live_create_time", "same_name_time_live", "same_name_time_paths", "live_refs"):
             e.pop(k, None)
@@ -22994,7 +24886,7 @@ def _classify_remnants(raw, live, oid_paths, obj_map, journal=None):
             e["same_name_time_paths"] = sorted({path_of(d, name) for d in live[(name, ct)]})
         if (name, ct) in live and not other:
             dirs = live[(name, ct)]
-            e["status"] = _ST_PRESENT
+            e["status"] = _ST_ELSEWHERE if elsewhere else _ST_PRESENT
             _lt = times.get((name, ct), ())
             e["dates"], e["dates_differ"] = _dates_against(_row_times(e), _lt)
             e["live_refs"] = sorted(byid.get((name, ct)) or ())      # Q-B: the live file(s) whose clusters are "its own"
@@ -23027,7 +24919,7 @@ def _classify_remnants(raw, live, oid_paths, obj_map, journal=None):
                 e["status"] = _ST_OTHER_CTIME
                 e["live_create_time"] = same[0][2][0]
             else:
-                e["status"] = _ST_RENAMED
+                e["status"] = _ST_ELSEWHERE
             # Q-B (1.14.0): as a STILL PRESENT entry, a copy of the live record or an earlier version of it, by the four
             # times against the identity's live rows (the times that differ named); and the live file's identity
             e["dates"], e["dates_differ"] = _dates_against(_row_times(e), [h[2] for h in hits])
@@ -23071,9 +24963,12 @@ def _slack_recover(f, ps, cs, tr, roots, obj_map, max_scan, log, scan_orphans=Tr
     live_plcns = set()
     aside = collections.Counter()     # N129, C45: what the row scan set aside by structure, said below
     t40_slack = {}    # (file_id, parent_oid) -> [backing value bytes]  (deleted non-res files' extent maps)
+    _t40_nw = {}      # 1.15.0: id(backing value bytes) -> its wholeness check's answer, when it does not pass
     def _ingest_t40(data):
         for r in _scan_page_slack_t40(data):
             t40_slack.setdefault((r["file_id"], r["parent_oid"]), []).append(r["vd"])
+            if r.get("not_whole"):
+                _t40_nw[id(r["vd"])] = r["not_whole"]
     _unread_live = []                 # A8: (head, exception) of each live page the loop could not read
     for head, plcns in ptc:
         live_plcns.add(head)
@@ -23099,7 +24994,11 @@ def _slack_recover(f, ps, cs, tr, roots, obj_map, max_scan, log, scan_orphans=Tr
             pct = int(100 * done / total) // 10 * 10
             if pct > _pstate[0]:
                 _pstate[0] = pct
-                log(f"    ... {pct}% ({done}/{count_noun(total, 'cluster')})")
+                # (beside an export the report is not printed: the scan's progress goes to stderr, hidden by -q)
+                if isinstance(sys.stdout, _NoReport):
+                    _eprint("progress", "", f"[{PROG}] orphan-page scan ... {pct}% ({done}/{count_noun(total, 'cluster')})")
+                else:
+                    log(f"    ... {pct}% ({done}/{count_noun(total, 'cluster')})")
 
         _failed, _foreign, _elsewhere = [], [], []                                # A8, N197, N474
         _vsig = volume_format_magic(f, ps, cs, "deleted --full", "pages carrying another volume's signature are not told apart from this volume's in the orphan-page scan")
@@ -23118,7 +25017,8 @@ def _slack_recover(f, ps, cs, tr, roots, obj_map, max_scan, log, scan_orphans=Tr
         _nu, _fu = _scan_unread_said(_failed, "deleted: orphan-page scan")                       # A8
         _car = _bundle_scan_carried(f, ps, cs, end_cl, "deleted: orphan-page scan")             # RC-2
         _hc = _scan_hole_clusters(f, ps, cs, end_cl) if _car is None else None                 # WC-2
-        log("  Orphan-page scan: " + _scan_coverage_note(end_cl, vol_clusters, bounded, held, _nu, _fu, _car, _hc))
+        _log_said(log, "note", "scan coverage",
+                  "  Orphan-page scan: " + _scan_coverage_note(end_cl, vol_clusters, bounded, held, _nu, _fu, _car, _hc))
         _scan_foreign_said(_foreign, _vsig, log, f, ps, cs, tr)                             # N197, C3-1
         _scan_own_elsewhere_said(_elsewhere, log)                                            # N474
         if stats is not None:
@@ -23154,7 +25054,7 @@ def _slack_recover(f, ps, cs, tr, roots, obj_map, max_scan, log, scan_orphans=Tr
         elif oto in oid_paths:
             e["owning_path"] = oid_paths[oto]                  # Q6: live parent directory (resolved path)
         else:                                                   # Feature A: parent directory is itself deleted
-            e["owning_path"] = f"$DELETED/DIR_OID_0x{oto:x}"
+            e["owning_path"] = ""              # 1.15.0: no made-up path (it was `$DELETED/DIR_OID_0x..`)
             e["parent_deleted"] = True
             e["parent_name_candidates"] = sorted(_parent_names.get(oto, ()))
     # What each row IS (deleted, renamed, a copy of a live entry ...) is decided by `_classify_remnants` (B8, decision
@@ -23193,6 +25093,8 @@ def _slack_recover(f, ps, cs, tr, roots, obj_map, max_scan, log, scan_orphans=Tr
             if _inl is not None and len(_inl) == nsize:
                 e["t40_backing"] = bvd
                 e["t40_inline"] = bytes(_inl)
+                if id(bvd) in _t40_nw:
+                    e["t40_not_whole"] = _t40_nw[id(bvd)]
                 joined_inline += 1
                 _joined_names.add(e.get("name") or "")
                 break
@@ -23201,7 +25103,8 @@ def _slack_recover(f, ps, cs, tr, roots, obj_map, max_scan, log, scan_orphans=Tr
         _skip_note("deleted: slack scan", "%d live page(s) that could not be read, the first at PLCN %s"
                    % (len(_unread_live), _hx(_unread_live[0][0])), _unread_live[0][1])
     _nu = len(_unread_live)
-    log((f"  Scanned {len(ptc) - _nu} of {count_noun(len(ptc), 'live page')}" if _nu else f"  Scanned {count_noun(len(ptc), 'live page')}")
+    _log_said(log, "note", "scan coverage",
+              (f"  Scanned {len(ptc) - _nu} of {count_noun(len(ptc), 'live page')}" if _nu else f"  Scanned {count_noun(len(ptc), 'live page')}")
         + (f" + {count_noun(orphans, 'orphan page')}" if scan_orphans
            else " (orphan-page scan skipped — add --full to also scan the freed pages of older deletions)")
         + " with recoverable slack rows"
@@ -23214,7 +25117,7 @@ def _slack_recover(f, ps, cs, tr, roots, obj_map, max_scan, log, scan_orphans=Tr
     if stats is not None:
         stats["set_aside"] = dict(aside)
     if scan_orphans and stats and stats.get("bounded"):
-        log(f"  WARNING: the orphan-page scan was bounded by --max-scan "
+        _log_said(log, "incomplete", "orphan-page scan", f"  WARNING: the orphan-page scan was bounded by --max-scan "
             f"({stats['scanned_clusters']} of {count_noun(stats['total_clusters'], 'cluster')}). This run is INCOMPLETE — "
             f"drop --max-scan to scan the whole volume.")
     return entries
@@ -24228,8 +26131,8 @@ _SPECIALS_BY_NAME = {t[0]: t for t in SPECIALS_TYPES}
 
 
 def _object_key(r):
-    """N277 (1.14.0): the object a walk row names -- a directory by its own OID, a file by its FileRef (HomeOID:FileID,
-    the ObjectRef `files` gives) -- so a count of objects counts a file with several names once. A row with no identity
+    """N277 (1.14.0): the object a walk row names -- a directory by its own OID, a file by its FileRef (HomeOID:FileOrdinal,
+    the FileRef `files` gives) -- so a count of objects counts a file with several names once. A row with no identity
     is its own object."""
     if r.get("is_dir"):
         return ("dir", r.get("oid") or id(r))
@@ -24248,7 +26151,7 @@ def _specials_path(r):
 
 def _specials_print_type(typ, files):
     """Print the type-specific list for one special type; returns the row count. N292 (1.14.0): each row leads with the
-    object's ObjectRef (`files`' first column), so a row joins the other outputs."""
+    object's FileRef (`files`' first column), so a row joins the other outputs."""
     pred = _SPECIALS_BY_NAME[typ][2]
     _ref = lambda r: (f"0x{r['oid']:x}:0x0" if r.get("oid") else _file_ref(r)) or "(none)"      # noqa: E731
     rows = [r for r in files if pred(r)]
@@ -24269,8 +26172,8 @@ def _specials_print_type(typ, files):
         # One row per STREAM, not per host, and each says where its bytes are: an ADS at or above 2 KiB is
         # extent-backed, and printing only the name invites the reader to assume the content is inline.
         # PLAN 10.2 B2 (1.14.0): what the two coded columns are
-        print("  OBJECTREF = the host file's reference (HomeOID:FileID); RESIDENCY = where the stream's bytes are")
-        print(f"  {'OBJECTREF':<16} {'STREAM':<26} {'RESIDENCY':<14} HOST FILE")
+        print("  FILEREF = the host file's reference (HomeOID:FileOrdinal); RESIDENCY = where the stream's bytes are")
+        print(f"  {'FILEREF':<16} {'STREAM':<26} {'RESIDENCY':<14} HOST FILE")
         for r in rows:
             st = r.get("ads_storage") or {}
             for nm in r.get("ads_list") or []:             # N293: not the ';'-joined string split again
@@ -24279,25 +26182,25 @@ def _specials_print_type(typ, files):
                     print(f"  {_ref(r):<16} {nm:<26} {st.get(nm, DATA_UNKNOWN).split(' (')[0]:<14} {_specials_path(r)}")
         print("\n  Extract one:  forefst IMG export ads \"<file>:<stream>\"")
     elif typ in ("reparse", "wsl"):
-        print(f"  {'OBJECTREF':<16} {'TAG':<40} {'TARGET':<40} PATH")
+        print(f"  {'FILEREF':<16} {'TAG':<40} {'TARGET':<40} PATH")
         for r in rows:
             tag = reparse_tag_str(r.get("reparse_tag_value", 0)) if r.get("reparse_tag_value") else ""
             print(f"  {_ref(r):<16} {tag:<40} {(r.get('reparse_target') or ''):<40} {_specials_path(r)}")
     elif typ == "sparse":
-        print(f"  {'OBJECTREF':<16} {'LOGICAL':>14} {'ALLOCATED':>14} {'SAVED':>14}  PATH")
+        print(f"  {'FILEREF':<16} {'LOGICAL':>14} {'ALLOCATED':>14} {'SAVED':>14}  PATH")
         for r in rows:
             fs = r.get("file_size", 0); al = r.get("allocated_size") or 0
             saved = fs - al if fs > al else 0
             print(f"  {_ref(r):<16} {fs:>14} {al:>14} {saved:>14}  {_specials_path(r)}")
         print("\n  Extent/run map:  forefst IMG dataruns <path>")
     elif typ == "snapshot":
-        print(f"  {'OBJECTREF':<16} {'SNAPSHOTS':>9}  PATH")
+        print(f"  {'FILEREF':<16} {'SNAPSHOTS':>9}  PATH")
         for r in rows:
             print(f"  {_ref(r):<16} {r.get('snapshot_count', 0):>9}  {_specials_path(r)}")
         print("\n  Extract versions:  forefst IMG export snapshots <dir>")
     else:  # encrypted / compressed / integrity / ea -- the path. (N292: the owner the encrypted list promised was read
-        # from a key no walk sets, so it was never printed; `files` gives the owner, OwnerSid, of every file)
-        print(f"  {'OBJECTREF':<16} PATH")
+        # from a key no walk sets, so it was never printed; `files` gives the owner, OwnerSID, of every file)
+        print(f"  {'FILEREF':<16} PATH")
         for r in rows:
             print(f"  {_ref(r):<16} {_specials_path(r)}")
     return len(rows)
@@ -24306,14 +26209,14 @@ def _specials_print_type(typ, files):
 # one row per stream per name, as the text lists them), `files`' identity and path, and each type's facts in their own
 # columns (the catch-all `detail` held the ';'-joined stream names, the reparse target -- the tag only when there was
 # none -- or 'logical=.. allocated=..')
-SPECIALS_COLUMNS = ["Type", "ObjectRef", "FullPath", "IsDirectory", "Stream", "StreamSize", "DataResidency",
+SPECIALS_COLUMNS = ["Type", "FileRef", "FullPath", "IsDirectory", "Stream", "StreamSize", "DataResidency",
                     "ReparseTag", "ReparseTagHex", "ReparseTarget", "HardLinkCount", "HardLinkNames", "FileSize",
                     "AllocatedSize", "SnapshotCount"]
 
 
 def _special_records(r, typ):
     """The rows of one special-attribute entry (N292): `SPECIALS_COLUMNS`, the type's own facts filled."""
-    base = {"Type": typ, "ObjectRef": (f"0x{r['oid']:x}:0x0" if r.get("oid") else _file_ref(r)),
+    base = {"Type": typ, "FileRef": (f"0x{r['oid']:x}:0x0" if r.get("oid") else _file_ref(r)),
             "FullPath": _specials_path(r), "IsDirectory": bool(r.get("is_dir"))}
     if typ == "ads":
         st = r.get("ads_storage") or {}
@@ -24336,7 +26239,8 @@ def cmd_specials(image, remaining, partition_start):
     `specials <type>` = that type's list; `specials all` = every type sectioned. --csv/--json/--jsonl [FILE]
     for machine output."""
     out_fmt, out_dest, remaining = _extract_output_fmt(remaining)
-    args = _parse_args(remaining, max_rest=1)
+    args = _parse_args(remaining, flags=["-v", "--verbose"], max_rest=1)
+    verbose = args["v"] or args["verbose"]         # 1.15.0 (parity): with a type, -v adds each row's block
     sub = args["_rest"][0].lower() if args["_rest"] else None
     if sub is not None and sub != "all" and sub not in _SPECIALS_BY_NAME:
         die(f"specials: unknown type {sub!r}. Types: {', '.join(t[0] for t in SPECIALS_TYPES)} (or 'all')")
@@ -24344,6 +26248,7 @@ def cmd_specials(image, remaining, partition_start):
         f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
     except (ValueError, OSError) as e:
         die(str(e))
+    _not_dismounted_note(f, ps, cs, tr, obj_map, chkp_lcns)       # 1.15.0: a note when the log runs past the checkpoint
     try:
         results = walk_directory_tree(f, ps, cs, tr, obj_map, 0x600, DEFAULT_DEPTH, True)
         # Run every specials predicate over the SAME full object set `files --filter` sees (files AND
@@ -24367,7 +26272,10 @@ def cmd_specials(image, remaining, partition_start):
             return 0
         if out_fmt:
             types = [t[0] for t in SPECIALS_TYPES] if sub == "all" else [sub]
-            recs = [x for t in types for r in objs if _SPECIALS_BY_NAME[t][2](r) for x in _special_records(r, t)]
+            # 1.15.0 (parity R1): every row holds the 15 columns, in the CSV's order -- a JSON row held only its
+            # type's (`ads`: 7 keys), so the same name was present in the CSV and absent, not null, in the JSON
+            recs = [{c: x.get(c, "") for c in SPECIALS_COLUMNS}
+                    for t in types for r in objs if _SPECIALS_BY_NAME[t][2](r) for x in _special_records(r, t)]
             _emit_records(recs, SPECIALS_COLUMNS, out_fmt, out_dest, "special-attribute entries")
             return 0
         if sub is None:                       # summary
@@ -24386,11 +26294,25 @@ def cmd_specials(image, remaining, partition_start):
             print("  (per-type counts OVERLAP — one object can be several types at once, so the")
             print("   rows above sum to more than this de-duplicated total.)")
             print("  Deep ops: reparse --index · snapshots --extract · dataruns · export ads \"file:stream\"")
+            if verbose:
+                # 1.15.0 (the review of group 1): -v with no type was accepted and said nothing
+                print("  -v: the counts have no further detail; with a type (`specials ads -v`) -v lists every "
+                      "column of each row.")
             return 0
         for typ in ([t[0] for t in SPECIALS_TYPES] if sub == "all" else [sub]):
             print(f"\n── {typ}  ({count_noun(counts[typ], 'object')}, {count_noun(_on[typ][1], 'name')}) — "
                   f"{_SPECIALS_BY_NAME[typ][1]} ──")                                            # N596
             _specials_print_type(typ, objs)
+            if verbose:
+                # 1.15.0 (parity, part 2): every column of each row, under its name -- the rows the CSV writes
+                _vrows = [{c: x.get(c, "") for c in SPECIALS_COLUMNS}
+                          for r in objs if _SPECIALS_BY_NAME[typ][2](r) for x in _special_records(r, typ)]
+                if _vrows:
+                    print("\n  Each row, every column:")
+                for _i, _vr in enumerate(_vrows):
+                    if _i:
+                        print()
+                    _print_row_block(_vr, SPECIALS_COLUMNS, indent="    ", skip_empty=True)
         return 0
     finally:
         f.close()
@@ -24400,12 +26322,21 @@ def cmd_ads(image, remaining, partition_start):
     path; no duplicate logic). Supports --csv/--json/--jsonl [FILE]; extract with `export ads "<file>:<stream>"`."""
     return cmd_specials(image, ["ads"] + list(remaining), partition_start)
 
+# 1.15.0 (parity): the CSV columns of `reparse --index` and `reparse` -- the JSON rows' names, in their order
+REPARSE_INDEX_CSV_COLUMNS = ["ReparseTag", "ReparseTagHex", "FileRef", "HomeOID", "FileOrdinal", "Marker", "KeyHex",
+                             "KeyLength", "ValueLength"]
+REPARSE_CSV_COLUMNS = ["FileRef", "FullPath", "IsDirectory", "FileAttributes", "FileAttributesHex", "ReparseTag",
+                       "ReparseTagHex", "ReparseTarget", "ReparseData", "WSLEAs"]
+
+
 def cmd_reparse(image, remaining, partition_start):
     # N147 (1.14.0): `--json [FILE]` as the help gives it -- the FILE was a stray word, ignored, and the JSON went to
     # the screen
-    _jfmt, _jdest, remaining = _extract_output_fmt(remaining, allow=("--json",))
+    # 1.15.0 (parity): `--csv [FILE]` -- the rows the JSON holds, under the same names
+    _jfmt, _jdest, remaining = _extract_output_fmt(remaining, allow=("--json", "--csv"))
     args = _parse_args(remaining, flags=["-v", "--verbose", "--index"], valued=["--tag", "--file"], max_rest=0)
-    args["json"] = _jfmt is not None
+    args["json"] = _jfmt == "json"
+    _as_csv = _jfmt == "csv"
     verbose = args["v"] or args["verbose"]
     tag_filter = _int_arg(args["tag"], "--tag", 0) if args["tag"] else None
 
@@ -24413,12 +26344,13 @@ def cmd_reparse(image, remaining, partition_start):
         f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
     except (ValueError, OSError) as e:
         die(str(e))
+    _not_dismounted_note(f, ps, cs, tr, obj_map, chkp_lcns)       # 1.15.0: a note when the log runs past the checkpoint
 
     try:
         if args["index"]:
             _dmg = _walk_damage_count()
             entries, error, (_used, _bad) = _parse_reparse_index(f, ps, cs, tr, obj_map)
-            if error: print(f"NOTE: {error}", file=sys.stderr)
+            if error: _eprint("note", "reparse index", f"NOTE: {error}")
             # N358 (Q11): no row read is "not determined", not "0 / (no entries)", when the Object Table was read in
             # part and holds neither copy, or (one table down) the copy read recorded a page it could not read.
             # 1.14.2 (item R8 (b)): the copy read is 0x541 when 0x540 could not be read (`reparse_index_walk`)
@@ -24429,10 +26361,18 @@ def cmd_reparse(image, remaining, partition_start):
             _copy_note = ("read from OID 0x541, the second copy: OID 0x540 could not be read" if _used == 0x541
                           else None)
             if tag_filter: entries = [e for e in entries if e.get("reparse_tag") == tag_filter]
+            if _as_csv:
+                if _undet and not error:
+                    _eprint("note", "reparse index", f"NOTE: the Reparse Point Index: not determined: {_undet}")
+                _emit_csv_rows([] if _undet else [{k: v for k, v in e.items() if k != "tag_name"} for e in entries],
+                               REPARSE_INDEX_CSV_COLUMNS, _jdest, "reparse index rows")
+                if _copy_note:
+                    _say_beside(["Reparse Point Index: " + _copy_note], _jdest)
+                return 2 if _undet else 0
             if args["json"]:
                 # N358: null (not []) when not determined -- the statement is on stderr
                 if _undet and not error:
-                    print(f"NOTE: the Reparse Point Index: not determined: {_undet}", file=sys.stderr)
+                    _eprint("note", "reparse index", f"NOTE: the Reparse Point Index: not determined: {_undet}")
                 # N553 (c): the tag once -- `ReparseTag` (its name, or the word in hex) and `ReparseTagHex`; the
                 # text's `tag_name` is not written beside them
                 _jo = {"reparse_index": None if _undet else
@@ -24466,9 +26406,12 @@ def cmd_reparse(image, remaining, partition_start):
                 if verbose:
                     print("\n  Detailed entries:")
                     for e in entries:
-                        # N323 (1.14.0): the key's file reference as `files` writes it (HomeOID:FileID)
-                        print(f"    Tag={_hx(e.get('reparse_tag', 0))} ObjectRef={e.get('object_ref') or '(none)'} "
+                        # N323 (1.14.0): the key's file reference as `files` writes it (HomeOID:FileOrdinal)
+                        print(f"    Tag={_hx(e.get('reparse_tag', 0))} FileRef={e.get('object_ref') or '(none)'} "
                               f"Key={e.get('key_hex', '')}")
+                        # 1.15.0 (parity, part 2): every column of the row, under its name
+                        _print_json_row_block({k: v for k, v in e.items() if k != "tag_name"},
+                                              REPARSE_INDEX_CSV_COLUMNS, indent="      ")
             elif not _undet:
                 print("  (no entries)")
             return 2 if _undet else 0
@@ -24519,30 +26462,38 @@ def cmd_reparse(image, remaining, partition_start):
             results = [fe for fe in results
                        if (fe.get("reparse_data") and fe["reparse_data"].get("tag") == tag_filter)
                        or fe.get("reparse_tag_value") == tag_filter]
-        if args["json"]:
-            # N322 (1.14.0): each reparse point under `files`' names -- its ObjectRef and FullPath (the path was under
+        def _rp_row(fe):
+            """1.15.0 (parity): ONE row per reparse point, for the CSV, the JSON and the `-v` block of the text."""
+            _rd = dict(fe.get("reparse_data") or {}) or None
+            if _rd:
+                _rd.pop("tag", None)
+                _rd.pop("tag_name", None)     # N553 (c): the tag is `ReparseTag` / `ReparseTagHex`, written once
+                if isinstance(_rd.get("flags"), int):     # E2 close (review S3): a symlink's flags, names + hex
+                    _rd["flags"], _rd["flags_hex"] = flag_cells(_rd["flags"], _SYMLINK_FLAGS)
+            _rt = fe.get("reparse_tag_value") or ((fe.get("reparse_data") or {}).get("tag") or 0)
+            return {"FileRef": fe.get("_ref") or None, "FullPath": fe["name"],
+                    "IsDirectory": bool(fe.get("is_dir")),
+                    # K14 A (Q-A answered A1): each word twice, the names and the hex
+                    "FileAttributes": flag_cells(fe.get("file_attrs"), FILE_ATTR_FLAGS)[0] or None,
+                    "FileAttributesHex": flag_cells(fe.get("file_attrs"), FILE_ATTR_FLAGS)[1] or None,
+                    "ReparseTag": reparse_tag_cells(_rt)[0] or None,
+                    "ReparseTagHex": reparse_tag_cells(_rt)[1] or None,
+                    "ReparseTarget": fe.get("reparse_target") or None,
+                    "ReparseData": _rd or None,               # (renamed and formed where the JSON is written)
+                    "WSLEAs": fe.get("wsl_eas") or None}
+
+        if args["json"] or _as_csv:
+            # N322 (1.14.0): each reparse point under `files`' names -- its FileRef and FullPath (the path was under
             # `name`, with no identity, so 508 names could not be grouped into their objects), the tag once as its name
             # (it was an integer, twice: `reparse_data.tag` and `reparse_tag_value`), the attribute names; and the text's
             # counts in `Summary`
-            _pts = []
-            for fe in results:
-                _rd = dict(fe.get("reparse_data") or {}) or None
-                if _rd:
-                    _rd.pop("tag", None)
-                    _rd.pop("tag_name", None)     # N553 (c): the tag is `ReparseTag` / `ReparseTagHex`, written once
-                    if isinstance(_rd.get("flags"), int):     # E2 close (review S3): a symlink's flags, names + hex
-                        _rd["flags"], _rd["flags_hex"] = flag_cells(_rd["flags"], _SYMLINK_FLAGS)
-                _rt = fe.get("reparse_tag_value") or ((fe.get("reparse_data") or {}).get("tag") or 0)
-                _pts.append({"ObjectRef": fe.get("_ref") or None, "FullPath": fe["name"],
-                             "IsDirectory": bool(fe.get("is_dir")),
-                             # K14 A (Q-A answered A1): each word twice, the names and the hex
-                             "FileAttributes": flag_cells(fe.get("file_attrs"), FILE_ATTR_FLAGS)[0] or None,
-                             "FileAttributesHex": flag_cells(fe.get("file_attrs"), FILE_ATTR_FLAGS)[1] or None,
-                             "ReparseTag": reparse_tag_cells(_rt)[0] or None,
-                             "ReparseTagHex": reparse_tag_cells(_rt)[1] or None,
-                             "ReparseTarget": fe.get("reparse_target") or None,
-                             "ReparseData": _rd or None,               # (renamed and formed where the JSON is written)
-                             "WSLEAs": fe.get("wsl_eas") or None})
+            _pts = [_rp_row(fe) for fe in results]
+            if _as_csv:
+                _emit_csv_rows(_pts, REPARSE_CSV_COLUMNS, _jdest, "reparse points")
+                _say_beside(["Reparse points: %s, %s; listed: %d." % (
+                    count_noun(len(all_files), "name"), count_noun(len({fe["_key"] for fe in all_files}), "object"),
+                    len(results))], _jdest)
+                return 0
             _emit_json_obj({"Summary": {"ReparsePointNames": len(all_files),
                                         "ReparsePointObjects": len({fe["_key"] for fe in all_files}),
                                         "Listed": len(results)},
@@ -24597,6 +26548,8 @@ def cmd_reparse(image, remaining, partition_start):
                     if "uid" in wsl: print(f"      UID:  {wsl['uid']}")
                     if "gid" in wsl: print(f"      GID:  {wsl['gid']}")
                     if "dev" in wsl: print(f"      Dev:  {wsl['dev'][0]}:{wsl['dev'][1]}")
+                if verbose:                          # 1.15.0 (parity, part 2): every column of the row, under its name
+                    _print_json_row_block(_rp_row(entry), REPARSE_CSV_COLUMNS, indent="    ")
                 print()
         elif args["file"]:
             print(f"\n  No files matching '{args['file']}'")
@@ -24620,47 +26573,136 @@ def cmd_reparse(image, remaining, partition_start):
 # ── Deleted-file recoverability (view verdict) + `export deleted` writer ──────────────────────────
 # What content a remnant holds (C7, N270, N471, decision 49 point 5; 1.14.0: the E87 words inline / extents, no bare
 # "resident"; a 0-byte inline row is "empty", not a full file; a directory row holds no file data)
+# 1.15.0 (the `deleted` break): what `export deleted` can give of an entry's content is ONE word, `Content` (best
+# first: exact / best-effort / none / not-applicable, `_CONTENT_OF`), and one sentence in fixed words, `ContentReason`
+# (these labels). They replace `Recoverability` (a sentence) and `Reliability` (a second word that was a function of
+# the grade). `deleted -v` and the recovery log print the same word and sentence; the one-line view keeps its
+# column words (the new text view is 1.15.2's).
 _RECOVER_LABEL = {
-    "recoverable_inline": "content inline: the {n} B this remnant holds (`export deleted` writes them as they are)",
-    "empty":              "empty: the row declares 0 B inline, so there is nothing to write",
+    "recoverable_inline": "the {n} B the row holds, written as they are; the row passed the wholeness check",
     # N165 (1.14.0): a split file's data inline in its type-0x40 backing, the backing found in slack and joined
-    "backing_inline":     ("content inline in the file's type-0x40 backing (found in slack, joined by file id + home "
-                           "+ size): the {n} B it holds (`export deleted` writes them as they are)"),
-    "empty_symlink":      ("empty: the row declares 0 B inline -- a symbolic link, whose target is not recovered "
-                           "from the remnant"),
-    "extent_backed":      "metadata + carve (the data is in extents whose map survives; `export deleted --carve`)",
-    "metadata_only":      "metadata only (the file's data is not in this remnant)",
+    "backing_inline":     ("the {n} B held in the file's type-0x40 backing (found in slack, joined to the row by file "
+                           "ordinal + home + size), written as they are; the backing passed the wholeness check"),
+    # 1.15.0 (the lab read-out, A351): the bytes are in the row, but part of them is not the file's
+    "inline_not_whole":   ("the row holds the bytes, but {z} of them (at offset {x}) read as zeros at a block boundary "
+                           "of its page: they are not the file's"),
+    "empty":              "the row declares 0 B: there is no content",
+    "empty_symlink":      "the row declares 0 B: a symbolic link, whose target is not recovered from the row",
+    # 1.15.0 (D4; the lab read-out, A345 c): where the clusters the row names are now is part of the reason
+    "extent_backed":      "the row names the clusters that held the data; {where}",
+    # 1.15.0 (the shared-clusters rule, the maintainer 2026-12-19): every cluster is in class O (`_LiveClusterIndex.
+    # place`): another live file holds it at another offset, or a file of another size, or a system file
+    "extent_in_live":     ("the row names the clusters that held the data; all of them are in other live files' extents "
+                           "now ({files}), at another offset or in a file of another size: the bytes there are those "
+                           "files'; they are this file's too only if a range was cloned from it (the maps do not tell)"),
+    # Q1 (the maintainer 2026-12-18): a row whose clusters are all in live files' extents and whose map stores a
+    # checksum for every cluster read: the checksums decide (`_q1_checksums`)
+    "extent_crc_match":   "the row names the clusters that held the data; {crc}; {where}",
+    "extent_crc_differ":  "the row names the clusters that held the data; {crc}: those bytes are not this file's; {where}",
+    # option B (the maintainer 2026-12-19, `shared_rule/DECISION_S_OTHER_TIME.md`): every cluster is in class O or in
+    # class S with a holder of another modification time; `Content` none, the clauses name the holders
+    "extent_in_live_shared": "the row names the clusters that held the data; {where}",
+    "metadata_only":      "only the description of the file was found",
     # B6 (1.14.0): an extent map survives and the carve plan makes no carve from it -- the reason is the plan's
-    "map_not_carveable":  "metadata only: the file's extent map survives, but no carve is made ({why})",
+    "map_not_carveable":  "the location of the data was found, but no carve is made: {why}",
+    "map_unwritten":      "the location of the data was found, but it held no written data ({why})",
     # WC-3 (decision 48): the file is live, so this version's map is not carved; Q-B (1.14.0): followed by where the
     # map's clusters are now (`_live_map_where`): the live file's, another live file's, none, or a mix
-    "live_file_map":      "metadata + extent map, not carved: {why}",
+    "live_file_map":      "not carved: {why}",
     # Decision 50 (1.14.0): the file is live, so the bytes an earlier row of it holds inline are not written -- the
     # live file's content is the current one; on the public sample and lab314_main all 735 such rows held the live
     # file's bytes again (D2_evidence/results.txt). The earlier versions of a file are planned work (the versioning).
-    "live_file_inline":   ("metadata + {n} B inline, not written: the same file is live (`extract` gives its current "
-                           "content), and an earlier row's bytes are not given as a version of it"),
-    "directory":          "directory entry (a directory holds no file data)",
-    "content_zero_or_absent": ("content zero or absent (indistinguishable in the remnant) — the $DATA "
-                               "descriptor survives and declares {n}, and that region reads "
-                               "as zeros: the file held zeros, or the deletion took the bytes"),
-    "fragment_only":      "name only (the row has no value bytes)",
+    "live_file_inline":   ("not written: the same file is live (`extract` gives its current content); this earlier row "
+                           "holds {n} B, and an earlier row's bytes are not given as a version of it"),
+    "directory":          "a directory holds no file data",
+    # (the two explanations stay in the sentence: the row cannot tell them apart, and a sentence that named one
+    # would state it as a fact -- test_patch_1_10_3.py)
+    "content_zero_or_absent": ("the row says {n} were stored in it, and that place now reads as zeros: the file "
+                               "held zeros, or the deletion took the bytes (indistinguishable in the row)"),
+    "fragment_only":      "only the name was found: the row has no value bytes",
 }
+_CONTENT_OF = {"recoverable_inline": "exact", "inline_not_whole": "best-effort", "extent_backed": "best-effort",
+               "extent_in_live": "none", "metadata_only": "none", "map_not_carveable": "none",
+               "content_zero_or_absent": "none", "fragment_only": "none", "live_file_map": "none",
+               "live_file_inline": "none", "directory": "not-applicable", "empty": "not-applicable",
+               "empty_symlink": "not-applicable"}
+_T40_CARVE_NOTE = " [the extent map is that of a type-0x40 backing found in slack]"
+
+
+def _content_words(rc):
+    """`Content -- ContentReason` of a verdict (`_deleted_recoverability`'s code and sentence), for the text views."""
+    return "%s -- %s" % (_CONTENT_OF.get(rc[0], "none"), rc[1])
+
+
+def _where_words(chk, files=False):
+    """1.15.0 (D4): where the clusters a deleted row names are now, from `_live_map_check`'s answer (None: not
+    checked) -- the second half of an `extent_backed` reason. What the check could not read is said with it.
+    1.15.0 (the shared-clusters rule): one clause per class present, in the order S, N, F, O (`_LiveClusterIndex.place`);
+    a row whose clusters are all free keeps its one sentence."""
+    if not chk or chk.get("refuse") or not chk.get("clusters"):
+        return "whether live files' extents hold them now was not checked"
+    if chk.get("shared") or chk.get("nw"):
+        return _class_words(chk)
+    live = chk["other"] + chk["same"] + chk["live_other"]
+    gaps = (["the files of %s could not be read" % count_noun(chk["unread"], "object")] if chk.get("unread") else []) + (
+        ["the extents of %s were not decoded" % count_noun(chk["undecoded"], "live stream")] if chk.get("undecoded")
+        else []) + (["%s of the live files could not be read" % count_noun(chk["unread_pages"], "page")]
+                    if chk.get("unread_pages") else [])
+    tail = (" (not checked: %s)" % "; ".join(gaps)) if gaps else ""
+    unm = ("; the Container Table does not map %d of them" % chk["unmapped"]) if chk.get("unmapped") else ""
+    if not live:
+        return "no live file's extents hold them now" + unm + tail
+    return _class_words(chk)
+
+
+def _class_words(chk):
+    """1.15.0 (the shared-clusters rule; the words decided by the maintainer 2026-12-19): one clause per class of the
+    row's clusters (`_LiveClusterIndex.place`): S, shared at the same offsets (two forms, by the holder's modification
+    time); N, owned by live files that never wrote them; F, in no live file; O, in other live files at another offset
+    or of another size. DERIVED: the maps are read now; whether a cluster's bytes changed is not known."""
+    one = lambda n, a, b: "%d %s" % (n, a if n == 1 else b)                     # noqa: E731
+    gaps = (["the files of %s could not be read" % count_noun(chk["unread"], "object")] if chk.get("unread") else []) + (
+        ["the extents of %s were not decoded" % count_noun(chk["undecoded"], "live stream")] if chk.get("undecoded")
+        else []) + (["%s of the live files could not be read" % count_noun(chk["unread_pages"], "page")]
+                    if chk.get("unread_pages") else [])
+    parts = []
+    if chk.get("shared"):
+        parts.append(one(chk["shared"], "is", "are") + " held at the same offsets by %s, " % _holders_text(
+            chk["shared_holders"]) + (
+            "with this file's size and another modification time: a clone or a copy that shares them, or this file "
+            "under another name; they are not this file's bytes if that file wrote them in place since, or if it is a "
+            "later file of the same size" if chk.get("shared_other_time") else
+            "with this file's size and modification time: a copy that shares them, or this file under another name "
+            "or with other times"))
+    if chk.get("nw"):
+        parts.append(one(chk["nw"], "is", "are") + " owned by %s but never written by them: Windows reads zeros "
+                     "there, and the image holds what was there before (this file's bytes if nothing else wrote there "
+                     "in between)" % _holders_text(chk["nw_holders"]))
+    if chk["none"]:
+        parts.append(one(chk["none"], "is", "are") + " in no live file's extents now")
+    if chk["other"]:
+        parts.append(one(chk["other"], "is", "are") + " in other live files' extents (%s), at another offset or in a "
+                     "file of another size: the bytes there are those files'; they are this file's too only if the "
+                     "range was cloned from it (the maps do not tell)" % _holders_text(chk["holders"]))
+    if chk.get("unmapped"):
+        parts.append(one(chk["unmapped"], "is at an address", "are at addresses") + " the Container Table does not map")
+    return "; ".join(parts) + ((" (not checked: %s)" % "; ".join(gaps)) if gaps else "")
+
+
 # Feature C: a non-resident deleted file whose extents live in a SEPARATE type-0x40 backing (not inline in the
 # name row) — the backing was recovered from slack and joined by (file_id, home) + exact size in _slack_recover.
-_T40_CARVE_LABEL = (_RECOVER_LABEL["extent_backed"]
-                    + " [extent map from a type-0x40 backing recovered in slack — bytes may be stale]")
 
 # B8 / decision 49 (1.14.0): the sections of the deleted views, in this order, each headed by what its entries are
-_STATUS_ORDER = (_ST_DELETED, _ST_DELETED_OR_RENAMED, _ST_RENAMED, _ST_OTHER_CTIME, _ST_PRESENT)
+_STATUS_ORDER = (_ST_DELETED, _ST_DELETED_OR_RENAMED, _ST_ELSEWHERE, _ST_OTHER_CTIME, _ST_PRESENT)
 _STATUS_HEAD = {
-    _ST_DELETED: ("DELETED -- the identity the row records (ObjectRef) is live nowhere; no live file has this name + "
+    _ST_DELETED: ("DELETED -- the identity the row records (FileRef) is live nowhere; no live file has this name + "
                   "creation time, or the one that has is another object (said under the entry)"),
-    _ST_DELETED_OR_RENAMED: ("DELETED, OR RENAMED -- no live file has this name + creation time, and the row records "
+    _ST_DELETED_OR_RENAMED: ("DELETED OR RENAMED -- no live file has this name + creation time, and the row records "
                              "no identity the tool can check, so a rename or a move is not ruled out"),
-    _ST_RENAMED: ("RENAMED -- not deleted: the same file (by the ObjectRef the row records) is live under another "
-                  "name; a rename, a move with a new name and a removed hard-link name read alike"),
-    _ST_OTHER_CTIME: ("SAME FILE, OTHER CREATION TIME -- not deleted: the same file (by the ObjectRef the row "
+    _ST_ELSEWHERE: ("LIVE UNDER ANOTHER NAME OR PLACE -- not deleted: the same file is live (by the FileRef the row "
+                    "records, or by its name + creation time), and its name or its directory is not this row's; a "
+                    "rename, a move and one of several names removed read alike"),
+    _ST_OTHER_CTIME: ("SAME FILE, OTHER CREATION TIME -- not deleted: the same file (by the FileRef the row "
                       "records) is live under this name, and its creation time is not this row's: it was set after "
                       "this row was written (a lead for timestomping)"),
     _ST_PRESENT: ("STILL PRESENT -- a live file has this name + creation time, and no copy records the identity of "
@@ -24679,7 +26721,8 @@ def _dates_words(e):
 # 10.2 E (1.14.0, the maintainer's draft accepted 2026-11-11): the view's status x recoverability table and one line
 # per entry. A verdict's column (`_deleted_recoverability`'s enums): what `export deleted` can give from the row.
 # fragment_only is not reached by the view (both scans read rows with a value, `_scan_page_slack`).
-_VIEW_COLUMN = {"recoverable_inline": 0, "live_file_inline": 0, "extent_backed": 1, "map_not_carveable": 2,
+_VIEW_COLUMN = {"recoverable_inline": 0, "inline_not_whole": 0, "live_file_inline": 0, "extent_backed": 1,
+                "map_not_carveable": 2, "extent_in_live": 2,
                 "metadata_only": 2, "content_zero_or_absent": 2, "live_file_map": 2, "fragment_only": 2,
                 "directory": 3, "empty": 4, "empty_symlink": 4}
 _VIEW_STARRED = {"live_file_inline"}      # a live file's bytes: counted, not written (decision 50)
@@ -24687,12 +26730,13 @@ _VIEW_HEADS = (("bytes in", "the row"), ("carve", "possible"), ("metadata", "onl
                ("empty", ""), ("total", ""))
 _VIEW_WIDTHS = (8, 8, 8, 9, 5, 5)
 _VIEW_WORDS = ("bytes in row", "carve", "metadata only", "directory", "empty")
-_STATUS_LABEL = {_ST_DELETED: "DELETED", _ST_DELETED_OR_RENAMED: "DELETED, OR RENAMED", _ST_RENAMED: "RENAMED",
+_STATUS_LABEL = {_ST_DELETED: "DELETED", _ST_DELETED_OR_RENAMED: "DELETED OR RENAMED",
+                 _ST_ELSEWHERE: "LIVE UNDER ANOTHER NAME OR PLACE",
                  _ST_OTHER_CTIME: "SAME FILE, OTHER CREATION TIME", _ST_PRESENT: "STILL PRESENT"}
 _STATUS_SHORT = {
     _ST_DELETED: "the identity the row records is live nowhere",
     _ST_DELETED_OR_RENAMED: "no live file has this name + creation time; a rename is not ruled out",
-    _ST_RENAMED: "the same file is live under another name",
+    _ST_ELSEWHERE: "the same file is live under another name or in another directory",
     _ST_OTHER_CTIME: "the same file is live under this name, with another creation time",
     _ST_PRESENT: "a live file has this name + creation time",
 }
@@ -24705,13 +26749,25 @@ _VIEW_NOTE = (
     "\n  NOTE: rows found in metadata pages (in their free space, or still listed on an old page), not the volume's",
     "        current content. FOUND IN is the directory whose page held the row (its path today), not necessarily",
     "        where the file was deleted from. One line stands for every copy of a row.",
-    "  -v: each entry's locator, both times, the copies found, and why it cannot be carved",
+    "  -v: each entry's locator, both times, the copies found, what content can be had back and why, and every",
+    "      column of the CSV that has a value",
 )
 
 
-def _view_table(ents, venum):
-    """10.2 E: the status x recoverability table of one page scan's entries -- every status (zeros shown), each entry
-    counted once, in its verdict's column (`_VIEW_COLUMN`); a live file's inline bytes starred (not written)."""
+def _not_listed_line(left):
+    """1.15.0 (D1 / D2): the line that says how many entries a run leaves out and how to list them ([] when none)."""
+    n = sum((left or {}).values())
+    if not n:
+        return []
+    return ["  Not listed: %s of files that still exist (%s). Add --with-live to list them." % (
+        count_noun(n, "older row"), "; ".join("%d %s" % (left[st], st) for st in _STATUS_ORDER if left.get(st)))]
+
+
+def _view_table(ents, venum, with_live=True):
+    """10.2 E: the status x recoverability table of one page scan's entries -- every status the run lists (zeros
+    shown; 1.15.0: without --with-live, the two statuses of deleted files), each entry counted once, in its
+    verdict's column (`_VIEW_COLUMN`); a live file's inline bytes starred (not written)."""
+    _order = _STATUS_ORDER if with_live else tuple(st for st in _STATUS_ORDER if st not in _LIVE_STATUSES)
     cnt = {st: [0] * 5 for st in _STATUS_ORDER}
     star = set()
     for e in ents:
@@ -24724,7 +26780,7 @@ def _view_table(ents, venum):
     out = ["  ── What was found, and what can be recovered ──"]
     for i in (0, 1):
         out.append((" " * (4 + lw) + "  ".join(h[i].ljust(w) for h, w in zip(_VIEW_HEADS, _VIEW_WIDTHS))).rstrip())
-    for st in _STATUS_ORDER:
+    for st in _order:
         c = cnt[st] + [sum(cnt[st])]
         cells = [("%d" % n).rjust(w - 1) + ("*" if (st, k) in star else " ")
                  for k, (n, w) in enumerate(zip(c, _VIEW_WIDTHS))]
@@ -24745,7 +26801,7 @@ def _view_lines(ents, venum, ind):
         v = venum(e)
         oto = e.get("owning_table_oid", 0)
         notes = []
-        if e["status"] == _ST_RENAMED:
+        if e["status"] == _ST_ELSEWHERE:
             lp = e.get("live_paths") or []
             notes.append("now: %s%s" % (lp[0] if lp else "(not determined)", " (+%d other name%s)" % (
                 len(lp) - 1, "" if len(lp) == 2 else "s") if len(lp) > 1 else ""))
@@ -24756,7 +26812,9 @@ def _view_lines(ents, venum, ind):
                          else "earlier version (dates differ)")
         rows.append((_VIEW_WORDS[_VIEW_COLUMN.get(v, 2)] + ("*" if v in _VIEW_STARRED else ""),
                      ft_iso(e["create_time"]) if e.get("create_time") else "(none)",
-                     e.get("owning_path") or ("table %s" % _hx(oto) if oto else "(not determined)"),
+                     e.get("owning_path") or (("table %s%s" % (_hx(oto), " (a directory no longer on the volume)"
+                                                               if e.get("parent_deleted") else "")) if oto
+                                              else "(not determined)"),
                      e["name"], "".join("  [%s]" % n for n in notes)))
     nw = max([len("NAME")] + [len(x[3]) for x in rows])
     out = [" " * ind + "%-13s  %-28s  %-*s  %s" % ("RECOVER", "CREATED", nw, "NAME", "FOUND IN")]
@@ -24808,13 +26866,16 @@ def _found_in_text(e, log_written):
         out.append("      Found in a page of: %s  (table %s; where it was found, not necessarily where it was "
                    "deleted from)" % (e["owning_path"], _hx(oto)))
     elif oto:
-        out.append("      Found in a page of table %s  (path unresolved)" % _hx(oto))
-    _locs = e.get("all_owning_paths") or []
+        out.append("      Found in a page of table %s  (%s)" % (
+            _hx(oto), "a directory no longer on the volume" if e.get("parent_deleted") else "path unresolved"))
+    _locs = e.get("all_owning_tables") or e.get("all_owning_paths") or []
     if len(_locs) > 1:
         out.append("      Also found in pages of %d other director%s%s" % (
             len(_locs) - 1, "y" if len(_locs) == 2 else "ies", " (the recovery log lists them)" if log_written else ""))
-    if e.get("parent_deleted"):
-        # Feature A: the page's directory is no longer on the volume -- its recovered name(s) are a BEST-EFFORT hint
+    if e.get("parent_deleted") and "parent_name_candidates" in e:
+        # Feature A: the page's directory is no longer on the volume -- its recovered name(s) are a BEST-EFFORT hint.
+        # 1.15.0 (the review of group 2, F4): only where the names were looked for (`_slack_recover`); a row of the
+        # orphaned-page name scan says the directory is gone on its "Found in" line and no more
         _cands = e.get("parent_name_candidates") or []
         if len(_cands) == 1:
             out.append("        the directory that owns the page is no longer on the volume -- its name in slack "
@@ -24829,22 +26890,24 @@ def _found_in_text(e, log_written):
 
 
 def _entry_block(e, vlabel, ps, cs, log_written):
-    """The text block of one entry of a DELETED / DELETED, OR RENAMED / RENAMED / SAME FILE section."""
+    """The text block of one entry (of any status)."""
     kind = "DIR " if e.get("is_dir") else "FILE"
     g = "" if e.get("confidence") == "high" else "  [one plausible timestamp]"
     out = ["    %s %s  (%s, %s)%s" % (kind, e["name"], _entry_form(e), _entry_where(e, ps, cs), g)]
     out += _found_in_text(e, log_written)
     src = _ID_SOURCE_WORDS.get(e.get("identity_source"), "")
-    if e["status"] in (_ST_RENAMED, _ST_OTHER_CTIME):
+    if e["status"] in (_ST_ELSEWHERE, _ST_OTHER_CTIME):
         lp = e.get("live_paths") or []
-        out.append("      Now: %s%s  (ObjectRef %s, read from %s)" % (
+        out.append("      Now: %s%s  (%s)" % (
             lp[0] if lp else "(not determined)", " (+%d other name%s)" % (len(lp) - 1, "" if len(lp) == 2 else "s")
-            if len(lp) > 1 else "", e.get("identity_ref"), src))
+            if len(lp) > 1 else "",
+            ("FileRef %s, read from %s" % (e.get("identity_ref"), src)) if e.get("identity_ref")
+            else "a live file has this name + creation time"))        # 1.15.0: an entry decided by name + time
     elif e["status"] == _ST_DELETED:
-        out.append("      Identity: ObjectRef %s, read from %s, live nowhere" % (e.get("identity_ref"), src))
+        out.append("      Identity: FileRef %s, read from %s, live nowhere" % (e.get("identity_ref"), src))
     if e.get("same_name_time_live"):
         # RW-1: a live file has this name and creation time, but it is another object
-        out.append("      A live file has this name and creation time but is another object: ObjectRef %s (%s) -- "
+        out.append("      A live file has this name and creation time but is another object: FileRef %s (%s) -- "
                    "not this row's file" % (", ".join(e["same_name_time_live"]),
                                             "; ".join(e.get("same_name_time_paths") or []) or "(not determined)"))
     if e.get("create_time"):
@@ -24853,12 +26916,12 @@ def _entry_block(e, vlabel, ps, cs, log_written):
         out.append("      The live file's creation time: %s" % _filetime_to_str(e["live_create_time"]))
     if e.get("modify_time"):
         out.append("      Modified: %s" % _filetime_to_str(e["modify_time"]))
-    if e["status"] in (_ST_RENAMED, _ST_OTHER_CTIME) and _dates_words(e):
+    if e["status"] in (_ST_ELSEWHERE, _ST_OTHER_CTIME) and _dates_words(e):
         out.append("      Version:  %s" % _dates_words(e))                 # Q-B: as a STILL PRESENT entry's words
     _ct = _copies_text(e)
     if _ct:
         out.append("      Copies: " + _ct)
-    out.append("      Recoverable: %s" % vlabel)
+    out.append("      Content: %s" % vlabel)
     return out
 
 
@@ -24890,8 +26953,8 @@ _CARVE_SOURCE_WORDS = {"inline holder": "the extent map held inline in the row",
 def _carve_plan(vd, cs, tr, t40_backing=None, ncl=None, ctx=None, attrs=0):
     """B6 (1.14.0): THE carve predicate and plan of a deleted remnant whose file data is in extents. The verdict
     (`_deleted_recoverability`) and the carve (`_carve_extent_backed`) both read this one plan, so a row graded
-    'metadata + carve' is the row the carve reads (1.13.1 graded with one decoder and carved with another: 3 of 12
-    BEST-EFFORT rows on lab314_main produced no file and said nothing). Disk-free: `cmd_deleted` passes no page reader
+    as a carve (`extent_backed`) is the row the carve reads (1.13.1 graded with one decoder and carved with another:
+    3 of 12 such rows on lab314_main produced no file and said nothing). Disk-free: `cmd_deleted` passes no page reader
     (`ctx` None), as the verdict never followed a remnant's child-page references -- a deleted row's references can name
     pages written since, and the view must not walk them. Returns None when the remnant holds no extent map a carve can
     use, else a dict:
@@ -25076,7 +27139,41 @@ def _entry_carve_plan(e, cs=None, tr=None):
     return e["_plan"]
 
 
+def _mark_earlier_versions(ents):
+    """1.15.0 (the `deleted` break, the lab read-out's finding 4): two rows of one deleted file can be found, an older
+    and a newer one; each holds the bytes it held, and nothing said which is the last. The rows of one file are the
+    entries of one FileRef (`identity_ref`: a file deleted under two names, or with two creation times) and every
+    copy an entry stands for. The row with the latest modification time is the last version found; an entry whose
+    shown row is older gets `_earlier_than` (that latest time), and its reason says so. No row is dropped. Files
+    only; an entry whose file is live is not judged here (its `Dates` column says it)."""
+    groups = {}
+    for e in ents:
+        e.pop("_earlier_than", None)
+        if e.get("status") in _LIVE_STATUSES or e.get("is_dir"):
+            continue
+        ref = e.get("identity_ref")
+        groups.setdefault(("ref", ref) if ref else ("entry", id(e)), []).append(e)
+    for g in groups.values():
+        times = [e.get("modify_time", 0) for e in g] + [c["times"][1] for e in g for c in (e.get("copies") or [])
+                                                        if c.get("times")]
+        latest = max([t for t in times if _sane_filetime(t)] or [0])
+        for e in g:
+            mt = e.get("modify_time", 0)
+            if latest and _sane_filetime(mt) and mt < latest:
+                e["_earlier_than"] = latest
+
+
 def _deleted_recoverability(e, cs=None, tr=None):
+    """The verdict of a remnant (`_deleted_recoverability_core`: its code, its sentence, the bytes when the row holds
+    them); 1.15.0: the sentence of an earlier version says so (`_mark_earlier_versions`)."""
+    rc = _deleted_recoverability_core(e, cs, tr)
+    if e.get("_earlier_than"):
+        return (rc[0], rc[1] + "; an earlier version: a later row of the same file was found (modified %s)"
+                % ft_iso(e["_earlier_than"]), rc[2])
+    return rc
+
+
+def _deleted_recoverability_core(e, cs=None, tr=None):
     """Grade a recovered deleted row (from the scan / slack engines) by whether — and how — its FILE
     CONTENT is reconstructable. Returns (enum, human_label, decoded_or_None). Disk-free (view-time safe):
 
@@ -25113,9 +27210,15 @@ def _deleted_recoverability(e, cs=None, tr=None):
     if not e.get("resident"):                       # len(vd) <= 84 — non-resident, no data in the row
         if e.get("t40_inline") is not None:
             # N165: the data inline in the file's slack backing (decision 50: held back for a live file's entry)
-            return _backing_inline_verdict(e["t40_inline"], e.get("status") in _LIVE_STATUSES)
+            _bp = []
+            if e.get("t40_not_whole") and e.get("t40_backing") is not None:
+                _backing_inline_data(e["t40_backing"], salvage=True, quiet=True, _place=_bp)
+            return _backing_inline_verdict(e["t40_inline"], e.get("status") in _LIVE_STATUSES,
+                                           _not_whole_words(e.get("t40_not_whole"), _bp[0] if _bp else None,
+                                                            e["t40_inline"]))
         return _carve_verdict(e, cs, tr)            # B6: a type-0x40 backing recovered in slack, or metadata only
-    decoded = get_resident_data_content(vd, salvage=True)   # K005: this vd is a deleted REMNANT
+    _place = []                                             # 1.15.0 (F8): where the bytes lie in the value
+    decoded = get_resident_data_content(vd, salvage=True, _place=_place)   # K005: this vd is a deleted REMNANT
     if decoded is not None and len(decoded) > 0 and not any(decoded):
         # The descriptor survived the deletion but its inline data region did not: every declared byte is
         # zero. Returning these as recovered content would emit bytes the remnant does not hold -- measured
@@ -25136,8 +27239,11 @@ def _deleted_recoverability(e, cs=None, tr=None):
         # Decision 50: a live file's earlier row -- its inline bytes are held back, the entry stays listed with this
         # reason (WC-3's rule for the extent maps, applied to the inline content)
         return ("live_file_inline", _RECOVER_LABEL["live_file_inline"].format(n=len(decoded)), None)
+    _nw = _not_whole_words(e.get("not_whole"), _place[0] if _place else None, decoded) if decoded is not None else None
     if decoded is not None:                         # truly resident: $DATA inline in the record
-        label = _RECOVER_LABEL["recoverable_inline"].format(n=len(decoded))
+        # 1.15.0 (the wholeness check): a row that holds the bytes while part of the row is not the row's -- the
+        # bytes are written, as best effort (`inline_not_whole`), with the place said; the same tags either way
+        label = _nw or _RECOVER_LABEL["recoverable_inline"].format(n=len(decoded))
         attrs = e.get("file_attrs", 0)
         tags = []
         if attrs & 0x4000: tags.append("CIPHERTEXT — EFS-encrypted")   # FILE_ATTRIBUTE_ENCRYPTED
@@ -25146,7 +27252,7 @@ def _deleted_recoverability(e, cs=None, tr=None):
         if e.get("confidence") == "partial": tags.append("both timestamps outside 2009-2050 — corroborate")
         if tags:
             label += " [" + "; ".join(tags) + "]"
-        return ("recoverable_inline", label, decoded)
+        return ("inline_not_whole" if _nw else "recoverable_inline", label, decoded)
     # long value, not inline => NON-RESIDENT: its data is in extents. B6 (1.14.0): what the carve can do with them is
     # the carve plan's answer (`_carve_plan`: the holder in the row, a backing recovered in slack, or the row's
     # multi-level map -- the order the carve takes), so the verdict and the carve cannot disagree.
@@ -25155,7 +27261,7 @@ def _deleted_recoverability(e, cs=None, tr=None):
 
 # WC-3 (decision 48): the statuses whose file is live -- a carve of their extent map is not offered (Q-C, 1.14.0: also
 # for an earlier version whose clusters no live file holds; carving that case is 1.15 work, with a lab)
-_LIVE_STATUSES = (_ST_RENAMED, _ST_OTHER_CTIME, _ST_PRESENT)
+_LIVE_STATUSES = (_ST_ELSEWHERE, _ST_OTHER_CTIME, _ST_PRESENT)
 _LIVE_MAP_WHY = "the same file is live (`extract` gives its current content)"
 _LIVE_MAP_UNCHECKED = "stream snapshots and metadata pages are not checked"
 
@@ -25164,33 +27270,35 @@ class _LiveClusterIndex(object):
     """Q-B (the labs-and-driver batch, 1.14.0): the clusters of every live file's streams, as the readers map them --
     the default data stream as `dataruns` / `extract` read it (`_analyze_dir_extents`: [PLCN, PLCN + clusters)), and each
     named stream with extents (its runs translated by the Container Table) -- with the file that holds each (its
-    ObjectRef and path; a named stream is its own holder, `path:stream`). Built once per `deleted` run
+    FileRef and path; a named stream is its own holder, `path:stream`). Built once per `deleted` run
     (`_build_live_cluster_index`), and only when an entry needs it; `place` answers which holders a cluster range lies
     in. Stream snapshots and metadata pages are not in it. `unread` counts the objects whose files could not be read,
     `undecoded` the live streams whose data is not inline and whose extents were not decoded: a cluster of theirs is
     not in the index, so "in no live file's extents" is said with both counts."""
 
     def __init__(self):
-        self.runs = []            # (plcn, clusters, holder, file_vcn)
-        self.holders = []         # [ObjectRef or (ObjectRef, stream), [paths]]
+        self.runs = []            # (plcn, clusters, holder, file_vcn, never written)
+        # [FileRef or (FileRef, stream), [paths], the stream's size, the file's modification time] (1.15.0: the
+        # shared-clusters rule reads the last two)
+        self.holders = []
         self._by_key, self._seen = {}, set()
         self._starts, self._longest = None, 0
         self.unread = self.undecoded = self.unread_pages = 0       # unread_pages: P3 (1.14.3), a held build
 
-    def add(self, plcn, clusters, ref, path, file_vcn):
+    def add(self, plcn, clusters, ref, path, file_vcn, never_written=False, size=None, mtime=None):
         if clusters <= 0:
             return
         key = ref or ("path", path)
         h = self._by_key.get(key)
         if h is None:
             h = self._by_key[key] = len(self.holders)
-            self.holders.append([ref, []])
+            self.holders.append([ref, [], size, mtime])
         if path not in self.holders[h][1]:
             self.holders[h][1].append(path)          # another name of one object (a hard link): one holder
         if (h, plcn, clusters, file_vcn) in self._seen:
             return
         self._seen.add((h, plcn, clusters, file_vcn))
-        self.runs.append((plcn, clusters, h, file_vcn))
+        self.runs.append((plcn, clusters, h, file_vcn, bool(never_written)))
         self._starts = None
 
     def name(self, h):
@@ -25211,23 +27319,40 @@ class _LiveClusterIndex(object):
             j -= 1
         return out
 
-    def place(self, p, k, file_vcn, live_refs, acc):
+    def place(self, p, k, file_vcn, live_refs, acc, row_size=None, row_mtime=None):
         """Add clusters [p, p + k), mapped at `file_vcn`, to `acc`: `same` (a live file of `live_refs` holds them at the
-        same file offset), `live_other` (a live file of `live_refs` at another offset), `other` (another live file;
-        `holders` counts them per holder), `none` (no live file's stream)."""
+        same file offset), `live_other` (a live file of `live_refs` at another offset); else, 1.15.0 (the shared-clusters
+        rule, in this order): `nw` (every live file that holds them marks them never written: N), `shared` (a live file
+        holds them at the same file offset, has written them, and its stream has the row's size `row_size`: S;
+        `shared_other_time` counts those of them no such holder has with the row's modification time `row_mtime`),
+        `none` (no live file's stream: F), `other` (everything else: O; `holders` counts them per holder)."""
         hits = self._hits(p, k)
-        cuts = sorted({p, p + k} | {max(p, s) for s, n, _h, _v in hits} | {min(p + k, s + n) for s, n, _h, _v in hits})
+        cuts = sorted({p, p + k} | {max(p, x[0]) for x in hits} | {min(p + k, x[0] + x[1]) for x in hits})
         for a, b in zip(cuts, cuts[1:]):
             cov = [x for x in hits if x[0] <= a and b <= x[0] + x[1]]
             if not cov:
                 acc["none"] += b - a
                 continue
+            at = file_vcn + (a - p)                     # the row's file offset (in clusters) of this piece
             mine = [x for x in cov if self.holders[x[2]][0] in live_refs]
-            if any(file_vcn + (a - p) == v + (a - s) for s, _n, _h, v in mine):
+            if any(at == x[3] + (a - x[0]) for x in mine):
                 acc["same"] += b - a
             elif mine:
                 acc["live_other"] += b - a
+            elif all(x[4] for x in cov):
+                acc["nw"] += b - a
+                for x in cov:
+                    acc["nw_holders"][x[2]] += b - a
             else:
+                sh = [x for x in cov if not x[4] and at == x[3] + (a - x[0]) and row_size is not None
+                      and self.holders[x[2]][2] == row_size]
+                if sh:
+                    acc["shared"] += b - a
+                    for x in sh:
+                        acc["shared_holders"][x[2]] += b - a
+                    if not any(row_mtime and self.holders[x[2]][3] == row_mtime for x in sh):
+                        acc["shared_other_time"] += b - a
+                    continue
                 acc["other"] += b - a
                 for x in cov:
                     acc["holders"][x[2]] += b - a
@@ -25270,9 +27395,13 @@ def _build_live_cluster_index(f, ps, cs, tr, obj_map, path_of):
             if (not info.get("extents") and info.get("file_size")
                     and info.get("data_residency") not in (DATA_INLINE, DATA_SNAPSHOT_SHARED)):
                 ix.undecoded += 1
+            _ts = info.get("timestamps") or ()
+            _mt = _ts[1] if len(_ts) > 1 else None        # the file's modification time (the shared-clusters rule)
             for x in info.get("extents") or []:
                 if not x.get("is_hole") and x.get("clusters"):
-                    ix.add(x["plcn"], x["clusters"], ref, path, x["file_vcn"])
+                    ix.add(x["plcn"], x["clusters"], ref, path, x["file_vcn"],
+                           never_written=_extent_never_written(x.get("flags", 0)), size=info.get("file_size"),
+                           mtime=_mt)
             for a in info.get("ads") or []:
                 if a.get("storage") == DATA_UNKNOWN and a.get("stream_size"):
                     ix.undecoded += 1
@@ -25281,7 +27410,8 @@ def _build_live_cluster_index(f, ps, cs, tr, obj_map, path_of):
                         continue
                     for pl, k, off in _plcn_pieces(tr, vl, run):
                         if pl is not None:
-                            ix.add(pl, k, (ref, a["name"]) if ref else None, path + ":" + a["name"], fv + off)
+                            ix.add(pl, k, (ref, a["name"]) if ref else None, path + ":" + a["name"], fv + off,
+                                   size=a.get("stream_size"), mtime=_mt)
     return ix
 
 
@@ -25298,7 +27428,10 @@ def _live_map_check(e, index, cs, tr):
         return {"refuse": plan["refuse"]}
     ix = index() if callable(index) else index
     live = set(e.get("live_refs") or ())
-    acc = {"same": 0, "live_other": 0, "other": 0, "none": 0, "holders": collections.Counter()}
+    acc = {"same": 0, "live_other": 0, "other": 0, "none": 0, "holders": collections.Counter(), "nw": 0,
+           "nw_holders": collections.Counter(), "shared": 0, "shared_holders": collections.Counter(),
+           "shared_other_time": 0}
+    row_size, row_mtime = plan.get("stream_size"), e.get("modify_time") or None
     m = unm = 0
     for r in plan["runs"]:
         n_in = max(0, min(r["file_vcn"] + r["clusters"], plan["declared"]) - r["file_vcn"])
@@ -25309,11 +27442,19 @@ def _live_map_check(e, index, cs, tr):
             if p is None:
                 unm += k
             else:
-                ix.place(p, k, r["file_vcn"] + off, live, acc)
-    holders = sorted(((ix.name(h), n) for h, n in acc["holders"].items()), key=lambda x: (-x[1], x[0]))
+                ix.place(p, k, r["file_vcn"] + off, live, acc, row_size, row_mtime)
+    _named = lambda c: sorted(((ix.name(h), n) for h, n in c.items()), key=lambda x: (-x[1], x[0]))     # noqa: E731
+    holders = _named(acc["holders"])
     return {"refuse": None, "clusters": m, "same": acc["same"], "live_other": acc["live_other"], "other": acc["other"],
             "none": acc["none"], "unmapped": unm, "holders": holders, "unread": ix.unread, "undecoded": ix.undecoded,
-            "unread_pages": getattr(ix, "unread_pages", 0)}
+            # 1.15.0 (the shared-clusters rule): classes N and S, their holders, and the S clusters without a holder of
+            # the row's modification time
+            "nw": acc["nw"], "nw_holders": _named(acc["nw_holders"]), "shared": acc["shared"],
+            "shared_holders": _named(acc["shared_holders"]), "shared_other_time": acc["shared_other_time"],
+            "unread_pages": getattr(ix, "unread_pages", 0),
+            # 1.15.0: how the map was read when it is the last resort (P4, 1.14.3: a carve's account says it; a row
+            # that is not carved because live files hold its clusters rests on the same map, so it says it too)
+            "map_reading": plan.get("map_reading")}
 
 
 def _holders_text(holders):
@@ -25346,6 +27487,11 @@ def _live_map_where(chk):
         return "this map's clusters are the live file's, at other offsets"
     if chk["other"] == m:
         return "this map's clusters now lie in the extents of " + _holders_text(chk["holders"])
+    if chk.get("shared") == m:
+        return "this map's clusters are held at the same offsets by " + _holders_text(chk["shared_holders"])
+    if chk.get("nw") == m:
+        return ("this map's clusters are owned by %s, which never wrote them (the image holds what was there before)"
+                % _holders_text(chk["nw_holders"]))
     if chk["none"] == m:
         if m == 1:
             return ("this map's cluster lies in no live file's extents now (%s): it may still hold this version's "
@@ -25360,6 +27506,10 @@ def _live_map_where(chk):
         parts.append(one(chk["same"], "is the live file's at the same offset", "are the live file's at the same offsets"))
     if chk["live_other"]:
         parts.append(one(chk["live_other"], "is the live file's at another offset", "are the live file's at other offsets"))
+    if chk.get("shared"):
+        parts.append(one(chk["shared"], "is", "are") + " held at the same offsets by " + _holders_text(chk["shared_holders"]))
+    if chk.get("nw"):
+        parts.append(one(chk["nw"], "is", "are") + " owned by %s, which never wrote them" % _holders_text(chk["nw_holders"]))
     if chk["other"]:
         parts.append(one(chk["other"], "lies", "lie") + " in the extents of " + _holders_text(chk["holders"]))
     if chk["none"]:
@@ -25369,24 +27519,50 @@ def _live_map_where(chk):
     return "of this map's %s, %s" % (count_noun(m, "cluster"), ", ".join(parts))
 
 
-def _backing_inline_verdict(inl, live=False):
+def _not_whole_words(nw, start, decoded):
+    """1.15.0: the reason of a row that holds bytes and does not pass the wholeness check (`_row_not_whole`'s answer
+    `nw`), or None for a row that passes. The place is given in the file's bytes when it lies in them (`start`: the
+    offset of the bytes `decoded` in the row's value, from the decoder that read them; None when not known), else
+    in the row's value."""
+    if not nw:
+        return None
+    kind, voff, n = nw
+    x = voff - start if (start is not None and decoded) else None
+    inside = x is not None and x < len(decoded) and x + max(n, 1) > 0
+    if kind == "zeros":
+        if inside:
+            return _RECOVER_LABEL["inline_not_whole"].format(z=min(x + n, len(decoded)) - max(x, 0), x=_hx(max(x, 0)))
+        return ("the row holds the bytes, but %d bytes of the row itself (at offset %s of its value) read as zeros at a "
+                "block boundary of its page: the row is not whole" % (n, _hx(voff) if voff >= 0 else "-" + _hx(-voff)))
+    if inside:
+        return ("the row holds the bytes, but from offset %s on they lie where another row the page lists begins: they "
+                "are not the file's" % _hx(max(x, 0)))
+    return ("the row holds the bytes, but another row the page lists begins inside the row (at offset %s of its "
+            "value): the row is not whole" % (_hx(voff) if voff >= 0 else "-" + _hx(-voff)))
+
+
+def _backing_inline_verdict(inl, live=False, not_whole=None):
     """N165 (1.14.0): the verdict of a split file whose data stayed INLINE in its type-0x40 backing, joined from slack by
     file id + home + size: empty, zeros (as `_deleted_recoverability`'s own guard: content zero or absent), or the bytes
-    it holds -- held back (decision 50) when the entry's file is live (`live`)."""
+    it holds -- held back (decision 50) when the entry's file is live (`live`); 1.15.0: best effort when the backing
+    row does not pass the wholeness check (`not_whole`, its reason)."""
     if not inl:
         return ("empty", _RECOVER_LABEL["empty"], None)
     if not any(inl):
         return ("content_zero_or_absent", _RECOVER_LABEL["content_zero_or_absent"].format(n=count_noun(len(inl), "inline byte")), None)
     if live:
         return ("live_file_inline", _RECOVER_LABEL["live_file_inline"].format(n=len(inl)), None)
+    if not_whole:
+        return ("inline_not_whole", not_whole, inl)
     return ("recoverable_inline", _RECOVER_LABEL["backing_inline"].format(n=len(inl)), inl)
 
 
 def _carve_verdict(e, cs, tr):
-    """The verdict of a remnant whose data is in extents, from its carve plan (B6): 'metadata + carve' when the plan
-    can be read; 'metadata only' with the reason when an extent map survives but no carve is made from it (B6, N192,
-    N217 b); WC-3: not carved when the entry's file is live (renamed, same file with another creation time, still
-    present -- `status`, set by `_classify_remnants`); 'metadata only' when no map survives."""
+    """The verdict of a remnant whose data is in extents, from its carve plan (B6): `extent_backed` (a carve, best
+    effort) when the plan can be read; `map_not_carveable` with the reason when an extent map survives but no carve
+    is made from it (B6, N192, N217 b); WC-3: not carved when the entry's file is live (live under another name or
+    place, same file with another creation time, still present -- `status`, set by `_classify_remnants`);
+    `metadata_only` when no map survives."""
     plan = _entry_carve_plan(e, cs, tr)
     if plan is None:
         return ("metadata_only", _RECOVER_LABEL["metadata_only"], None)
@@ -25396,10 +27572,123 @@ def _carve_verdict(e, cs, tr):
         return ("live_file_map", _RECOVER_LABEL["live_file_map"].format(why=_LIVE_MAP_WHY + "; " + _live_map_where(_chk)),
                 None)
     if plan["refuse"]:
-        return ("map_not_carveable", _RECOVER_LABEL["map_not_carveable"].format(why=plan["refuse"]), None)
-    if plan["source"] == "type-0x40 backing":
-        return ("extent_backed", _T40_CARVE_LABEL, None)
-    return ("extent_backed", _RECOVER_LABEL["extent_backed"], None)
+        _nodata = plan.get("refused_all_unwritten") or plan["refuse"].startswith("the map holds only sparse holes")
+        return ("map_not_carveable", _RECOVER_LABEL["map_unwritten" if _nodata else "map_not_carveable"].format(
+            why=plan["refuse"]), None)
+    _t40 = _T40_CARVE_NOTE if plan["source"] == "type-0x40 backing" else ""
+    # 1.15.0 (D4): where the clusters the row names are now (`_live_map_check`, attached by `cmd_deleted` before any
+    # verdict, `_where`): all of them in live files' extents -> no content can be had back from them, and no carve
+    _chk = e.get("_where")
+    _qw = ""
+    if _chk and not _chk.get("refuse") and _chk.get("clusters"):
+        # Q1 (the maintainer 2026-12-18): where the row's clusters are all in live files' extents and it stores a
+        # checksum for each, the checksums decide (`_q1_checksums`, attached by `cmd_deleted`); above the view's cap,
+        # or where not every cluster could be read, the classes decide and the sentence says so
+        _q = _chk.get("crc")
+        if _q and not _q["above_cap"] and _q["compared"] == _q["clusters"]:
+            _n1 = _q["clusters"] == 1
+            _whose = ("it stores a checksum for its one cluster" if _n1 else
+                      "it stores a checksum for each of its %d clusters" % _q["clusters"])
+            if _q["differ"]:
+                _res = ("it does not match the bytes there now" if _n1 else
+                        "%d %s not match the bytes there now (the first at file offset %s)"
+                        % (_q["differ"], "does" if _q["differ"] == 1 else "do", _hx(_q["first_differ"] * cs)))
+                return ("extent_in_live", _RECOVER_LABEL["extent_crc_differ"].format(
+                    crc=_whose + ", and " + _res, where=_where_words(_chk)) + _t40, None)
+            return ("extent_backed", _RECOVER_LABEL["extent_crc_match"].format(
+                crc=_whose + ", and " + ("it matches the bytes there now" if _n1 else
+                                         "every one matches the bytes there now"),
+                where=_where_words(_chk)) + _t40, None)
+        if _q and _q["above_cap"]:
+            _qw = ("; the checksums the row stores were not compared (its clusters hold more than %d MiB; "
+                   "`export deleted --carve` compares them)" % (_Q1_VIEW_CAP // (1024 * 1024)))
+        elif _q:
+            _qw = ("; the checksums the row stores were compared for %d of its %s only (the others could not be read)"
+                   % (_q["compared"], count_noun(_q["clusters"], "cluster")))
+        if _chk["other"] == _chk["clusters"]:
+            return ("extent_in_live", _RECOVER_LABEL["extent_in_live"].format(files=_holders_text(_chk["holders"]))
+                    + _qw + _t40, None)
+        # option B (the maintainer 2026-12-19): "S, other time" keeps its clause but does not make a row `best-effort`
+        # by itself: a later file of the same size gets that form too (4 known reuses on the labU images). Its
+        # clusters count as O here; N, F, "S, same time" (and an unmapped address) still make the row a carve.
+        if _chk.get("shared_other_time") and _chk["other"] + _chk["shared"] == _chk["clusters"]:
+            return ("extent_in_live", _RECOVER_LABEL["extent_in_live_shared"].format(where=_where_words(_chk))
+                    + _qw + _t40, None)
+    return ("extent_backed", _RECOVER_LABEL["extent_backed"].format(where=_where_words(_chk)) + _qw + _t40, None)
+
+
+# Q1 (the maintainer 2026-12-18): the view compares the checksums of a row up to this many bytes of its clusters; an
+# export that carves always compares them
+_Q1_VIEW_CAP = 64 * 1024 * 1024
+
+
+def _q1_checksums(f, ps, cs, tr, plan, cap=_Q1_VIEW_CAP):
+    """Q1 (1.15.0): a deleted row whose clusters are all in live files' extents and whose map stores a checksum
+    (CRC-32C) for every cluster the carve reads: each of those clusters read now and compared with the checksum the
+    row stores for it. None when the row lacks a checksum for one of them; else {'clusters', 'compared', 'differ',
+    'first_differ' (the file VCN of the first that differs, or None), 'above_cap'}. `cap` (bytes; None: no cap): the
+    view compares up to it. READ: the stored checksums and the bytes; a match is not a proof (one chance in 2^32 per
+    cluster), so the word it gives stays best-effort."""
+    if not plan or plan.get("refuse"):
+        return None
+    cl = []
+    for r in plan["runs"]:
+        n_in = max(0, min(r["file_vcn"] + r["clusters"], plan["declared"]) - r["file_vcn"])
+        if r["kind"] != "data" or not n_in:
+            continue
+        crcs = r.get("crcs") or []
+        if len(crcs) < n_in or any(c == _INTEGRITY_UNSET for c in crcs[:n_in]):
+            return None
+        cl.extend((r["file_vcn"] + j, r["vlcn"] + j, crcs[j]) for j in range(n_in))
+    if not cl:
+        return None
+    out = {"clusters": len(cl), "compared": 0, "differ": 0, "first_differ": None, "above_cap": False}
+    if cap is not None and len(cl) * cs > cap:
+        out["above_cap"] = True
+        return out
+    for fv, vl, want in cl:
+        p = _carve_plcn(tr, vl)
+        if p is None:
+            continue
+        try:
+            got = _seek_read(f, ps + p * cs, cs)
+        except (OSError, ValueError, OverflowError):
+            got = None
+        if not got or len(got) < cs:
+            continue
+        out["compared"] += 1
+        if _crc32c(got) != want:
+            out["differ"] += 1
+            if out["first_differ"] is None:
+                out["first_differ"] = fv
+    return out
+
+
+def _where_now_json(chk, this_file=False):
+    """1.15.0 (the maintainer 2026-12-19, decision 2 option A): `WhereNow` of the manifest, the class counts the
+    sentence gives: `Shared`, `NeverWritten`, `InNoLiveFile`, `Other` (with `Unmapped`, and `InThisLiveFile` for a
+    carve, their sum is `Clusters`), `SharedForm`, each holder with the class of its clusters, and the checksums
+    compared (Q1; null where the row is not in its scope)."""
+    q = chk.get("crc")
+    d = {"clusters": chk["clusters"], "shared": chk.get("shared", 0), "never_written": chk.get("nw", 0),
+         "in_no_live_file": chk["none"], "other": chk["other"]}
+    if this_file:
+        d["in_this_live_file"] = chk["same"] + chk["live_other"]
+    d.update({
+        "unmapped": chk["unmapped"],
+        "shared_form": (("other time" if chk.get("shared_other_time") else "same time") if chk.get("shared") else None),
+        "holders": ([{"full_path": n, "clusters": nc, "class": "Shared"} for n, nc in chk.get("shared_holders") or []]
+                    + [{"full_path": n, "clusters": nc, "class": "NeverWritten"} for n, nc in chk.get("nw_holders") or []]
+                    + [{"full_path": n, "clusters": nc, "class": "Other"} for n, nc in chk["holders"]]),
+        "checksums": ({"clusters": q["clusters"], "compared": q["compared"], "differ": q["differ"],
+                       "first_differ_offset": (_hx(q["first_differ"] * chk["cs"]) if q["first_differ"] is not None
+                                               and chk.get("cs") else None),
+                       "above_cap": q["above_cap"]} if q else None),
+        "not_checked": _LIVE_MAP_UNCHECKED, "objects_unread": chk["unread"],
+        "pages_unread": chk.get("unread_pages", 0), "streams_undecoded": chk["undecoded"]})
+    if not this_file:                   # a carve says how its map was read once, in `Carve.MapReading`
+        d["map_reading"] = chk.get("map_reading")
+    return d
 
 def _safe_filename(name):
     """Filesystem-safe form of a name for on-disk extraction. Only characters that cannot be written to a path
@@ -25460,14 +27749,14 @@ def _export_dir(want, bundle=False):
         why = ("is not a directory" if not os.path.isdir(want) else
                "holds an earlier export" if any(n in _EXPORT_RECORD_FILES for n in os.listdir(want)) else
                "is not empty")
-        print(f"[{PROG}] {want} {why}: writing to {d} instead (nothing is overwritten)", file=sys.stderr)
+        _eprint("note", "export", f"[{PROG}] {want} {why}: writing to {d} instead (nothing is overwritten)")
     return d
 
-EXPORT_INDEX_COLUMNS = ["ObjectRef", "FullPath", "ContentFile", "SHA256", "RenameReason"]
+EXPORT_INDEX_COLUMNS = ["FileRef", "FullPath", "ContentFile", "SHA256", "RenameReason"]
 
 class _ExportIndex:
     """B11: the source -> written-path index of a bulk export (`export_index.csv`, EXPORT_INDEX_COLUMNS): one row per
-    file written -- the source's ObjectRef and path, the file written (relative to the export directory), the SHA-256
+    file written -- the source's FileRef and path, the file written (relative to the export directory), the SHA-256
     of the bytes written, and why its name is not the source's when it was renamed. `export deleted` keeps its own
     index (deleted_files.csv and recovery_manifest.json carry SHA256 and RenameReason)."""
 
@@ -25492,7 +27781,7 @@ class _ExportIndex:
         if not dest:
             return
         self._ours.add(os.path.abspath(dest))
-        self.rows.append({"ObjectRef": object_ref or "", "FullPath": full_path or "", "ContentFile": self.rel(dest),
+        self.rows.append({"FileRef": object_ref or "", "FullPath": full_path or "", "ContentFile": self.rel(dest),
                           "SHA256": hashlib.sha256(data).hexdigest(), "RenameReason": why})
 
     def write(self):
@@ -25507,12 +27796,12 @@ class _ExportIndex:
                 for r in self.rows:
                     w.writerow(_csv_row([r[c] for c in EXPORT_INDEX_COLUMNS]))
         except OSError as _e:
-            print(f"[{PROG}] WARNING: could not write {p}: {_e}", file=sys.stderr)
-            _finding("output not written", "the export's index %s could not be written" % p)   # N570: exit 2
+            _eprint("incomplete", "output not written", f"[{PROG}] WARNING: could not write {p}: {_e}")
+            _finding("output not written", "the export's index %s could not be written" % p, said=True)   # N570
             return
         _rn = sum(1 for r in self.rows if r["RenameReason"])
-        print(f"[{PROG}] export index: {p} ({len(self.rows)} file(s): source, file written, SHA-256"
-              + (f"; {_rn} renamed because the name was taken" if _rn else "") + ")", file=sys.stderr)
+        _eprint("count", "", f"[{PROG}] export index: {p} ({len(self.rows)} file(s): source, file written, SHA-256"
+              + (f"; {_rn} renamed because the name was taken" if _rn else "") + ")")
 
 def _guarded_extract_write(dest, data, failures, holes_mark=None, what=None):
     """Write bytes `data` to `dest`, catching OSError so one bad file cannot ABORT a bulk extraction (audit 4.1).
@@ -25593,12 +27882,12 @@ def _report_extract_failures(failures, out_dir):
     except OSError as e:
         # N566 (1.14.0, gate prep): the warning below named the list whether or not it was written; where the directory
         # cannot take it, it says so and the names go to stderr instead of being lost
-        print(f"[{PROG}] WARNING: {len(failures)} file(s) could not be written (name exceeds the host filesystem "
+        _eprint("incomplete", "output not written", f"[{PROG}] WARNING: {len(failures)} file(s) could not be written (name exceeds the host filesystem "
               f"limit, disk full, or permission) — extraction continued; the list of them could not be written either "
-              f"({e}): " + _first_names(f.get("name", "") for f in failures), file=sys.stderr)
+              f"({e}): " + _first_names(f.get("name", "") for f in failures))
         return
-    print(f"[{PROG}] WARNING: {len(failures)} file(s) could not be written (name exceeds the host filesystem "
-          f"limit, disk full, or permission) — extraction continued; see {_list}", file=sys.stderr)
+    _eprint("incomplete", "output not written", f"[{PROG}] WARNING: {len(failures)} file(s) could not be written (name exceeds the host filesystem "
+          f"limit, disk full, or permission) — extraction continued; see {_list}")
 
 def _note_unwritten(f, ps_off, cs, x, stream_size, uw):
     """Cause 3.1 of the v1.13.0 post-publication check: the written bit (0x10) is per ROW VERSION. A deleted
@@ -25772,13 +28061,16 @@ def _carve_extent_backed(f, ps_off, cs, tr, plan, _carve_what=None, _unwritten=N
     return (bytes(memoryview(buf)[:size]), size)
 
 
-DELETED_CSV_COLUMNS = ["FileName", "IsDirectory", "RecoverySource", "RecoveredFrom",
-                       "Recoverability", "Created", "Modified", "RecoveredChild", "Cluster",
-                       "FileAttributes", "Category", "Reliability", "ContentFile",
+# 1.15.0 (the `deleted` break, D6 = A): `FoundIn` (was RecoverySource), `FoundInPath` (was RecoveredFrom; a directory
+# that is gone has no path: its id is FoundInTable), `Content` and `ContentReason` (were Recoverability and
+# Reliability, which goes)
+DELETED_CSV_COLUMNS = ["FileName", "IsDirectory", "FoundIn", "FoundInPath",
+                       "Content", "ContentReason", "Created", "Modified", "RecoveredChild", "Cluster",
+                       "FileAttributes", "Category", "ContentFile",
                        "FileAttributesHex",          # K14 A (Q-A answered A1, 1.14.0): appended, the others keep their place
                        # B8 / decision 49 (1.14.0): what the entry is and the evidence; where the shown copy is; its
                        # timestamp grade; how many copies it stands for (appended, the earlier columns keep their place)
-                       "Status", "LiveFile", "ObjectRef", "IdentitySource", "FoundInTable", "Offset",
+                       "Status", "LiveFile", "FileRef", "IdentitySource", "FoundInTable", "Offset",
                        "PlausibleTimes", "Copies", "CopiesDiffer",
                        # E-1 / N315 (1.14.0): the rows of the checkpoint comparison and of the Trash table are rows too
                        # (every entry the view prints): the earlier paths of an object the comparison lists, and a
@@ -25794,7 +28086,7 @@ DELETED_CSV_COLUMNS = ["FileName", "IsDirectory", "RecoverySource", "RecoveredFr
 # C3-1 (1.14.0): `deleted --earlier-volumes`' rows -- an earlier volume's, never this volume's (no Status, no live file,
 # no recoverability: nothing of them is matched with this volume); the columns of the deleted view where the fact is the
 # same, the earlier volume's signature first
-EARLIER_CSV_COLUMNS = ["VolumeSignature", "FileName", "IsDirectory", "RecoverySource", "Created", "Modified",
+EARLIER_CSV_COLUMNS = ["VolumeSignature", "FileName", "IsDirectory", "FoundIn", "Created", "Modified",
                        "Changed", "Accessed", "FileAttributes", "FileAttributesHex", "Cluster", "Offset", "FoundInTable",
                        "PlausibleTimes", "Copies", "CopiesDiffer"]
 
@@ -25814,7 +28106,7 @@ def _earlier_volumes_view(f, ps, cs, tr, max_scan, search_name, ofmt, odest):
     if vsig is None:
         _finding("deleted --earlier-volumes", "this volume's own signature could not be read, so another volume's "
                  "pages cannot be told from its own")
-        print("  Not determined: this volume's own signature could not be read, so another volume's pages cannot be "
+        _log_said(print, "note", "scan coverage", "  Not determined: this volume's own signature could not be read, so another volume's pages cannot be "
               "told from its own.")
         return 2
     end_cl, vol_clusters, bounded, held = _orphan_scan_bound(f, ps, cs, max_scan)
@@ -25845,7 +28137,7 @@ def _earlier_volumes_view(f, ps, cs, tr, max_scan, search_name, ofmt, odest):
             e["page_off"] += sub                  # D3b: the offset from the start of the cluster named
             if search_name is None or search_name.lower() in e["name"].lower():
                 # decision 48 (no duplicates), B8's identity for this volume's rows: the copies of one entry (the same
-                # identity the row records -- a directory's own OID at +0x08, a file's ObjectRef, `_name_row_object_ref`,
+                # identity the row records -- a directory's own OID at +0x08, a file's FileRef, `_name_row_object_ref`,
                 # in THAT volume's numbering -- name, kind and creation time) are ONE entry: the listed copy shown (else
                 # the first found), the others counted, and whether their times differ said. Rows that record other
                 # identities stay apart, even under one name
@@ -25867,18 +28159,19 @@ def _earlier_volumes_view(f, ps, cs, tr, max_scan, search_name, ofmt, odest):
     _nu, _fu = _scan_unread_said(failed, "deleted --earlier-volumes: orphan-page scan")
     _car = _bundle_scan_carried(f, ps, cs, end_cl, "deleted --earlier-volumes: orphan-page scan")
     _hc = _scan_hole_clusters(f, ps, cs, end_cl) if _car is None else None
-    _wprint("  Orphan-page scan: " + _scan_coverage_note(end_cl, vol_clusters, bounded, held, _nu, _fu, _car, _hc))
+    _log_said(_wprint, "note", "scan coverage",
+              "  Orphan-page scan: " + _scan_coverage_note(end_cl, vol_clusters, bounded, held, _nu, _fu, _car, _hc))
     _scan_foreign_said(away, vsig, _wprint)             # the others: counted, not read (every one is "elsewhere")
     n = len(groups)
     # none found says only that: an earlier volume's pages may all have been written over
-    print(f"  {n} earlier ReFS volume{'s' if n != 1 else ''} wrote pages here: the area was formatted again at least "
+    _log_said(print, "note", "scan coverage", f"  {n} earlier ReFS volume{'s' if n != 1 else ''} wrote pages here: the area was formatted again at least "
           f"{n} time{'s' if n != 1 else ''}." if n else
           "  No page of an earlier ReFS volume was found at its own address (its pages may all have been written over).")
     rows = []
     for sig in sorted(groups):
         g = groups[sig]
         print()
-        print(f"  Earlier volume 0x{sig:08x}: {g['pages']} page(s) at their own address, {len(g['rows'])} entr"
+        _log_said(print, "count", "", f"  Earlier volume 0x{sig:08x}: {g['pages']} page(s) at their own address, {len(g['rows'])} entr"
               f"{'y' if len(g['rows']) == 1 else 'ies'}"
               + (f" matching '{search_name}'" if search_name is not None else ""))
         for e in sorted(g["rows"].values(), key=lambda x: (x["name"].lower(), x["plcn"], x["page_off"])):
@@ -25890,7 +28183,7 @@ def _earlier_volumes_view(f, ps, cs, tr, max_scan, search_name, ofmt, odest):
                      f"{'their times differ' if e['copies_differ'] else 'same times'})" if _more else "")
                   + f"; page owner {_hx(e.get('owning_table_oid', 0))} in that volume]")
             rows.append({"VolumeSignature": "0x%08x" % sig, "FileName": e["name"], "IsDirectory": bool(e.get("is_dir")),
-                         "RecoverySource": e["tag"],
+                         "FoundIn": e["tag"],
                          "Created": _filetime_to_str(e["create_time"]) if e.get("create_time") else "",
                          "Modified": _filetime_to_str(e["modify_time"]) if e.get("modify_time") else "",
                          "Changed": _filetime_to_str(e["change_time"]) if e.get("change_time") else "",
@@ -25903,7 +28196,7 @@ def _earlier_volumes_view(f, ps, cs, tr, max_scan, search_name, ofmt, odest):
                          "CopiesDiffer": e["copies_differ"] if e["copies"] > 1 else ""})
     _aw = _slack_aside_text(aside) if aside else ""
     if _aw:
-        _wprint(f"  Rows {_aw}")
+        _log_said(_wprint, "note", "scan coverage", f"  Rows {_aw}")
     print()
     if ofmt:
         _emit_records(rows, EARLIER_CSV_COLUMNS, ofmt, odest, label="earlier-volume rows")
@@ -25912,13 +28205,6 @@ def _earlier_volumes_view(f, ps, cs, tr, max_scan, search_name, ofmt, odest):
 
 # B11 (Q38): `export deleted`'s index appends the content file's SHA-256 and why its name is not the source's
 DELETED_INDEX_COLUMNS = DELETED_CSV_COLUMNS + ["SHA256", "RenameReason"]
-
-# Reliability of the RECOVERED CONTENT (not "un-overwritten"): EXACT = a resident file's full content was inside
-# the metadata remnant; BEST-EFFORT = a non-resident file carved from a surviving extent MAP (clusters may have
-# been reused — verify); NONE = metadata only.
-_RELIABILITY = {"recoverable_inline": "EXACT", "content_zero_or_absent": "NO CONTENT", "extent_backed": "BEST-EFFORT",
-                "metadata_only": "NONE", "fragment_only": "NONE", "empty": "NONE", "empty_symlink": "NONE",
-                "directory": "NONE", "map_not_carveable": "NONE", "live_file_map": "NONE", "live_file_inline": "NONE"}
 
 def _deleted_category(name):
     """'system' = OS/BitLocker churn that floods the raw output (rotated `FVE2.{GUID}` / `FVE-*` metadata,
@@ -25934,49 +28220,105 @@ _PLAUSIBLE_WORDS = {"high": "both", "medium": "one", "partial": "neither"}
 
 # N317 (1.14.0): the recovery manifest's names for the facts the index (deleted_files.csv / .json) also carries -- ONE
 # key set for one entry in one export directory (the manifest wrote name / tag / verdict / plcn / content_file);
-# `is_resident` (a retired word, decision 37) is not written: `Recoverable` / `Reliability` say it
-_DELETED_MANIFEST_KEYS = {"name": "FileName", "tag": "RecoverySource", "source": "Scan", "identity_ref": "ObjectRef",
-                          "live_paths": "LiveFile", "plcn": "Cluster", "page_off": "Offset", "found_in": "RecoveredFrom",
-                          "table": "FoundInTable", "confidence": "PlausibleTimes", "verdict": "Recoverability",
-                          "recoverable": "RecoverabilityCode", "is_resident": None, "image": "Image"}
+# `is_resident` (a retired word, decision 37) is not written: `Content` / `ContentCode` say it. 1.15.0: the index's
+# new names (`FoundIn`, `FoundInPath`, `Content`, `ContentReason`); `ContentCode` is the verdict's own code (was
+# `RecoverabilityCode`)
+_DELETED_MANIFEST_KEYS = {"name": "FileName", "tag": "FoundIn", "source": "Scan", "identity_ref": "FileRef",
+                          "live_paths": "LiveFile", "plcn": "Cluster", "page_off": "Offset", "found_in": "FoundInPath",
+                          "table": "FoundInTable", "confidence": "PlausibleTimes", "verdict": "ContentReason",
+                          "recoverable": "ContentCode", "is_resident": None, "image": "Image"}
 
 _CKPT_STATUS = {"removed": "in the %s checkpoint only", "moved": "path changed between the checkpoints",
                 "added": "in the current checkpoint only"}
 
 
+def _deleted_trash_row(te):
+    """The row of one raw Trash-table row (1.15.0: one builder per kind of row; `deleted -v` prints the row the CSV
+    writes, `_print_row_block`)."""
+    return dict({c: "" for c in DELETED_CSV_COLUMNS}, FoundIn="Trash table",
+                Status="raw Trash-table row (not a recoverable file)",
+                FoundInTable="0xd", FileRef=te.get("object_ref") or "",     # N555: the key's reference
+                Content="none", ContentReason="a raw key/value row of the Trash table", Copies=1,
+                RawKey=te.get("key_hex", ""), RawValue=te.get("value_hex", ""))
+
+
+def _deleted_ckpt_row(kind, before, now, ref, ckpt_other="previous"):
+    """The row of one object of the checkpoint comparison: (kind, paths before, paths now, FileRef)."""
+    _p = (now or before or [""])[0]
+    return dict({c: "" for c in DELETED_CSV_COLUMNS}, FileName=_p.rsplit("/", 1)[-1], FoundIn="checkpoint comparison",
+                Status=_CKPT_STATUS[kind].replace("%s", ckpt_other), LiveFile=list(now or []),
+                PreviousPaths=list(before or []),           # N579: the other copy's paths (newer or previous)
+                FileRef="" if str(ref).startswith("name:") else ref,
+                Content="none",
+                ContentReason="only the description was found (the %s checkpoint's tree)" % ckpt_other,
+                Category=_deleted_category(_p.rsplit("/", 1)[-1]), Copies=1)
+
+
+def _deleted_entry_row(e, cs=None, tr=None):
+    """The row of one page-scan entry (`_classify_remnants`), from the SAME helpers as the text report
+    (`_deleted_recoverability`, `_filetime_to_str`). Fields that did not survive the deletion are blank; FoundIn is
+    where the row was found (`_TAG_*`); FoundInPath holds paths only -- a directory that is gone, or not resolved,
+    has none (its id is FoundInTable; 1.15.0)."""
+    def _ts(t): return _filetime_to_str(t) if t else ""
+    locs = e.get("all_owning_paths") or []
+    if not locs and e.get("owning_path"):
+        locs = [e["owning_path"]]                      # K25: a list (one cell in CSV, a list in JSON)
+    _rc = _deleted_recoverability(e, cs, tr)
+    _cp = e.get("copies") or []
+    row = {"FileName": e.get("name", ""), "IsDirectory": bool(e.get("is_dir")),
+           "FoundIn": e.get("tag", ""), "FoundInPath": locs,
+           "Content": _CONTENT_OF.get(_rc[0], "none"), "ContentReason": _rc[1],
+           "Created": _ts(e.get("create_time", 0)),
+           "Modified": _ts(e.get("modify_time", 0)), "RecoveredChild": e.get("recovered_child", ""),
+           "Cluster": _hx(e["plcn"]) if e.get("plcn") is not None else "",     # K9 (1.14.0): hex
+           "FileAttributes": flag_cells(e.get("file_attrs"), FILE_ATTR_FLAGS)[0] if e.get("file_attrs") else "",
+           "FileAttributesHex": flag_cells(e.get("file_attrs"), FILE_ATTR_FLAGS)[1] if e.get("file_attrs") else "",
+           "Category": _deleted_category(e.get("name", "")),
+           "ContentFile": e.get("_content_file", ""),
+           "Status": e.get("status", ""), "LiveFile": list(e.get("live_paths") or []),
+           "FileRef": e.get("identity_ref", ""), "IdentitySource": e.get("identity_source", ""),
+           "FoundInTable": _hx(e["owning_table_oid"]) if e.get("owning_table_oid") else "",
+           "Offset": _hx(e["page_off"]) if e.get("page_off") is not None else "",
+           "PlausibleTimes": _PLAUSIBLE_WORDS.get(e.get("confidence"), ""),
+           "Copies": len(_cp) or 1, "CopiesDiffer": e.get("copies_differ", ""),
+           "SameNameTimeLive": list(e.get("same_name_time_live") or []),
+           "FormerLocation": bool(e.get("former_location")) if "former_location" in e else "",
+           "Dates": e.get("dates") or "", "DatesDiffer": list(e.get("dates_differ") or [])}
+    for c in DELETED_CSV_COLUMNS:
+        row.setdefault(c, "")
+    return row
+
+
+def _deleted_orphan_row(e):
+    """The row of one orphan directory object (--orphans). N318 (1.14.0): its columns mean what they mean on every
+    other row -- its own OID is its FileRef, its Status says what it is, its modification time and attributes are
+    given."""
+    def _ts(t): return _filetime_to_str(t) if t else ""
+    return dict({c: "" for c in DELETED_CSV_COLUMNS}, FileName=e.get("name", ""), IsDirectory=True, FoundIn="orphan",
+                Content="not-applicable",
+                ContentReason="a directory holds no file data (an Object Table object no directory names)",
+                Created=_ts(e.get("create_time", 0)), Modified=_ts(e.get("modify_time", 0)),
+                RecoveredChild=e.get("recovered_child", ""),
+                FileAttributes=flag_cells(e.get("file_attrs"), FILE_ATTR_FLAGS)[0] if e.get("file_attrs") else "",
+                FileAttributesHex=flag_cells(e.get("file_attrs"), FILE_ATTR_FLAGS)[1] if e.get("file_attrs") else "",
+                Category=_deleted_category(e.get("name", "")), ContentFile=e.get("_content_file", ""),
+                Status="orphan directory (no name row names it)",
+                FileRef=f"0x{e.get('oid', 0):x}:0x0" if e.get("oid") else "", Copies=1)
+
+
 def _deleted_rows(deleted, orphans, cs=None, tr=None, index=False, no_system=False, present=None, scan=None,
                   ckpt=None, trash=None, ckpt_other="previous"):
-    """Build the `deleted` command's output rows (dicts keyed by DELETED_CSV_COLUMNS) from the SAME lists + helpers as
-    the text report (_deleted_recoverability, _filetime_to_str). E-1 / N315 (1.14.0, the maintainer's answer A): EVERY
-    entry the view prints is a row, in the view's order, its Status saying what it is -- the Trash table's raw rows
-    (`trash`), the checkpoint comparison's objects (`ckpt`: (kind, paths before, paths now, ObjectRef)), the orphaned-
-    page scan's entries (`scan`, every status), the slack scan's (`deleted`, then the STILL PRESENT ones, `present`), the
-    --orphans tier. 1.13.1-1.14.0's wave D wrote the slack scan's non-live entries only (336 of 1,148 entries of the
-    public sample). Fields that did not survive the deletion are blank; RecoverySource is where the row was found
-    (`_TAG_*`). Emitted as csv/json/jsonl through the shared _emit_records (consistent with `files`). N273: `no_system`
-    drops the OS/BitLocker churn here, so every output of a run carries the same rows."""
-    def _from(e):
-        locs = e.get("all_owning_paths") or []
-        if not locs:
-            p = e.get("owning_path") or (f"0x{e.get('owning_table_oid', 0):x}" if e.get("owning_table_oid") else "")
-            locs = [p] if p else []
-        return locs                                # K25: a list (one cell in CSV, a list in JSON)
-    def _ts(t): return _filetime_to_str(t) if t else ""
-    rows = []
-    _blank = {c: "" for c in DELETED_CSV_COLUMNS}
-    for te in (trash or []):
-        rows.append(dict(_blank, RecoverySource="Trash table", Status="raw Trash-table row (not a recoverable file)",
-                         FoundInTable="0xd", ObjectRef=te.get("object_ref") or "",     # N555: the key's reference
-                         Recoverability="none: a raw key/value row", Reliability="NONE", Copies=1,
-                         RawKey=te.get("key_hex", ""), RawValue=te.get("value_hex", "")))
-    for kind, before, now, ref in (ckpt or []):
-        _p = (now or before or [""])[0]
-        rows.append(dict(_blank, FileName=_p.rsplit("/", 1)[-1], RecoverySource="checkpoint comparison",
-                         Status=_CKPT_STATUS[kind].replace("%s", ckpt_other), LiveFile=list(now or []),
-                         PreviousPaths=list(before or []),           # N579: the other copy's paths (newer or previous)
-                         ObjectRef="" if str(ref).startswith("name:") else ref,
-                         Recoverability="metadata only (the %s checkpoint's tree)" % ckpt_other, Reliability="NONE",
-                         Category=_deleted_category(_p.rsplit("/", 1)[-1]), Copies=1))
+    """Build the `deleted` command's output rows (dicts keyed by DELETED_CSV_COLUMNS). E-1 / N315 (1.14.0, the
+    maintainer's answer A): EVERY entry the view prints is a row, in the view's order, its Status saying what it is --
+    the Trash table's raw rows (`trash`), the checkpoint comparison's objects (`ckpt`: (kind, paths before, paths
+    now, FileRef)), the orphaned-page scan's entries (`scan`, every status), the slack scan's (`deleted`, then the
+    STILL PRESENT ones, `present`), the --orphans tier; one builder per kind (1.15.0: `_deleted_trash_row`,
+    `_deleted_ckpt_row`, `_deleted_entry_row`, `_deleted_orphan_row`, which `deleted -v` prints too). 1.13.1-1.14.0's
+    wave D wrote the slack scan's non-live entries only (336 of 1,148 entries of the public sample). Emitted as
+    csv/json/jsonl through the shared _emit_records (consistent with `files`). N273: `no_system` drops the
+    OS/BitLocker churn here, so every output of a run carries the same rows."""
+    rows = [_deleted_trash_row(te) for te in (trash or [])]
+    rows += [_deleted_ckpt_row(kind, before, now, ref, ckpt_other) for kind, before, now, ref in (ckpt or [])]
     if no_system:
         rows = [r for r in rows if r.get("Category") != "system"]
     _all = list(deleted) + list(present or [])
@@ -25986,55 +28328,13 @@ def _deleted_rows(deleted, orphans, cs=None, tr=None, index=False, no_system=Fal
     for e in list(scan or []) + _slack:
         if no_system and _deleted_category(e.get("name", "")) == "system":
             continue
-        _rc = _deleted_recoverability(e, cs, tr)
-        _cp = e.get("copies") or []
-        rows.append({"FileName": e.get("name", ""), "IsDirectory": bool(e.get("is_dir")),
-                     "RecoverySource": e.get("tag", ""), "RecoveredFrom": _from(e),
-                     "Recoverability": _rc[1], "Created": _ts(e.get("create_time", 0)),
-                     "Modified": _ts(e.get("modify_time", 0)), "RecoveredChild": e.get("recovered_child", ""),
-                     "Cluster": _hx(e["plcn"]) if e.get("plcn") is not None else "",     # K9 (1.14.0): hex
-                     "FileAttributes": flag_cells(e.get("file_attrs"), FILE_ATTR_FLAGS)[0] if e.get("file_attrs") else "",
-                     "FileAttributesHex": flag_cells(e.get("file_attrs"), FILE_ATTR_FLAGS)[1] if e.get("file_attrs") else "",
-                     "Category": _deleted_category(e.get("name", "")),
-                     "Reliability": _RELIABILITY.get(_rc[0], "NONE"),
-                     "ContentFile": e.get("_content_file", ""),
-                     "Status": e.get("status", ""), "LiveFile": list(e.get("live_paths") or []),
-                     "ObjectRef": e.get("identity_ref", ""), "IdentitySource": e.get("identity_source", ""),
-                     "FoundInTable": _hx(e["owning_table_oid"]) if e.get("owning_table_oid") else "",
-                     "Offset": _hx(e["page_off"]) if e.get("page_off") is not None else "",
-                     "PlausibleTimes": _PLAUSIBLE_WORDS.get(e.get("confidence"), ""),
-                     "Copies": len(_cp) or 1, "CopiesDiffer": e.get("copies_differ", ""),
-                     "SameNameTimeLive": list(e.get("same_name_time_live") or []),
-                     "FormerLocation": bool(e.get("former_location")) if "former_location" in e else "",
-                     "Dates": e.get("dates") or "", "DatesDiffer": list(e.get("dates_differ") or [])})
+        rows.append(_deleted_entry_row(e, cs, tr))
         if index:                        # B11: `export deleted`'s index (DELETED_INDEX_COLUMNS)
             rows[-1].update({"SHA256": e.get("_sha256", ""), "RenameReason": e.get("_rename_reason", "")})
-    for r in rows:
-        for c in DELETED_CSV_COLUMNS:
-            r.setdefault(c, "")
     for e in (orphans or []):
         if no_system and _deleted_category(e.get("name", "")) == "system":
             continue
-        # N318 (1.14.0): an orphan directory's columns mean what they mean on every other row -- its own OID is its
-        # ObjectRef (it was put under RecoveredFrom, which names the directory an entry was found in: not known for an
-        # orphan), its Status says what it is, and its modification time and attributes are given (they were blank)
-        rows.append({"FileName": e.get("name", ""), "IsDirectory": True, "RecoverySource": "orphan",
-                     "RecoveredFrom": "",
-                     "Recoverability": "metadata only (an Object Table object no directory names)",
-                     "Created": _ts(e.get("create_time", 0)), "Modified": _ts(e.get("modify_time", 0)),
-                     "RecoveredChild": e.get("recovered_child", ""), "Cluster": "",
-                     "FileAttributes": flag_cells(e.get("file_attrs"), FILE_ATTR_FLAGS)[0] if e.get("file_attrs") else "",
-                     "FileAttributesHex": flag_cells(e.get("file_attrs"), FILE_ATTR_FLAGS)[1] if e.get("file_attrs") else "",
-                     "Category": _deleted_category(e.get("name", "")),
-                     "Reliability": "NONE", "ContentFile": e.get("_content_file", ""),
-                     "Status": "orphan directory (no name row names it)", "LiveFile": "",
-                     "ObjectRef": f"0x{e.get('oid', 0):x}:0x0" if e.get("oid") else "", "IdentitySource": "",
-                     "FoundInTable": "",
-                     "Offset": "", "PlausibleTimes": "", "Copies": 1, "CopiesDiffer": "", "PreviousPaths": "",
-                     "RawKey": "", "RawValue": "", "SameNameTimeLive": "", "FormerLocation": "", "Dates": "",
-                     "DatesDiffer": ""})
-        if index:
-            rows[-1].update({"SHA256": "", "RenameReason": ""})
+        rows.append(_deleted_orphan_row(e))
     if index:
         # E2 close (review M1): every row of the index carries the index's columns -- the checkpoint comparison's and
         # the Trash table's rows had no SHA256 / RenameReason, so their JSON records lacked two of the CSV's columns
@@ -26049,7 +28349,12 @@ def _carve_log_lines(e):
     uw = e.get("_unwritten") or {}
     a = uw.get("carve")
     if not a:
-        return ["        no carve: %s" % uw["no_carve_reason"]] if uw.get("no_carve_reason") else []
+        out = ["        no carve: %s" % uw["no_carve_reason"]] if uw.get("no_carve_reason") else []
+        if (e.get("_where") or {}).get("map_reading") == "key distances":
+            # 1.15.0: a row not carved because live files hold its clusters: its map's reading, as a carve's (P4)
+            out.append("        map read from a node whose header does not validate: its index words read as key "
+                       "distances")
+        return out
     zf = {k: v for k, v in a["zero_filled_clusters"].items() if v}
     t = "        carve (%s): %d of %s read" % (_CARVE_SOURCE_WORDS.get(a["source"], a["source"]),
                                                a["read_clusters"], count_noun(a["declared_clusters"], "declared cluster"))
@@ -26075,15 +28380,21 @@ def _carve_log_lines(e):
 
 
 def _write_recovery_log(path, image, vmaj, vmin, mode, methods, max_scan, deleted, present, extract_dir,
-                        orphans=None, cs=None, tr=None, scan_cov=None, set_aside=None, set_aside_pages=None):
+                        orphans=None, cs=None, tr=None, scan_cov=None, set_aside=None, set_aside_pages=None,
+                        not_listed=None):
     """Write a forensic RECOVERY-RUN log — an audit trail of what was recovered and how: image, mode, methods,
     and every entry by status (B8), with where each copy of its row was found (P5, decision 49: every copy, its
     location and its dates). `orphans` (optional) logs the low-confidence --orphans tier. Returns the path written, or
     None on failure."""
     def _from(e):
-        # K20 / N295 (1.14.0): an owning directory that is not known is said in words (the CSV leaves its cell empty)
-        return e.get("owning_path") or (f"0x{e.get('owning_table_oid', 0):x}" if e.get("owning_table_oid")
-                                        else "(not determined)")
+        # K20 / N295 (1.14.0): an owning directory that is not known is said in words (the CSV leaves its cell empty);
+        # 1.15.0 (the review of group 2, F13): a directory that is gone, in the text view's words
+        if e.get("owning_path"):
+            return e["owning_path"]
+        if e.get("owning_table_oid"):
+            return "table %s (%s)" % (_hx(e["owning_table_oid"]), "a directory no longer on the volume"
+                                      if e.get("parent_deleted") else "path unresolved")
+        return "(not determined)"
     def _copies(e):
         cp = e.get("copies") or []
         lines = []
@@ -26113,6 +28424,7 @@ def _write_recovery_log(path, image, vmaj, vmin, mode, methods, max_scan, delete
         out.append(f"Rows of the orphaned-page name scan {_slack_aside_text(set_aside_pages)}")
     if extract_dir:
         out.append(f"Exported to:  {extract_dir}")
+    out += [ln.strip() for ln in (not_listed or [])]              # 1.15.0 (D1 / D2): what the run did not list
     for st in _STATUS_ORDER:
         sec = [e for e in (present if st == _ST_PRESENT else deleted) if e.get("status", _ST_DELETED) == st]
         if not sec:
@@ -26121,7 +28433,7 @@ def _write_recovery_log(path, image, vmaj, vmin, mode, methods, max_scan, delete
         for e in sec:
             kind = "DIR " if e.get("is_dir") else "FILE"
             _pl = _hx(e["plcn"]) if e.get("plcn") is not None else "(none)"           # K9: as the screen lines (N211)
-            _locs = e.get("all_owning_paths") or [_from(e)]
+            _locs = [p or _from(e) for p in (e.get("all_owning_paths") or [])] or [_from(e)]     # F5: "" = the shown row's
             _lp = _locs[0] if len(_locs) <= 1 else f"{len(_locs)} directories: " + "; ".join(_locs)
             if st == _ST_PRESENT:
                 note = " [found in a page of a directory the live file is not in]" if e.get("former_location") else ""
@@ -26130,15 +28442,15 @@ def _write_recovery_log(path, image, vmaj, vmin, mode, methods, max_scan, delete
             else:
                 _id = ""
                 if e.get("identity_ref"):
-                    _id = " | ObjectRef %s (%s)" % (e["identity_ref"], _ID_SOURCE_WORDS.get(e.get("identity_source"), ""))
-                _now = (" | now " + "; ".join(e.get("live_paths") or [])) if st in (_ST_RENAMED, _ST_OTHER_CTIME) else ""
-                if st in (_ST_RENAMED, _ST_OTHER_CTIME) and _dates_words(e):
+                    _id = " | FileRef %s (%s)" % (e["identity_ref"], _ID_SOURCE_WORDS.get(e.get("identity_source"), ""))
+                _now = (" | now " + "; ".join(e.get("live_paths") or [])) if st in (_ST_ELSEWHERE, _ST_OTHER_CTIME) else ""
+                if st in (_ST_ELSEWHERE, _ST_OTHER_CTIME) and _dates_words(e):
                     _now += " | " + _dates_words(e)                                                      # Q-B
                 if e.get("same_name_time_live"):                                                          # RW-1
-                    _now += " | a live file of this name and creation time is another object: ObjectRef %s" % (
+                    _now += " | a live file of this name and creation time is another object: FileRef %s" % (
                         ", ".join(e["same_name_time_live"]))
                 out.append(f"  {kind} {e['name']}  | found in a page of {_lp} | {e.get('tag')} @cluster {_pl}{_id}{_now} | "
-                           f"{_deleted_recoverability(e, cs, tr)[1]}")
+                           f"{_content_words(_deleted_recoverability(e, cs, tr))}")
             out += _carve_log_lines(e)
             if e.get("create_time") or e.get("modify_time"):
                 out.append(f"        created {_filetime_to_str(e.get('create_time', 0))}  "
@@ -26155,8 +28467,8 @@ def _write_recovery_log(path, image, vmaj, vmin, mode, methods, max_scan, delete
                        + (f"  created {_filetime_to_str(e['create_time'])}" if e.get("create_time") else ""))
     out += ["", "Note: every entry is a row found in a metadata page (free space, or still listed on an old page), not the",
             "volume's current content. 'Found in a page of' names that page's directory by its path today: where the row",
-            "was found, not necessarily where the file was deleted from. 'recoverable' = the bytes or the extent map are",
-            "PRESENT in the remnant, not that they are un-overwritten; carved content may be stale. Slack recovery is",
+            "was found, not necessarily where the file was deleted from. A `best-effort` content is what the clusters the",
+            "row names hold now: they may have been written again since, so verify it. Slack recovery is",
             "image-dependent. ORPHAN OBJECTS are a low-confidence complementary signal (OT entry pending GC) —",
             "corroborate before use."]
     try:
@@ -26165,25 +28477,37 @@ def _write_recovery_log(path, image, vmaj, vmin, mode, methods, max_scan, delete
         return path
     except OSError as _e:
         # N460 (1.14.0): said, with the file's name (it returned None in silence)
-        print(f"[{PROG}] the recovery log could not be written: {path}: {_e.strerror or _e} (no partial file was "
-              f"left)", file=sys.stderr)
-        _finding("output not written", "the recovery log %s could not be written" % path)   # N570: exit 2
+        _eprint("incomplete", "output not written", f"[{PROG}] the recovery log could not be written: {path}: {_e.strerror or _e} (no partial file was "
+              f"left)")
+        _finding("output not written", "the recovery log %s could not be written" % path, said=True)   # N570: exit 2
         return None
 
 def cmd_deleted(image, remaining, partition_start):
     """N276 (1.14.0): `--csv / --json / --jsonl [FILE]` as every other command takes them (one format; a FILE, or '-' /
-    nothing for stdout). With the records on stdout, stdout holds the records alone and the report -- every statement in
-    it -- goes to stderr (stdout mixed the report and the CSV)."""
+    nothing for stdout). 1.15.0 (the maintainer, 2026-12-18): beside an export the command says its statements only --
+    the entries listed and not listed, the scans' coverage, what could not be done -- on stderr when the records are
+    on stdout, on stdout when they go to a FILE; the text report is the text view's (it went to stderr, or to stdout
+    beside a FILE: more than a hundred lines on a small volume). A JSON document carries the same statements."""
     global _RECORDS_STDOUT
     out_fmt, out_dest, remaining = _extract_output_fmt(remaining)
-    if not out_fmt or out_dest != "-":
+    if not out_fmt:
         return _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest)
     _so, _RECORDS_STDOUT = sys.stdout, sys.stdout
-    sys.stdout = sys.stderr
+    sys.stdout = _NoReport()
     try:
         return _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest)
     finally:
         sys.stdout, _RECORDS_STDOUT = _so, None
+        # the statements recorded while the report was not printed (`_eprint` printed its own on stderr)
+        for _kind, _topic, _text in list(_SAID):
+            if _text in _EPRINTED or (_kind == "count" and _QUIET):
+                continue
+            _EPRINTED.add(_text)
+            if out_dest == "-":
+                print("[%s] %s%s" % (PROG, "WARNING: " if _kind in ("finding", "incomplete") else "", _text),
+                      file=sys.stderr)
+            else:
+                _wprint("  " + _text)
 
 def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
     # `--_from-export` is a private marker set by `export deleted` so the deprecation notice below is only
@@ -26200,9 +28524,13 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
     args = _parse_args(remaining, flags=["--trash", "--scan-pages", "--full", "--no-slack", "--slack",
                                          "--rows-only", "--content-only", "--carve", "--orphans",
                                          "--rows", "--no-system", "--refuse-holes", "--later-data",
-                                         "--earlier-volumes", "-v", "--verbose"],
+                                         "--earlier-volumes", "--with-live", "-v", "--verbose"],
                        valued=_DELETED_VALUED, max_rest=0)
     verbose = args["v"] or args["verbose"]          # 10.2 E (1.14.0): each entry's block in place of its one line
+    # 1.15.0 (the `deleted` break, D1 / D2): the rows of files that still exist (`_LIVE_STATUSES`: an older copy of a
+    # live file's row) are listed only with --with-live -- in the text, the CSV / JSON, the export's index and the
+    # log alike; without it a line says how many were left out (`_listed`, `_not_listed_line`)
+    with_live = args["with_live"]
     global _REFUSE_HOLES
     # In a BUNDLE the zeros are known not to be the file's: extent content was never exported. So the
     # contract defaults to refusing, where on a raw sparse image it defaults to writing-and-reporting
@@ -26293,9 +28621,9 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
             _first = ek not in _carve_seen["short"]
             _carve_seen["short"].add(ek)
             if _first and len(_carve_seen["short"]) <= 5:
-                print(f"[{PROG}] NOTE: carved '{name}'{' is SHORT' if acct['beyond_map_clusters'] else ''}: "
+                _eprint("note", "deleted carve", f"[{PROG}] NOTE: carved '{name}'{' is SHORT' if acct['beyond_map_clusters'] else ''}: "
                       f"{acct['read_clusters']} of {count_noun(acct['declared_clusters'], 'declared cluster')} read; "
-                      + "; ".join(parts) + ".", file=sys.stderr)
+                      + "; ".join(parts) + ".")
         _crc = acct.get("crc")             # (`_crc`, not `c`: `c` names a checkpoint in cmd_deleted, the lint's taint)
         if _crc and _crc["checked"]:
             _carve_seen["crc_checked"].add(ek)
@@ -26303,11 +28631,11 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                 _first = ek not in _carve_seen["crc_bad"]
                 _carve_seen["crc_bad"].add(ek)
                 if _first and len(_carve_seen["crc_bad"]) <= 5:
-                    print(f"[{PROG}] WARNING: carved '{name}': {_crc['mismatch']} of {_crc['checked']} cluster(s) differ "
+                    _eprint("note", "deleted carve", f"[{PROG}] WARNING: carved '{name}': {_crc['mismatch']} of {_crc['checked']} cluster(s) differ "
                           f"from the CRC-32C the extent map stores for them (file VCN "
                           f"{', '.join(str(v) for v in _crc['mismatch_vcns'][:6])}"
                           f"{' ...' if _crc['mismatch'] > 6 else ''}): their bytes are not the ones that checksum was "
-                          f"computed over -- reused or changed since.", file=sys.stderr)
+                          f"computed over -- reused or changed since.")
 
     def _no_carve_reason(e, venum, carved_path, carved_len):
         """Why an entry whose data is in extents has no carve file (B6: every such row produces a file or says why)."""
@@ -26316,6 +28644,9 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
         if venum == "live_file_map":
             # Q-B (1.14.0): the verdict's words -- where the map's clusters are now (WD-3 / N488: no finding id)
             return "not carved: " + _deleted_recoverability(e, cs, tr)[1].split("not carved: ", 1)[1]
+        if venum == "extent_in_live":
+            # 1.15.0 (D4): every cluster the row names is in a live file's extents now -- no carve is written
+            return "not carved: " + _deleted_recoverability(e, cs, tr)[1]
         if venum not in ("extent_backed", "map_not_carveable"):
             return None
         uw = e.get("_unwritten")
@@ -26383,17 +28714,13 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                     _ixf = _live_index
                 except NameError:                       # an entry emitted before the index's builder exists
                     _ixf = None
-                _chk = _live_map_check(e, lambda: _ixf(held=True), cs, tr) if _ixf is not None else None
+                _chk = e.get("_where") or (                                       # 1.15.0: the verdict's own check
+                    _live_map_check(e, lambda: _ixf(held=True), cs, tr) if _ixf is not None else None)
                 if _chk and not _chk.get("refuse"):
                     e["_carve_where"] = _chk
-                    _uw["carve"]["where_now"] = {
-                        "clusters": _chk["clusters"], "in_no_live_file": _chk["none"],
-                        "in_other_live_files": _chk["other"], "in_this_live_file": _chk["same"] + _chk["live_other"],
-                        "unmapped": _chk["unmapped"],
-                        "holders": [{"full_path": n, "clusters": nc} for n, nc in _chk["holders"]],   # K21: a path's key
-                        "not_checked": _LIVE_MAP_UNCHECKED, "objects_unread": _chk["unread"],
-                        "pages_unread": _chk.get("unread_pages", 0), "streams_undecoded": _chk["undecoded"]}
-                    if _chk["other"] or _chk["same"] or _chk["live_other"]:
+                    # 1.15.0 (decision 2, option A): the class counts (`_where_now_json`); K21: a path's key
+                    _uw["carve"]["where_now"] = _where_now_json(_chk, this_file=True)
+                    if _chk["other"] or _chk["same"] or _chk["live_other"] or _chk.get("shared") or _chk.get("nw"):
                         _carve_seen["live"].add(id(e))
             if args.get("later_data") and _uw.get("later"):
                 # 1.13.1 --later-data: the bytes the zero-filled runs' clusters hold NOW, at their own offsets
@@ -26440,11 +28767,11 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                     _uw_seen[_kind + "_over_data"].add(_ek)
                 if _first and len(_uw_seen[_kind]) <= 5:   # examples on stderr; every file in the manifest
                     if _kind == "refused":
-                        print(f"[{PROG}] NOTE: no carve for '{name}': every run the remnant's row maps is "
-                              f"marked unwritten, so it held no data at that moment ({_now}).", file=sys.stderr)
+                        _eprint("note", "deleted carve", f"[{PROG}] NOTE: no carve for '{name}': every run the remnant's row maps is "
+                              f"marked unwritten, so it held no data at that moment ({_now}).")
                     elif cres:
-                        print(f"[{PROG}] NOTE: carved '{name}': {_zf} byte(s) ZERO-FILLED because the remnant's "
-                              f"row marks those runs unwritten ({_runs}); {_now}.", file=sys.stderr)
+                        _eprint("note", "deleted carve", f"[{PROG}] NOTE: carved '{name}': {_zf} byte(s) ZERO-FILLED because the remnant's "
+                              f"row marks those runs unwritten ({_runs}); {_now}.")
                 if (_nz or _nu) and cres:
                     # 1.14.0 E2: a grade of content, so only where a carve was written -- a refused file has none (on
                     # win11refs2g the 5 `medium` records were all refused files)
@@ -26492,10 +28819,10 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
             "copies_differ": e.get("copies_differ") or None,
             "plcn": e.get("plcn"), "page_off": e.get("page_off"),
             # B5: from verdict; decision 50: a held-back row holds its bytes inline too
-            "is_resident": venum in ("recoverable_inline", "live_file_inline"),
+            "is_resident": venum in ("recoverable_inline", "inline_not_whole", "live_file_inline"),
             "confidence": _PLAUSIBLE_WORDS.get(e.get("confidence"), e.get("confidence")),   # N317: the index's words
             "value_len": len(vd), "recoverable": venum, "verdict": vlabel,
-            "reliability": _RELIABILITY.get(venum, "NONE"),
+            "content": _CONTENT_OF.get(venum, "none"),
             "row_file": ("rows/" + os.path.basename(row_path)) if row_path else None,
             "content_file": e["_content_file"] or None,
             "decoded_len": len(decoded) if decoded is not None else None,
@@ -26514,6 +28841,9 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
             # file exists where the entry's data is in extents (B6, N192, WC-3)
             "carve": (e.get("_unwritten") or {}).get("carve"),
             "no_carve_reason": _no_carve_reason(e, venum, carved_path, carved_len),
+            # 1.15.0 (D4): for a row whose clusters are all in live files' extents (no carve): the clusters and the
+            # files that hold them now, as a carve's own account gives them (`carve.where_now`)
+            "where_now": (_where_now_json(e["_where"]) if venum == "extent_in_live" and e.get("_where") else None),
             # the RANGES, not only the total: [file_vcn, clusters] per zero-filled run, so a reader -- or the
             # carve oracle -- can check that a carve differs from other evidence ONLY where it said it would.
             "unwritten_runs": [list(r) for r in (e.get("_unwritten") or {}).get("runs", [])],
@@ -26562,13 +28892,22 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
         # (2) detailed run manifest (programmatic provenance / per-file record)
         with _written(os.path.join(extract_dir, "recovery_manifest.json")) as mf:      # N291, N460
             json.dump(out_keys({"image": _src_name(image), "entries": len(_manifest),
+                       # 1.15.0 (the review of group 2, F11): whether the rows of files that still exist were
+                       # listed, and how many the run left out, per status (as the recovery log's "Not listed" line)
+                       "with_live": bool(with_live),
+                       # (a list of status + count: a status is a value, never a key -- the keys stay PascalCase)
+                       "not_listed": [{"status": _st, "rows": _n} for _st, _n in sorted(
+                           (collections.Counter(_sp_left) + collections.Counter(_ent_left)).items())],
                        "note": ("content/<name> = the bytes a remnant holds inline, written exactly as found "
-                                "(whether they are the file's whole content at that moment is not checked). "
+                                "(`Content` is `exact` when the row passed the wholeness check, `best-effort` when "
+                                "it did not: `ContentReason` says which bytes are not the file's). "
                                 "content/<name>.carved = a file whose data is in extents, reassembled from a "
-                                "surviving extent MAP — BEST-EFFORT; its data clusters may have been reused since "
-                                "deletion (no freshness check), so verify. Entries with no content file are "
-                                "metadata-only. `Status` says what each entry is (deleted, deleted or renamed, "
-                                "renamed, same file with another creation time, still present) and `Copies` lists "
+                                "surviving extent MAP — best-effort; its data clusters may have been written again "
+                                "since the deletion, so verify (`ContentReason` says how many of them are in live "
+                                "files' extents now). Entries with no content file have none to give (`Content`, "
+                                "`ContentReason`). `Status` says what each entry is (deleted, deleted or renamed; "
+                                "with --with-live also live under another name or place, same file with another "
+                                "creation time, still present) and `Copies` lists "
                                 "every copy of its row. deleted_files.csv is the index of every entry the view "
                                 "prints; rows/ (only with --rows) holds the raw remnant bytes."),
                        "records": json_null(machine_forms(_manifest))}, _DELETED_MANIFEST_KEYS),
@@ -26581,16 +28920,16 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
         n_sys = sum(1 for m in _manifest if m.get("category") == "system")
         n_idx = len(rows)
         # E-1 / N315: every entry the report lists is a row (STILL PRESENT included), its Status says what it is
-        _wprint(f"\n  {n_idx} entr{'y' if n_idx == 1 else 'ies'} indexed → {idx}  (+ .json; every entry the report lists, "
+        _log_said(_wprint, "count", "", f"\n  {n_idx} entr{'y' if n_idx == 1 else 'ies'} indexed → {idx}  (+ .json; every entry the report lists, "
               f"its Status column says what it is)")
         if n_content:
-            _st = f"; the {carved} carved are BEST-EFFORT (may be stale — verify)" if carved else ""
-            _wprint(f"    Content recovered: {resident} inline (as found) + {carved} extent-backed carved = "
+            _st = f"; the {carved} carved are best-effort (their clusters may hold other data since — verify)" if carved else ""
+            _log_said(_wprint, "count", "", f"    Content recovered: {resident} inline (as found) + {carved} extent-backed carved = "
                   f"{n_content} file{'s' if n_content != 1 else ''} → {os.path.join(extract_dir, 'content')}/{_st}")
         elif not write_content:
-            print("    Content: not written (--rows-only) — see rows/ for the raw remnants")
+            _log_said(print, "count", "", "    Content: not written (--rows-only) — see rows/ for the raw remnants")
         elif not _manifest:                       # N164: the index is written with no entry to export
-            _wprint("    Content recovered: none (no entry to write%s)"
+            _log_said(_wprint, "count", "", "    Content recovered: none (no entry to write%s)"
                   % (": --no-system left out the system entries" if no_system else ""))
         else:
             # N193 (1.14.0): why nothing was written, by cause -- 1.13.1 said "the data did not survive" also when a
@@ -26603,17 +28942,21 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                        and m["carved_len"] is None)
             if _nc0:
                 _why0.append(f"{_nc0} extent map(s) gave no carve file: NoCarveReason in recovery_manifest.json")
+            if _rc["extent_in_live"]:                                                     # 1.15.0 (D4)
+                _why0.append(f"{_rc['extent_in_live']} extent map(s) whose clusters are all in live files' extents "
+                             f"now, not carved")
             if _rc["live_file_map"]:
                 _why0.append(f"{_rc['live_file_map']} extent map(s) of a live file, not carved")
             if _rc["live_file_inline"]:                                                   # decision 50
                 _why0.append(f"{_rc['live_file_inline']} inline content(s) of a live file, not written")
             _md0 = sum(1 for m in _manifest if m["recoverable"] not in ("extent_backed", "map_not_carveable",
                                                                         "live_file_map", "live_file_inline",
-                                                                        "recoverable_inline"))
+                                                                        "recoverable_inline", "inline_not_whole",
+                                                                        "extent_in_live"))
             if _md0:
                 _why0.append(f"{_md0} entr{'y holds' if _md0 == 1 else 'ies hold'} no file content (metadata only, "
                              f"empty, or a directory)")
-            _wprint("    Content recovered: none (" + "; ".join(_why0) + ")")
+            _log_said(_wprint, "count", "", "    Content recovered: none (" + "; ".join(_why0) + ")")
         if _carve_seen["carved"]:
             _cb = []
             if _carve_seen["short"]:
@@ -26626,34 +28969,35 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                 # P3 (1.14.3)
                 _cb.append(f"{len(_carve_seen['live'])} with clusters that live files' extents hold now (Carve.WhereNow "
                            f"and the recovery log name them)")
-            _wprint(f"    Carves read from extent maps: {len(_carve_seen['carved'])} file(s)"
+            _log_said(_wprint, "count", "", f"    Carves read from extent maps: {len(_carve_seen['carved'])} file(s)"
                   + ("; " + "; ".join(_cb) if _cb else "") + " (per file: the `Carve` field of recovery_manifest.json)")
         if _uw_seen["zero_filled"] or _uw_seen["refused"]:     # whichever branch ran above
-            _wprint("    Runs zero-filled because the remnant's row marks them unwritten: "
+            _log_said(_wprint, "note", "export deleted", "    Runs zero-filled because the remnant's row marks them unwritten: "
                   "%d file(s) carved with such runs (%d over non-zero on-disk data: ContentConfidence medium); "
                   "%d file(s) refused because EVERY run is unwritten (%d over non-zero data). Per file: the "
                   "Unwritten* fields in recovery_manifest.json."
                   % (len(_uw_seen["zero_filled"]), len(_uw_seen["zero_filled_over_data"]),
                      len(_uw_seen["refused"]), len(_uw_seen["refused_over_data"])))
-        print(f"    Recovery log → {os.path.join(extract_dir, 'recovery_log.txt')}")
+        _log_said(print, "count", "", f"    Recovery log → {os.path.join(extract_dir, 'recovery_log.txt')}")
         if n_row:
-            print(f"    Raw remnants → {os.path.join(extract_dir, 'rows')}/  ({n_row} .row — see `help deleted` "
+            _log_said(print, "count", "", f"    Raw remnants → {os.path.join(extract_dir, 'rows')}/  ({n_row} .row — see `help deleted` "
                   f"for how to read them)")
         if n_sys and not no_system:
-            print(f"    ({n_sys} indexed entr{'y is' if n_sys == 1 else 'ies are'} OS/BitLocker (FVE2) system "
+            _log_said(print, "count", "", f"    ({n_sys} indexed entr{'y is' if n_sys == 1 else 'ies are'} OS/BitLocker (FVE2) system "
                   f"churn — add --no-system to hide.)")
         if _n_dropped:
-            print(f"    ({_n_dropped} OS/BitLocker (FVE2) system entr{'y' if _n_dropped == 1 else 'ies'} left out "
+            _log_said(print, "note", "rows not listed", f"    ({_n_dropped} OS/BitLocker (FVE2) system entr{'y' if _n_dropped == 1 else 'ies'} left out "
                   f"by --no-system: not indexed, not written.)")
         _eb = sum(1 for m in _manifest if m["recoverable"] == "extent_backed" and not m["content_file"])
         if not carve and _eb:
-            print(f"    {_eb} extent-backed file(s) have a recoverable extent map — re-run with --full to carve "
+            _log_said(print, "count", "", f"    {_eb} extent-backed file(s) have a recoverable extent map — re-run with --full to carve "
                   f"their content (best-effort).")
 
     try:
         f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
     except (ValueError, OSError) as e:
         die(str(e))
+    _not_dismounted_note(f, ps, cs, tr, obj_map, chkp_lcns)       # 1.15.0: a note when the log runs past the checkpoint
     try:
         _ncl = _volume_ncl(f, ps, cs)       # B6 / N380: the carve plan's bound (a cluster past it is not read)
     except OSError:
@@ -26705,10 +29049,12 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
             return _earlier_volumes_view(f, ps, cs, tr, max_scan, search_name, out_fmt, out_dest)
         # decision 49 (the maintainer's design rule): this view is the RECOVERED side, never the volume as imaged
         print("  What this is: rows RECOVERED from metadata pages (best effort), not the volume's current content;")
-        print("                each entry says what it is (DELETED, RENAMED, ...) and what decided it.")
+        print("                each entry says what it is (DELETED, DELETED OR RENAMED, ...) and what decided it.")
         print()
 
         if extract_dir and not from_export:
+            _say("note", "options", "'deleted --extract DIR' is deprecated — 'export deleted DIR' does the same (writes "
+                                    "the index and the decoded content/ files). Proceeding.")
             print("  NOTE: 'deleted --extract DIR' is deprecated — 'export deleted DIR' does the same")
             print("        (writes the index and the decoded content/ files). Proceeding.\n")
 
@@ -26725,17 +29071,23 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
             # what the rows are
             print(f"  {len(trash_entries)} row(s) (raw key/value rows, not recoverable files):")
             for te in trash_entries:
-                ref_str = f" (ObjectRef {te['object_ref']})" if te.get("object_ref") else ""     # N555
+                ref_str = f" (FileRef {te['object_ref']})" if te.get("object_ref") else ""     # N555
                 print(f"    Key ({te['key_len']}B){ref_str}: {te['key_hex'][:64]}")
                 print(f"    Val ({te['value_len']}B): {te['value_hex'][:64]}")
+                if verbose:              # 1.15.0 (parity): under each row, the columns of the CSV that have a value
+                    _print_row_block(_deleted_trash_row(te), DELETED_CSV_COLUMNS, indent="      ", skip_empty=True)
         elif _tundet:
-            print(f"  Not determined: {_tundet}")
+            _log_said(print, "note", "trash table", f"  Not determined: {_tundet}")
         else:
             print("  Empty (0 rows)")
         print()
 
         if args["trash"]:
             if extract_dir or out_fmt:
+                _say("note", "options", "--trash is a quick Trash-table view and does not emit --csv/--json/--jsonl or "
+                                        "export (the Trash table holds raw key/value fragments, not recoverable files). "
+                                        "Re-run WITHOUT --trash for the decoded deleted list — e.g. `export deleted DIR` "
+                                        "or `deleted --csv FILE`.")
                 print("  NOTE: --trash is a quick Trash-table view and does not emit --csv/--json/--jsonl or export")
                 print("        (the Trash table holds raw key/value fragments, not recoverable files). Re-run")
                 print("        WITHOUT --trash for the decoded deleted list — e.g. `export deleted DIR` or")
@@ -26765,11 +29117,15 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
             for _t in _copy_redundancy_conditions(_sel, cs, _old_c):
                 _wprint("  [WARN] %s (exit code 2: the comparison below reads this copy)" % _t)
                 _finding("checkpoint copy compared", _t)
+                _say("finding", "checkpoint copy compared", _t)       # (beside an export the report is not printed)
             if _old_c["cksum_ok"] is False:
+                _say("note", "checkpoint comparison",
+                     "the %s checkpoint copy FAILED its self-checksum; its tree is compared as it is on disk, so a "
+                     "difference below may come from that damage rather than from a change." % _ckpt_other)
                 print("  NOTE: the %s checkpoint copy FAILED its self-checksum; its tree is compared as it is on"
                       % _ckpt_other)
                 print("        disk, so a difference below may come from that damage rather than from a change.")
-            # N146 (1.14.0): the two trees compared object by object (ObjectRef), at any depth
+            # N146 (1.14.0): the two trees compared object by object (FileRef), at any depth
             try:
                 old_ot_vlcns = old_roots_raw[0] if len(old_roots_raw) > 0 else []
                 if old_ot_vlcns:
@@ -26792,33 +29148,45 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                     added = sorted((min(p), r) for r, p in current_objs.items() if r not in old_objs)
                     moved = sorted((sorted(old_objs[r]), sorted(current_objs[r]), r) for r in old_objs
                                    if r in current_objs and old_objs[r] != current_objs[r])
-                    _ref = lambda r: "" if r.startswith("name:") else "  (ObjectRef %s)" % r   # noqa: E731
+                    _ref = lambda r: "" if r.startswith("name:") else "  (FileRef %s)" % r   # noqa: E731
                     _log_ckpt = ([("removed", [p], [], r) for p, r in removed] +
                                  [("moved", po, pn, r) for po, pn, r in moved] + [("added", [], [p], r) for p, r in added])
+                    def _vrow(kind, before, now, r):
+                        # 1.15.0 (parity): under each row, the columns of the CSV that have a value
+                        if verbose:
+                            _print_row_block(_deleted_ckpt_row(kind, before, now, r, _ckpt_other), DELETED_CSV_COLUMNS,
+                                             indent="        ", skip_empty=True)
                     if removed:
                         print(f"  In the {_ckpt_other} checkpoint's tree, not in the current one ({len(removed)}):")
-                        for p, r in removed: print(f"    - {p}{_ref(r)}")
+                        for p, r in removed:
+                            print(f"    - {p}{_ref(r)}")
+                            _vrow("removed", [p], [], r)
                     if moved:
                         print(f"  Renamed, moved, or a hard-link name removed or added ({len(moved)}):")
-                        for po, pn, r in moved: print(f"    ~ {'; '.join(po)} -> {'; '.join(pn)}{_ref(r)}")
+                        for po, pn, r in moved:
+                            print(f"    ~ {'; '.join(po)} -> {'; '.join(pn)}{_ref(r)}")
+                            _vrow("moved", po, pn, r)
                     if added:
                         print(f"  In the current tree, not in the {_ckpt_other} checkpoint's ({len(added)}):")
-                        for p, r in added: print(f"    + {p}{_ref(r)}")
+                        for p, r in added:
+                            print(f"    + {p}{_ref(r)}")
+                            _vrow("added", [], [p], r)
                     if _cmp_part:
                         # C1-9 (b) (1.14.0): over a tree read in part a difference may be missing -- not "the same";
                         # what the objects read show is said either way (no list printed = none differs among them)
                         if removed or added or moved:
-                            print("  The comparison covers the objects read only: %s; an object on a page not read is "
+                            _log_said(print, "note", "checkpoint comparison", "  The comparison covers the objects read only: %s; an object on a page not read is "
                                   "missing from the lists above" % "; ".join(_cmp_part))
                         else:
-                            _wprint("  No file or path differs between the two checkpoints among the objects read "
+                            _log_said(_wprint, "note", "checkpoint comparison", "  No file or path differs between the two checkpoints among the objects read "
                                   "(content and metadata are not compared); the comparison covers the objects read "
                                   "only: %s, so an object on a page not read is not compared" % "; ".join(_cmp_part))
                     elif not removed and not added and not moved:
-                        print("  Same files and paths in both checkpoints (content and metadata are not compared)")
+                        _log_said(print, "count", "",
+                                  "  Same files and paths in both checkpoints (content and metadata are not compared)")
                 else:
                     # C1-9 (b): an empty root list is no Object Table to compare, not "identical" (1.13.1's words)
-                    print("  The %s checkpoint copy holds no Object Table root: the two trees are not compared"
+                    _log_said(print, "note", "checkpoint comparison", "  The %s checkpoint copy holds no Object Table root: the two trees are not compared"
                           % _ckpt_other)
             except Exception as _e:
                 _skip_note("deleted: %s checkpoint" % _ckpt_other, "the %s checkpoint's Object Table" % _ckpt_other, _e)
@@ -26841,6 +29209,11 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
             statement (`held`), it is a HELD reading: what it cannot read is said in that statement (the pages and
             objects of live files not read), not as the run's damage or exit code."""
             if "ix" not in _paths_memo:
+                # 1.15.0 (the review of group 2, F1): ONE reading, whatever entry needs the index first. The grade
+                # of a deleted row now rests on it (D4), so what it cannot read is the run's damage (said, exit 2),
+                # as it was for a live file's row; until this fix a deleted row built it HELD and a live row not,
+                # and the first to need it decided the run's exit code. `held` is kept for the callers' sake.
+                held = False
                 if held:
                     # the OID -> path map too, inside the held reading: when only this statement needs it, what it cannot
                     # read is the statement's; it is not kept, so a later reader that needs the map builds it unheld
@@ -26853,7 +29226,10 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                 else:
                     _p = oid_paths_all()
                     _pof = lambda d, n: _join_path(_usn_resolve_path(d, _p, obj_map) or ("0x%x" % d), n)   # noqa: E731
-                    _paths_memo["ix"] = _build_live_cluster_index(f, ps, cs, tr, obj_map, _pof)
+                    _d0 = _walk_damage_count()
+                    _ix = _build_live_cluster_index(f, ps, cs, tr, obj_map, _pof)
+                    _ix.unread_pages = max(0, _walk_damage_count() - _d0)      # the pages it could not read, for the reason
+                    _paths_memo["ix"] = _ix
             return _paths_memo["ix"]
 
         def _attach_live_maps(ents):
@@ -26862,15 +29238,39 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
             for _e in ents:
                 if _e.get("status") in _LIVE_STATUSES and _deleted_recoverability(_e, cs, tr)[0] == "live_file_map":
                     _e["_live_map"] = _live_map_check(_e, _live_index, cs, tr)
+                elif _e.get("status") not in _LIVE_STATUSES and _deleted_recoverability(_e, cs, tr)[0] == "extent_backed":
+                    # 1.15.0 (D4): a deleted row's clusters against every live file's extents -- a HELD reading, as
+                    # the carve's statement was (P3): what it cannot read is said in the reason
+                    _e["_where"] = _w = _live_map_check(_e, lambda: _live_index(held=True), cs, tr)
+                    if _w and not _w.get("refuse") and _w.get("clusters") and not _w["none"] and not _w["unmapped"]:
+                        # Q1 (the maintainer 2026-12-18): every cluster in live files' extents -- the checksums the
+                        # row stores, compared now (the view up to the cap; an export that carves compares them all)
+                        _w["cs"] = cs
+                        _w["crc"] = _q1_checksums(f, ps, cs, tr, _entry_carve_plan(_e, cs, tr),
+                                                  None if (extract_dir and carve) else _Q1_VIEW_CAP)
 
-        def _show_entries(ents, export, where):
+        def _listed(ents):
+            """1.15.0 (D1 / D2): (the entries a run lists, the count per status of those it leaves out). Without
+            --with-live the entries whose file still exists are left out of every output of the run."""
+            if with_live:
+                return ents, {}
+            left = collections.Counter(e["status"] for e in ents if e["status"] in _LIVE_STATUSES)
+            return [e for e in ents if e["status"] not in _LIVE_STATUSES], left
+
+        def _show_entries(ents, export, where, left=None):
             """Print `_classify_remnants` entries and hand each entry to `export` (in the scan's order, status by status,
             as before). 10.2 E (1.14.0): the status x recoverability table first (`_view_table`), then one section per
             status (_STATUS_ORDER): one line per entry (`_view_lines`), or under -v each entry's block. `where`: the
-            scan's name for the empty line."""
+            scan's name for the empty line. `left` (1.15.0): the entries not listed, per status (`_listed`)."""
             if not ents:
-                print(f"  No recoverable type-0x30 rows found {where}"
+                print(("  No row of a deleted file found %s" % where if left else
+                       "  No recoverable type-0x30 rows found %s" % where)
                       + (f" matching '{search_name}'" if search_name else "") + ".")
+                _say("count", "", ("No row of a deleted file found %s" % where if left else
+                                   "No recoverable type-0x30 rows found %s" % where)
+                     + (f" matching '{search_name}'" if search_name else "") + ".")
+                for ln in _not_listed_line(left):
+                    _log_said(_wprint, "note", "rows not listed", ln)
                 return
             _verd = {id(e): _deleted_recoverability(e, cs, tr) for e in ents}
             _ven = lambda e: _verd[id(e)][0]                                            # noqa: E731
@@ -26878,8 +29278,15 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                 if not (no_system and _deleted_category(e.get("name", "")) == "system"):
                     _recover_n[_ven(e)] += 1
             print()
-            for ln in _view_table(ents, _ven):
+            for ln in _view_table(ents, _ven, with_live):
                 print(ln)
+            # 1.15.0 (the statements): the table's totals in one line, said beside an export in place of the report
+            _say("count", "", "%s listed %s: %s." % (
+                count_noun(len(ents), "entry", "entries"), where,
+                "; ".join("%d %s" % (sum(1 for e in ents if e["status"] == st), _STATUS_LABEL[st])
+                          for st in _STATUS_ORDER if any(e["status"] == st for e in ents))))
+            for ln in _not_listed_line(left):
+                _log_said(_wprint, "note", "rows not listed", ln)
             for st in _STATUS_ORDER:
                 sec = [e for e in ents if e["status"] == st]
                 if not sec:
@@ -26892,10 +29299,14 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                           f"{g['medium']} with one, {g['partial']} with neither]" + ("" if st == _ST_PRESENT else "\n"))
                     for e in solid:
                         if st == _ST_PRESENT:
-                            print("    " + _present_line(e, _verd[id(e)][1]))
+                            print("    " + _present_line(e, _content_words(_verd[id(e)])))
                         else:
-                            for ln in _entry_block(e, _verd[id(e)][1], ps, cs, _log_written):
+                            for ln in _entry_block(e, _content_words(_verd[id(e)]), ps, cs, _log_written):
                                 print(ln)
+                        # 1.15.0 (parity): under each row, the columns of the CSV that have a value, from the row
+                        # the CSV writes (`_deleted_entry_row`)
+                        _print_row_block(_deleted_entry_row(e, cs, tr), DELETED_CSV_COLUMNS, indent="        ",
+                                         skip_empty=True)
                 else:
                     print(f"\n  ── {_STATUS_LABEL[st]}: {len(sec)} ({_STATUS_SHORT[st]}) ──")
                     if solid:
@@ -26910,6 +29321,8 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                     if verbose:
                         for e in part[:30]:
                             print(f"      {e['name']!r}  ({_entry_where(e, ps, cs)})")
+                            _print_row_block(_deleted_entry_row(e, cs, tr), DELETED_CSV_COLUMNS, indent="        ",
+                                             skip_empty=True)
                     else:
                         for ln in _view_lines(part[:30], _ven, 6):
                             print(ln)
@@ -26923,7 +29336,7 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
             """10.2 E: after the entries -- the NOTE (under -v the long one), and what `export deleted` would write."""
             for ln in (_ENTRIES_NOTE if verbose else _VIEW_NOTE):
                 print(ln)
-            _ni, _nc = _recover_n["recoverable_inline"], _recover_n["extent_backed"]
+            _ni, _nc = _recover_n["recoverable_inline"] + _recover_n["inline_not_whole"], _recover_n["extent_backed"]
             if extract_dir or not (_ni or _nc):
                 return
             _cmd = "export deleted DIR" + (" --full" if full_mode else (" --carve" if _nc else "")) \
@@ -26932,19 +29345,27 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                 (["writes the %d with bytes in the row (as found)" % _ni] if _ni else [])
                 + (["carves the %d whose extent map survives (best effort)" % _nc] if _nc else []))))
 
+        _sp_left, _ent_left = {}, {}                  # 1.15.0: the entries each page scan did not list (`_listed`)
         if do_scan_pages:
             print("── Orphaned Page Scan ──")
             # N212 (1.14.0): the scan skips every page the live tree references, as `--full`'s does
             current_plcns = _live_page_heads(f, ps, cs, tr, roots, obj_map)[0]
-            print(f"  Current tree references {count_noun(len(current_plcns), 'metadata page')} (the scan skips them)")
+            _log_said(print, "count", "", f"  Current tree references {count_noun(len(current_plcns), 'metadata page')} (the scan skips them)")
             # N146 / B8 (1.14.0): each row is decided by the rule `--full` uses (`_classify_remnants`), at any depth
             _sp_ident = _build_live_identity(f, ps, cs, tr, obj_map)
-            entries = _scan_for_deleted_entries(f, ps, cs, tr, current_plcns, search_name=search_name, max_scan_clusters=max_scan,
+            # 1.15.0 (the review of group 2, F3): the name filter is applied AFTER the entries are classified and the
+            # earlier versions marked, so that --search does not change what a row says (the later row of a file
+            # can carry another name)
+            entries = _scan_for_deleted_entries(f, ps, cs, tr, current_plcns, search_name=None, max_scan_clusters=max_scan,
                                                 stats=scan_stats)
             _sp_ents = _classify_remnants(entries, _sp_ident, oid_paths_all, obj_map,
                                           journal=_journal_ref_lookup(f, ps, cs, tr, obj_map))
+            _mark_earlier_versions(_sp_ents)                                     # 1.15.0 (rule 2.4)
+            if search_name:
+                _sp_ents = [e for e in _sp_ents if search_name.lower() in e["name"].lower()]
             for _e in _sp_ents:
                 _e["_plan_ctx"] = (_ncl, None)      # B6: the plan's volume size; no page reader (a remnant's child refs)
+            _sp_ents, _sp_left = _listed(_sp_ents)                               # 1.15.0 (D1 / D2)
             _attach_live_maps(_sp_ents)
             _log_scan = [e for st in _STATUS_ORDER for e in _sp_ents if e["status"] == st]     # E-1: the view's order
 
@@ -26955,7 +29376,7 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                 safe = _safe_filename(e["name"])   # faithful (no truncation) component sanitizer
                 base = os.path.join(extract_dir, f"{safe}__scan_c{e['plcn']}o{e['page_off']:x}")
                 _emit(base, e, e["name"], "orphan-scan", e.get("tag"))
-            _show_entries(_sp_ents, _export, "on the old pages scanned")
+            _show_entries(_sp_ents, _export, "on the old pages scanned", _sp_left)
             if not do_slack:
                 _close_view()
 
@@ -26975,8 +29396,10 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                                      journal=_journal_ref_lookup(f, ps, cs, tr, obj_map))
             for _e in ent:
                 _e["_plan_ctx"] = (_ncl, None)      # B6: the plan's volume size; no page reader (a remnant's child refs)
+            _mark_earlier_versions(ent)                                          # 1.15.0 (rule 2.4), before the filter
             if search_name:
                 ent = [e for e in ent if search_name.lower() in e["name"].lower()]
+            ent, _ent_left = _listed(ent)                                        # 1.15.0 (D1 / D2)
             _attach_live_maps(ent)
             _log_deleted = [e for e in ent if e["status"] != _ST_PRESENT]   # captured for the index and the log
             _log_present = [e for e in ent if e["status"] == _ST_PRESENT]
@@ -26988,7 +29411,7 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                 safe = _safe_filename(e["name"])   # faithful (no truncation) — consistent with the other extractors
                 base = os.path.join(extract_dir, f"{safe}__slack_c{e['plcn']}o{e['page_off']:x}")
                 _emit(base, e, e["name"], "slack", e.get("tag"))
-            _show_entries(ent, _export_slack, "in slack")
+            _show_entries(ent, _export_slack, "in slack", _ent_left)
             _close_view()
 
         # Opt-in ORPHAN-OBJECT tier (--orphans, LOW CONFIDENCE): OIDs still parked in the Object Table but
@@ -27016,18 +29439,23 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
             _log_orphans = _kept
             _drop_note = f"  ({_dropped_live} candidate(s) dropped — child still live)" if _dropped_live else ""
             if _kept:
-                print(f"  {len(_kept)} orphan directory object(s) in the Object Table but unlinked from the "
+                _log_said(print, "count", "", f"  {len(_kept)} orphan directory object(s) in the Object Table but unlinked from the "
                       f"tree{_drop_note}:")
                 for e in _kept:
                     _c = (f"recovered child: {e['recovered_child']}" if e.get("recovered_child")
                           else "(no child name survived)")
                     print(f"    {e['name']}  (dir @ OID 0x{e['oid']:x})  {_c}")
-                    if e.get("create_time"):
+                    if verbose:          # 1.15.0 (parity): the columns of the CSV that have a value
+                        _print_row_block(_deleted_orphan_row(e), DELETED_CSV_COLUMNS, indent="      ", skip_empty=True)
+                    elif e.get("create_time"):
                         print(f"      Created:  {_filetime_to_str(e['create_time'])}")
+                _say("note", "orphan objects", "LOW confidence — an OID parked in the Object Table pending GC. "
+                                               "Corroborate before use; genuine deleted directories usually recover "
+                                               "more fully via the slack scan above.")
                 print("  NOTE: LOW confidence — an OID parked in the Object Table pending GC. Corroborate before")
                 print("        use; genuine deleted directories usually recover more fully via the slack scan above.")
             else:
-                print(f"  No orphan objects found{_drop_note}.")
+                _log_said(print, "count", "", f"  No orphan objects found{_drop_note}.")
 
         # Methods footer: name the mode, list what ran, and point at the other mode + the sibling commands.
         print("── Recovery methods ──")
@@ -27037,21 +29465,22 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                                       + (" (live + orphan pages)" if scan_orphans else " (live pages only)"))
         if do_scan_pages: _ran.append("orphaned-page scan")
         if do_orphans:    _ran.append("orphan-object scan (low confidence)")
-        _wprint(f"  Mode: {_mode}.  Ran: {', '.join(_ran)}.")
+        _log_said(_wprint, "note", "scan coverage", f"  Mode: {_mode}.  Ran: {', '.join(_ran)}.")
         # C5 (1.14.0): the footer lists what ran; a view carves nothing (only `export deleted` writes content)
         if do_slack and not full_mode:
             # N531 (1.14.0): not "quick, seconds" -- 197.5 s and 401.0 s measured on two large system volumes
-            print("  This is `recovery`: live-page slack only (the pages the tree walk reads and, when an entry's file is")
-            print("  live, every live file's extent map once). Run `deleted --full` to ALSO scan orphan pages (the freed")
-            print("  pages of deleted objects) -- that reads the WHOLE volume once (about a minute per 60-100 GiB), but")
-            print("  it typically finds far more; `export deleted --full DIR` also carves extent-backed content.")
+            _wprint("  This is `recovery`: live-page slack only (the pages the tree walk reads and, when an entry "
+                    "names the clusters of its data, every live file's extent map once). Run `deleted --full` to ALSO "
+                    "scan orphan pages (the freed pages of deleted objects) -- that reads the WHOLE volume once (about "
+                    "a minute per 60-100 GiB), but it typically finds far more; `export deleted --full DIR` also "
+                    "carves extent-backed content.")
         elif full_mode:
             _wprint("  This was `--full` (complete): live + whole-volume orphan-page slack" +
                   (", and the export carved extent-backed content." if extract_dir else
                    ". A view carves nothing: `export deleted --full DIR` also carves extent-backed content.")
                   + " `deleted` (no --full) is the quicker, live-pages-only pass.")
         else:
-            print("  Slack scan SKIPPED (--no-slack). Run `deleted` (the default) to recover deleted rows.")
+            _log_said(print, "note", "scan coverage", "  Slack scan SKIPPED (--no-slack). Run `deleted` (the default) to recover deleted rows.")
         _wprint("  Fine-grained: --no-slack · --scan-pages · --orphans · --search SUB · --csv/--json/--jsonl FILE · `export deleted DIR` (with --carve).")
         _wprint("  --max-scan N stops the orphan scan early (faster, but the run is then INCOMPLETE); `help deleted` lists what each option costs.")
         if not do_orphans:
@@ -27083,15 +29512,19 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
                                            _keep(_log_deleted), _keep(_log_present), extract_dir,
                                            orphans=_keep(_log_orphans), cs=cs, tr=tr,
                                            scan_cov=_scan_cov_line(scan_stats), set_aside=scan_stats.get("set_aside"),
-                                           set_aside_pages=scan_stats.get("set_aside_scan_pages"))
+                                           set_aside_pages=scan_stats.get("set_aside_scan_pages"),
+                                           not_listed=_not_listed_line(_ent_left))     # (the log lists the slack scan)
             if _log_path and not extract_dir:   # export already reports the log in its summary
-                print(f"  Recovery log: {_log_path}")
+                _log_said(print, "count", "", f"  Recovery log: {_log_path}")
 
         # Machine-readable export (item 4) — csv/json/jsonl, consistent with the other commands and compatible
         # with every recovery flag (it runs on the finalized _log_deleted/_log_orphans, whatever tiers ran).
         if out_fmt:
-            _emit_records(_deleted_rows(_log_deleted, _log_orphans, cs, tr, no_system=no_system, present=_log_present,
-                                        scan=_log_scan, ckpt=_log_ckpt, trash=_log_trash, ckpt_other=_ckpt_other),
+            # 1.15.0 (the decision check, 2026-12-19): a JSON row gives the CSV's columns in the CSV's order, as every
+            # other command's does (the keys came in the order the row was built)
+            _emit_records([_in_columns_order(r, DELETED_CSV_COLUMNS) for r in _deleted_rows(
+                              _log_deleted, _log_orphans, cs, tr, no_system=no_system, present=_log_present,
+                              scan=_log_scan, ckpt=_log_ckpt, trash=_log_trash, ckpt_other=_ckpt_other)],
                           DELETED_CSV_COLUMNS,
                           out_fmt, out_dest, label="deleted-view entries")
 
@@ -27101,8 +29534,15 @@ def _cmd_deleted(image, remaining, partition_start, out_fmt, out_dest):
     finally:
         f.close()
 
+# 1.15.0 (parity, part 2): `snapshots` writes ONE ROW PER SNAPSHOT VERSION, the same in CSV, JSON (`Rows`) and JSONL:
+# the file's identity and times, then the version's. The row's own keys, in the columns' order.
+SNAPSHOT_ROW_KEYS = ["object_ref", "windows_file_id128", "path", "create_time", "modify_time", "snapshot_name",
+                     "snapshot_created", "stream_size", "valid_data_length", "allocated_size", "data_sub_id",
+                     "record_placement", "other_names", "record_value_bytes"]
+
+
 def cmd_snapshots(image, remaining, partition_start):
-    out_fmt, out_dest, remaining = _extract_output_fmt(remaining, allow=("--json",))
+    out_fmt, out_dest, remaining = _extract_output_fmt(remaining, allow=("--json", "--csv", "--jsonl"))
     args = _parse_args(remaining, flags=["-v", "--verbose", "--show", "--refuse-holes"],
                        valued=_SNAPSHOTS_VALUED, max_rest=0)
     global _REFUSE_HOLES
@@ -27115,8 +29555,8 @@ def cmd_snapshots(image, remaining, partition_start):
     extract_dir = args["extract"]
     if extract_dir and out_fmt:
         # N266 (decision 22's O4, decision 24): 1.13.1 printed the JSON listing, extracted nothing and exited 0
-        die("--json lists the snapshots; it does not extract them: use `export snapshots DIR` (or `snapshots "
-            "--extract DIR`) without --json, or `snapshots --json` without a directory")
+        die("--json, --csv and --jsonl list the snapshots; they do not extract them: use `export snapshots DIR` (or "
+            "`snapshots --extract DIR`) without them, or `snapshots --json` without a directory")
     _idx = None
     if extract_dir:
         extract_dir = _export_dir(extract_dir)      # B11: never into an earlier export
@@ -27136,6 +29576,7 @@ def cmd_snapshots(image, remaining, partition_start):
         f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
     except (ValueError, OSError) as e:
         die(str(e))
+    _not_dismounted_note(f, ps, cs, tr, obj_map, chkp_lcns)       # 1.15.0: a note when the log runs past the checkpoint
 
     try:
         results = []
@@ -27164,11 +29605,11 @@ def cmd_snapshots(image, remaining, partition_start):
             return {sn["name"] for sn in snaps if s in (sn.get("name", "") or "").lower()}
 
         if out_fmt:
-            json_out = {
-                "image": _src_name(image), "refs_version": f"{vmaj}.{vmin}", "cluster_size": cs,
-                "files_with_snapshots": len(true_snap_results), "total_snapshots": total_true,
-                "files": [],
-            }
+            # 1.15.0 (parity, part 2): one row per snapshot version, with the file's FileRef (the identity rule), the
+            # same row in the three formats. Until 1.14.3 the JSON was a list of files, each with a list of versions
+            # under `Snapshots`, and a file had no FileRef; a version's `Name` is `SnapshotName` and its
+            # `CreationTime` `SnapshotCreated` (`Created` is the file's).
+            snap_rows = []
             for r in true_snap_results:
                 # N266: --file and --snapshot select here as they select in the listing (1.13.1's JSON ignored both)
                 if file_filter and file_filter not in r["path"]:
@@ -27176,26 +29617,36 @@ def cmd_snapshots(image, remaining, partition_start):
                 sel = _sel_names(r["snapshots"])
                 if sel is not None and not sel:
                     continue
-                fentry = {"path": r["path"],
-                          "create_time": ft_iso(r.get("create_time", 0)),                  # K5 / K20
-                          "modify_time": ft_iso(r.get("modify_time", 0)),
-                          "record_value_bytes": r["value_len"], "snapshots": []}                  # C2
-                if r.get("record_placement") == "split":            # N166: the versions are in the backing record
-                    fentry["record_placement"] = "split"
-                    fentry["other_names"] = list(r.get("other_names") or [])
+                _ref = r.get("object_ref") or None
                 for s in r["snapshots"]:
                     if sel is not None and s["name"] not in sel:
                         continue
-                    # N320 (1.14.0): `allocation_size` held the valid data length; the allocation is its own key
-                    sentry = {"name": s["name"], "stream_size": s.get("stream_size", 0),
-                              "valid_data_length": s.get("valid_data_length", 0),
-                              "allocated_size": s.get("allocated_size", 0),
-                              "data_sub_id": _hx(s.get("data_sub_id", 0))}
                     ct = s.get("creation_time", 0)
-                    if ct: sentry["creation_time"] = ft_iso(ct)
-                    fentry["snapshots"].append(sentry)
-                json_out["files"].append(fentry)
-            _emit_json_obj(json_out, out_dest, count_noun(len(true_snap_results), "snapshot-bearing file")); return 0
+                    snap_rows.append({
+                        "object_ref": _ref, "windows_file_id128": windows_file_id128(_ref) if _ref else None,
+                        "path": r["path"],
+                        "create_time": ft_iso(r.get("create_time", 0)),                    # K5 / K20
+                        "modify_time": ft_iso(r.get("modify_time", 0)),
+                        "snapshot_name": s["name"], "snapshot_created": ft_iso(ct) if ct else None,
+                        # N320 (1.14.0): `allocation_size` held the valid data length; the allocation is its own key
+                        "stream_size": s.get("stream_size", 0), "valid_data_length": s.get("valid_data_length", 0),
+                        "allocated_size": s.get("allocated_size", 0), "data_sub_id": _hx(s.get("data_sub_id", 0)),
+                        # N166: "split" when the versions are in the backing record (then the file's other names)
+                        "record_placement": "split" if r.get("record_placement") == "split" else "embedded",
+                        "other_names": list(r.get("other_names") or []),
+                        "record_value_bytes": r["value_len"]})                             # C2
+            _n_files = len({(x["object_ref"], x["path"]) for x in snap_rows})
+            if out_fmt == "json":
+                _emit_json_obj({"image": _src_name(image), "refs_version": f"{vmaj}.{vmin}", "cluster_size": cs,
+                                "files_with_snapshots": len(true_snap_results), "total_snapshots": total_true,
+                                "rows": snap_rows},
+                               out_dest, count_noun(len(snap_rows), "snapshot version"))
+            else:
+                _emit_records(snap_rows, SNAPSHOT_ROW_KEYS, out_fmt, out_dest, "snapshot versions")
+                # R3: what is not a row is stated beside the export
+                _say_beside(["snapshots: %d version(s) of %d file(s) written; the volume holds %d version(s) of %d "
+                             "file(s)" % (len(snap_rows), _n_files, total_true, len(true_snap_results))], out_dest)
+            return 0
 
         print("=" * 78)
         print("ReFS Stream Snapshot Analysis")
@@ -27295,11 +29746,11 @@ def cmd_snapshots(image, remaining, partition_start):
                         # a successful extraction, with nothing in the failures list and no warning. On
                         # disk that artifact is indistinguishable from a version whose content really was
                         # empty -- the strongest possible wrong statement about recovered evidence.
-                        print(f"[{PROG}] WARNING: snapshot version '{rec['name']}' "
+                        _eprint("note", "snapshots", f"[{PROG}] WARNING: snapshot version '{rec['name']}' "
                               f"(0x{rec['sub_id']:x}) of '{r['path']}' declares {rec['n_extents']} "
                               f"extent(s) and stream_size={rec['stream_size']} but resolved to NO bytes; "
                               f"it was NOT written. A 0-byte file here would be indistinguishable from a "
-                              f"version that was genuinely empty.", file=sys.stderr)
+                              f"version that was genuinely empty.")
                         _snap_failures.append({
                             "path": os.path.join(extract_dir, _safe_filename(
                                 r["path"].strip("/").replace("/", "_") + "__" + rec["name"])),
@@ -27405,16 +29856,15 @@ def verify_page_references(f, ps, cs, tr, roots, limit=None, obj_map=None):
             if _hs is not None:
                 out["AbsentInHoles"] = out.get("AbsentInHoles", 0) + 1          # decision 38: a new key, PascalCase
             if out["absent"] <= 3:
-                print(f"[{PROG}] WARNING: the page for object 0x{le64(kd, 8):x} reads as all zeros"
+                _eprint("finding", "page-reference mismatch", f"[{PROG}] WARNING: the page for object 0x{le64(kd, 8):x} reads as all zeros"
                       + (f": {_hole_sentence(_hs)}" if _hs is not None else
                          " on this volume, so it does not match the digest the Object Table recorded for it")
-                      + " (the address translates and is in bounds).", file=sys.stderr)
+                      + " (the address translates and is in bounds).")
         else:
             out["failed"] += 1
             if out["failed"] <= 3:
-                print(f"[{PROG}] WARNING: metadata page for object 0x{le64(kd, 8):x} does not match its "
-                      f"recorded checksum — the page has been altered since the checksum was written.",
-                      file=sys.stderr)
+                _eprint("finding", "page-reference mismatch", f"[{PROG}] WARNING: metadata page for object 0x{le64(kd, 8):x} does not match its "
+                      f"recorded checksum — the page has been altered since the checksum was written.")
     out["algorithms"] = sorted(algs)
     return out
 
@@ -27433,7 +29883,8 @@ def _verify_volume_integrity_streams(f, ps, cs, tr, obj_map):
     """
     out = {"files": 0, "checked": 0, "ok": 0, "bad": 0, "unreadable": 0, "offenders": [],
            "with_crc": 0, "unset": 0, "short_files": [], "unresolved": 0, "no_crc": 0, "nothing_allocated": 0,
-           "no_crc_clusters": 0, "no_crc_never_written": 0, "no_crc_written": 0, "crc64_clusters": 0}
+           "no_crc_clusters": 0, "no_crc_never_written": 0, "no_crc_written": 0, "other_cksum_clusters": 0,
+           "other_cksum_bytes": set()}
     del _INTEGRITY_VD_CAPTURE[:]
     _CAPTURE_INTEGRITY_VD.append(True)
     try:
@@ -27443,7 +29894,9 @@ def _verify_volume_integrity_streams(f, ps, cs, tr, obj_map):
     finally:
         del _CAPTURE_INTEGRITY_VD[:]
     _bk_cache, _seen_obj = {}, set()
-    for path, vd in _INTEGRITY_VD_CAPTURE:
+    for path, vd, _iref in _INTEGRITY_VD_CAPTURE:
+        if _iref:
+            path = "%s  [FileRef %s]" % (path, _iref)       # 1.15.0 (parity R4): a file named is named with its FileRef
         rec = vd
         if len(vd) <= NON_RESIDENT_MAX_VALUE:
             # 1.13.1: a SPLIT record's name row holds no $DATA -- its stream and its CRCs are in the file's own
@@ -27458,8 +29911,9 @@ def _verify_volume_integrity_streams(f, ps, cs, tr, obj_map):
                 out["unresolved"] += 1          # an integrity file whose record was not found: NOT examined
                 out["short_files"].append((path, 0))
                 continue
+        _oth = {}                               # T1: rows that carry another checksum than CRC-32C
         try:
-            iv = _verify_inline_integrity(f, ps, cs, tr, rec, expect_crc=True)
+            iv = _verify_inline_integrity(f, ps, cs, tr, rec, expect_crc=True, other=_oth)
         except Exception as _e:
             _skip_note("integrity streams", "one file's integrity stream", _e)
             continue
@@ -27475,7 +29929,10 @@ def _verify_volume_integrity_streams(f, ps, cs, tr, obj_map):
                 _alloc = 1
             if _alloc:
                 out["no_crc"] += 1
-                out["short_files"].append((path, 0))
+                out["short_files"].append(("%s  (%s)" % (path, _oth["text"]) if _oth else path, 0))
+                if _oth:
+                    out["other_cksum_clusters"] += _oth["clusters"]
+                    out["other_cksum_bytes"] |= _oth["bytes"]
             else:
                 out["nothing_allocated"] += 1
             continue
@@ -27486,7 +29943,8 @@ def _verify_volume_integrity_streams(f, ps, cs, tr, obj_map):
         out["no_crc_clusters"] += iv.get("no_crc_clusters", 0) or 0
         out["no_crc_never_written"] += iv.get("no_crc_never_written", 0) or 0       # N582
         out["no_crc_written"] += iv.get("no_crc_written", 0) or 0
-        out["crc64_clusters"] += iv.get("crc64_clusters", 0) or 0                        # S10 / RC3b item 7
+        out["other_cksum_clusters"] += iv.get("other_cksum_clusters", 0) or 0            # S10 / RC3b item 7, T1
+        out["other_cksum_bytes"] |= iv.get("other_cksum_bytes") or set()
         out["unset"] += iv.get("unset", 0) or 0
         if iv.get("rows_unreadable"):
             out["short_files"].append((path, iv.get("rows_unreadable", 0)))
@@ -27837,9 +30295,10 @@ def cmd_integrity(image, remaining, partition_start):
                 if _ist.get("no_crc_written"):
                     _wprint("  Clusters without a CRC:  %d (written data clusters of these files in extent rows that "
                             "carry no CRC-32C — NOT verified)" % _ist["no_crc_written"])
-                if _ist.get("crc64_clusters"):
-                    _wprint("  CRC64 clusters:          %d (clusters whose extent rows carry a CRC64 per cluster, flags "
-                            "0x100: this tool verifies CRC-32C only — NOT verified)" % _ist["crc64_clusters"])
+                if _ist.get("other_cksum_clusters"):
+                    _wprint("  Other checksums:         %d (clusters whose extent rows carry another checksum than one "
+                            "CRC-32C per cluster, %s: this tool verifies CRC-32C only — NOT verified)"
+                            % (_ist["other_cksum_clusters"], _cksum_bytes_text(_ist.get("other_cksum_bytes"))))
                 if _ist["unreadable"]:
                     print("  NOT verified:            %d row(s)/cluster(s) the walk could not read — NOT covered "
                           "by the result above" % _ist["unreadable"])
@@ -28029,6 +30488,29 @@ def cmd_integrity(image, remaining, partition_start):
             # branch above, which says it otherwise, is not reached
             verdict += (f"; and {report['PagesInHoles']} {_holes_of} could not be read: {_holes_phrase()}, so "
                         f"coverage is not complete")
+        # 1.15.0 (the statements): what this command found is said as statements too, before its document is written --
+        # the verdict when it is not a pass, each issue (the first 50, as the text lists them), the redundancy and
+        # version sentences. Exit 2 here comes from the verdict, which no register of the exit rule holds.
+        def _isay(kind, topic, text):
+            # in the text view the report prints it; beside a JSON document it is said on stderr (the document's
+            # `Statements` hold it too): `integrity --json` printed nothing of its verdict
+            if out_fmt:
+                _eprint(kind, topic, "[%s] %s%s" % (PROG, "note: " if kind == "note" else "WARNING: ", text))
+            else:
+                _say(kind, topic, text)
+        if not clean and not verdict.startswith("FINDINGS"):
+            _isay("incomplete" if verdict.startswith("INCOMPLETE") else "finding", "integrity verdict",
+                  "Verdict: %s" % verdict)
+        for severity, lcn, msg in report["issues"][:50]:
+            _isay("finding", "integrity issue", "[%s] LCN %s: %s" % (severity, _hx(lcn), msg))
+        if len(report["issues"]) > 50:
+            _isay("finding", "integrity issue", "... and %s" % count_noun(len(report["issues"]) - 50, "more issue"))
+        for n in backup_note:
+            _isay("note", "redundancy", "redundancy: %s" % n)
+        for w in backup_warn:
+            _isay("finding", "redundancy", "redundancy: %s" % w)
+        for w in version_warn:
+            _isay("finding", "version contradicted", "boot-sector version: %s" % w)
         print("-" * 78)
         _wprint(f"Verdict: {verdict}")
         print("-" * 78)
@@ -28338,7 +30820,7 @@ def cmd_export_metadata(image, remaining, partition_start):
                                                        "%s holds no valid copy: %s") % (_slot, _supb_damage_reason(d, _v))}
                     if _w:
                         manifest["warnings"].append(_w)
-                        print(f"[{PROG}] WARNING: {_w['reason']}.", file=sys.stderr)
+                        _eprint("finding", "export", f"[{PROG}] WARNING: {_w['reason']}.")
 
         if want("mlog"):
             # K020: this was `except Exception: mi = None`, so a FAILED MLog lookup became
@@ -28609,6 +31091,7 @@ def cmd_dataruns(image, remaining, partition_start):
         f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns = bootstrap(image, partition_start)
     except (ValueError, OSError) as e:
         die(str(e))
+    _not_dismounted_note(f, ps, cs, tr, obj_map, chkp_lcns)       # 1.15.0: a note when the log runs past the checkpoint
 
     try:
         if not out_fmt:
@@ -28680,34 +31163,43 @@ def cmd_dataruns(image, remaining, partition_start):
 
         process_dir(start_oid, "", max_depth)
 
+        # 1.15.0 (parity): ONE row per file, built here for the three machine formats and for the `-v` block of the text
+        # N304 (1.14.0): `storage` (the data residency a second time) is removed; `path` is written FullPath (K21)
+        # 1.15.0 (parity R4): a file's row carries its FileRef, first, as in `files`
+        cols = ["object_ref", "path", "record_placement", "data_residency",
+                "file_size", "extent_count", "clusters", "extents"]
+
+        def _dr_rec(info):
+            runs = info.get("extents") or []
+            return {
+                "object_ref": info.get("object_ref") or None,
+                "path": info["path"],
+                "record_placement": info.get("record_placement", ""),
+                "data_residency": info.get("data_residency", ""),
+                "file_size": info.get("file_size", 0),
+                "extent_count": len(runs),
+                "clusters": sum(e["clusters"] for e in runs),
+                # 1.15.0 (the lab read-out, intake A345 b): a run the map marks never written is said so -- its
+                # clusters are allocated to the file and read as zeros (they can hold bytes on the image)
+                "extents": ";".join(
+                    ("fvcn=%s,HOLE,clu=%d" % (_hx(e["file_vcn"]), e["clusters"])) if e.get("is_hole")
+                    else ("fvcn=%s,VLCN=%s,PLCN=%s,clu=%d%s" % (                        # K9: a file VCN in hex
+                        _hx(e["file_vcn"]), _hx(e["vlcn"]), _hx(e["plcn"]), e["clusters"],
+                        ",NEVER-WRITTEN" if _extent_never_written(e.get("flags", 0)) else "")) for e in runs),
+                # N304 (1.14.0, K20 A): a hole has no cluster and no offset -- null, never the 0 / mirrored FVCN
+                # a reader that ignores `is_hole` would take for a run at cluster 0
+                "runs": [{"file_vcn": e["file_vcn"],
+                          "vlcn": None if e.get("is_hole") else e["vlcn"],
+                          "plcn": None if e.get("is_hole") else e["plcn"],
+                          "clusters": e["clusters"],
+                          "disk_offset": None if e.get("is_hole") else e["disk_offset"],
+                          "is_hole": bool(e.get("is_hole")),
+                          "never_written": bool(not e.get("is_hole") and _extent_never_written(e.get("flags", 0)))}
+                         for e in runs],
+            }
+
         if out_fmt:
-            # N304 (1.14.0): `storage` (the data residency a second time) is removed; `path` is written FullPath (K21)
-            cols = ["path", "record_placement", "data_residency",
-                    "file_size", "extent_count", "clusters", "extents"]
-            recs = []
-            for info in all_results:
-                runs = info.get("extents") or []
-                recs.append({
-                    "path": info["path"],
-                    "record_placement": info.get("record_placement", ""),
-                    "data_residency": info.get("data_residency", ""),
-                    "file_size": info.get("file_size", 0),
-                    "extent_count": len(runs),
-                    "clusters": sum(e["clusters"] for e in runs),
-                    "extents": ";".join(
-                        ("fvcn=%s,HOLE,clu=%d" % (_hx(e["file_vcn"]), e["clusters"])) if e.get("is_hole")
-                        else ("fvcn=%s,VLCN=%s,PLCN=%s,clu=%d" % (                          # K9: a file VCN in hex
-                            _hx(e["file_vcn"]), _hx(e["vlcn"]), _hx(e["plcn"]), e["clusters"])) for e in runs),
-                    # N304 (1.14.0, K20 A): a hole has no cluster and no offset -- null, never the 0 / mirrored FVCN
-                    # a reader that ignores `is_hole` would take for a run at cluster 0
-                    "runs": [{"file_vcn": e["file_vcn"],
-                              "vlcn": None if e.get("is_hole") else e["vlcn"],
-                              "plcn": None if e.get("is_hole") else e["plcn"],
-                              "clusters": e["clusters"],
-                              "disk_offset": None if e.get("is_hole") else e["disk_offset"],
-                              "is_hole": bool(e.get("is_hole"))} for e in runs],
-                })
-            _emit_records(recs, cols, out_fmt, out_dest, "files")
+            _emit_records([_dr_rec(info) for info in all_results], cols, out_fmt, out_dest, "files")
             return 0
 
         print("  Summary:")
@@ -28774,7 +31266,9 @@ def cmd_dataruns(image, remaining, partition_start):
                                   f"VLCN={_hx(ext['vlcn'])} "
                                   f"PLCN={_hx(ext['plcn'])} "
                                   f"clusters={ext['clusters']} "
-                                  f"disk={_hx(ext['disk_offset'])}")
+                                  f"disk={_hx(ext['disk_offset'])}"
+                                  + ("  (marked never written: reads as zeros, whatever the clusters hold)"
+                                     if _extent_never_written(ext.get("flags", 0)) else ""))
                         src = info.get("extent_source", "?")
                         if src == "remote":
                             print(f"            (extents in its home directory's table, HomeOID {_hx(info.get('target_oid', 0))})")
@@ -28786,6 +31280,8 @@ def cmd_dataruns(image, remaining, partition_start):
                     print(f"  NOEXTENT  {info['path']}")
                     print(f"            record={_place}, size={info.get('file_size',0)} "
                           f"(extents not decoded — may be in its home directory's table, HomeOID {_hx(info.get('target_oid', 0))})")
+            if verbose:                              # 1.15.0 (parity): every column of the row, under its name
+                _print_row_block(_dr_rec(info), cols, indent="            ")
 
         return 0
 
@@ -28794,8 +31290,8 @@ def cmd_dataruns(image, remaining, partition_start):
 
 
 SUBCOMMANDS = {
-    "files":       "List files and directories. Identity is one `ObjectRef` column "
-                   "(a directory's `OID:0x0`, or a file's FileRef `HomeOID:FileID`); `HomeOID` is the "
+    "files":       "List files and directories. Identity is one `FileRef` column "
+                   "(a directory's `OID:0x0`, or a file's FileRef `HomeOID:FileOrdinal`); `HomeOID` is the "
                    "directory the file was CREATED in, which a move does not change",
     "summary":     "Extended volume summary — full directory walk + all metrics",
     "search":      "Search files/directories by name (PATTERN; add --regex)  [alias: find]",
@@ -28909,12 +31405,12 @@ def cmd_export_resident(image, remaining, partition_start):
             die(f"OID {_hx(start_oid)} not found")
         walk(start_oid, "", max_depth)
         _failed = seen - written - skipped - non_inline - unread   # write failures, itemised by the report below
-        print(f"[{PROG}] export resident-all: wrote {written} of {seen} file(s) with inline $DATA to {out_dir}; "
+        _eprint("count", "", f"[{PROG}] export resident-all: wrote {written} of {seen} file(s) with inline $DATA to {out_dir}; "
               f"not written: {skipped} with 0-byte content, {non_inline} non-inline (their bytes are in extents -- "
               f"use `extract` for each)"
               + (f", {unread} whose inline bytes could not be read" if unread else "")
               + (f", {_failed} that failed to write" if _failed else "")
-              + ". source: inline $DATA / snapshot-shared.", file=sys.stderr)
+              + ". source: inline $DATA / snapshot-shared.")
         _report_extract_failures(_res_failures, out_dir)   # audit 4.1
         _idx.write()
         return _bulk_hole_finish(out_dir)
@@ -28947,7 +31443,7 @@ def cmd_export_recyclebin(image, remaining, partition_start):
                         kd[4:].decode("utf-16-le", errors="replace").rstrip("\x00") == "$RECYCLE.BIN":
                     recycle_oid = le64(vd, 0x08); break
         if recycle_oid is None:
-            print(f"[{PROG}] no $RECYCLE.BIN on this volume", file=sys.stderr)
+            _eprint("note", "recycle bin", f"[{PROG}] no $RECYCLE.BIN on this volume")
             _idx.write()
             return _bulk_hole_finish(out_dir)
         recs = []
@@ -28956,7 +31452,7 @@ def cmd_export_recyclebin(image, remaining, partition_start):
         written = 0; _rb_failures = []   # audit 4.1
         # map $R name -> its content by walking each SID dir's $R rows through _analyze_dir_extents
         r_content = {}
-        r_streams = {}                   # U14: (sid, $R name) -> [(stream, bytes or None, hole mark, ObjectRef, path, storage)]
+        r_streams = {}                   # U14: (sid, $R name) -> [(stream, bytes or None, hole mark, FileRef, path, storage)]
         r_folders = {}                   # U14: (sid, $R name) -> (files inside, its path on the volume)
         streams_written = 0
         def collect(dir_oid, sid, path):
@@ -28969,8 +31465,13 @@ def cmd_export_recyclebin(image, remaining, partition_start):
                     c, _m = get_file_content(f, ps, cs, tr, info,
                                              _content_what="recycled file %s" % info["name"])
                     if c:
-                        # the mark travels with the bytes; N319: so do the $R file's ObjectRef and path (the index)
+                        # the mark travels with the bytes; N319: so do the $R file's FileRef and path (the index)
                         r_content[(sid, info["name"])] = (c, _hm, info.get("object_ref"), path + "/" + info["name"])
+                        # 1.15.0 (the review of group 1): the same statement and exit code as `extract` gives this
+                        # payload -- it was said by one route and not by the other
+                        _never_written_statement(_m.get("never_written"), path + "/" + info["name"],
+                                                 "export recyclebin",
+                                                 later_how="`extract <that path> --later-data`")
                     # U14 (1.14.1, the maintainer 2026-11-27: "what about ads? i think i have ZoneIdentifier"): the payload's
                     # named streams, read as `export ads` reads one (inline bytes, or its extents)
                     for _ads in info.get("ads") or []:
@@ -29035,15 +31536,15 @@ def cmd_export_recyclebin(image, remaining, partition_start):
             _what = "recycled folder %s%s" % (_fp, " (was %s)" % _orig if _orig else "")
             if _nf:
                 _folders_unwritten += 1
-                print(f"[{PROG}] export recyclebin: {_what}: {count_noun(_nf, 'file')} inside it NOT written by this "
-                      f"command -- `export file <path>` writes each by its path (`files` lists them)", file=sys.stderr)
+                _eprint("note", "export", f"[{PROG}] export recyclebin: {_what}: {count_noun(_nf, 'file')} inside it NOT written by this "
+                      f"command -- `export file <path>` writes each by its path (`files` lists them)")
             else:
-                print(f"[{PROG}] export recyclebin: {_what}: empty, nothing to write", file=sys.stderr)
+                _eprint("note", "export", f"[{PROG}] export recyclebin: {_what}: empty, nothing to write")
         if _folders_unwritten:
             _finding("output not written", "%s whose files this command does not write"
                      % count_noun(_folders_unwritten, "recycled folder"))
-        print(f"[{PROG}] export recyclebin: wrote {written} recovered payload(s) and {streams_written} named stream(s) "
-              f"to {out_dir}.", file=sys.stderr)
+        _eprint("count", "", f"[{PROG}] export recyclebin: wrote {written} recovered payload(s) and {streams_written} named stream(s) "
+              f"to {out_dir}.")
         return _bulk_hole_finish(out_dir)
     finally:
         f.close()
@@ -29067,10 +31568,10 @@ def cmd_export_reparse(image, remaining, partition_start):
                 rc = cmd_reparse(image, inner, partition_start)    # K7: its code is the command's code
             finally:
                 sys.stdout = _old
-        print(f"[{PROG}] reparse inventory ({fmt}) written to {outp}", file=sys.stderr)
+        _eprint("count", "", f"[{PROG}] reparse inventory ({fmt}) written to {outp}")
         return rc
     rc = cmd_reparse(image, inner, partition_start)
-    print(f"[{PROG}] (reparse inventory above, {fmt} — add `--json` for machine-readable, `-o FILE` to save)", file=sys.stderr)
+    _eprint("count", "", f"[{PROG}] (reparse inventory above, {fmt} — add `--json` for machine-readable, `-o FILE` to save)")
     return rc
 
 def _auto_export_dir(what):
@@ -29135,6 +31636,15 @@ def cmd_export(image, remaining, partition_start):
         # valued flag (e.g. `--max-scan 6000`) so 6000 is not mistaken for the dir. If the user gave NO dir,
         # auto-create a timestamped one (Q2 UX) instead of erroring — bulk content cannot go to the screen.
         _valued, _optional = _EXPORT_TARGET_VALUED["snapshots" if what in ("snapshot", "prior-versions") else what]
+        # 1.15.0: `--extract DIR` is the option of the VIEWS `deleted` and `snapshots`. Given here it was passed on
+        # after this command's own `--extract <folder>`, so the view wrote into DIR -- while the message below named
+        # a date-and-time folder that was never created, or the folder given as `export TARGET DIR` stayed empty
+        # without a word. Refused before anything is written.
+        if what in ("deleted", "snapshots", "snapshot", "prior-versions") and any(
+                a == "--extract" or a.startswith("--extract=") for a in rest):
+            die("export %s: --extract is the option of the view `%s`. Here the folder is the word after the "
+                "target: `export %s DIR` (without DIR, a folder named with the date and time is created)"
+                % (what, "deleted" if what == "deleted" else "snapshots", what))
         out_idx, skip = None, False
         for i, a in enumerate(rest):
             if skip:
@@ -29148,7 +31658,7 @@ def cmd_export(image, remaining, partition_start):
         if out_idx is None:
             out_dir = _auto_export_dir(what)
             passthrough = list(rest)
-            print(f"[{PROG}] no output directory given — writing to ./{out_dir}/", file=sys.stderr)
+            _eprint("note", "export", f"[{PROG}] no output directory given — writing to ./{out_dir}/")
         else:
             out_dir = rest[out_idx]
             passthrough = rest[:out_idx] + rest[out_idx + 1:]
@@ -29872,7 +32382,7 @@ def _st_cmd_supb(image, remaining, partition_start):
         checkpoints = []
         _cnt = chkp_cnt
         if _cnt > 8:   # N3, review E9: clamp a fuzzed/corrupt count (doc: 2) — an unbounded loop would hang the tool
-            print(f"[{PROG}] WARNING: SUPB checkpoint-ref count {chkp_cnt} implausible (doc=2); scanning 8", file=sys.stderr)
+            _eprint("note", "superblock", f"[{PROG}] WARNING: SUPB checkpoint-ref count {chkp_cnt} implausible (doc=2); scanning 8")
             _cnt = 8
         for i in range(_cnt):
             block = le64(supb_page, chkp_off + i * 8)
@@ -30306,7 +32816,7 @@ def _st_cmd_chkp(image, remaining, partition_start):
         root_count = le32(raw, 0x90)
         _rc = min(root_count, 32)   # N3, review E9: bound the root loops against a fuzzed count (13 read; 32 is this tool's bound)
         if root_count > 32:
-            print(f"[{PROG}] WARNING: CHKP root count {root_count} implausible (doc=13, cap=32); scanning 32", file=sys.stderr)
+            _eprint("note", "checkpoint", f"[{PROG}] WARNING: CHKP root count {root_count} implausible (doc=13, cap=32); scanning 32")
         indirect = bool(chkp_flags & 0x200)
 
         olb = le32(raw, 0x94) if indirect else 0x94
@@ -30331,9 +32841,9 @@ def _st_cmd_chkp(image, remaining, partition_start):
         _ctc = container_table_copy(f, ps, cs, _ct_raw, _ct_roots)
         if _ctc["text"]:
             _finding("container table copy", _ctc["text"])
-            print(f"[{PROG}] WARNING: {_ctc['text']}.", file=sys.stderr)
+            _eprint("finding", "container table copy", f"[{PROG}] WARNING: {_ctc['text']}.")
         for _t in _ctc["flags"]:                                       # CB-3 / the review S3: V-a, a note here
-            print(f"[{PROG}] note: {_t}.", file=sys.stderr)
+            _eprint("note", "volume structures", f"[{PROG}] note: {_t}.")
         ct_vlcns = _ctc["vlcns"]
         # N216 (1.14.0): forefst's one Container Table reader and its checks; the translation uses the VBR's clusters
         # per container, as bootstrap does. `cpc_ct` stays the capacity a row records (+0x18; the last row read), which
@@ -30578,9 +33088,9 @@ def _st_cmd_chkp(image, remaining, partition_start):
         print(f"  Container entries: {len(ct_map)}, CPC: {cpc_ct}")
         print()
 
-        fmt = "  {:<3} {:<26} {:>6} {:>12} {:>12} {:>6} {}"
-        print(fmt.format("Idx", "Table Name", "TID", "Root LCN", "Physical LCN", "Sig", "Note"))
-        print("  " + "-" * 76)
+        fmt = "  {:<3} {:<26} {:>7} {:>12} {:>12} {:>6} {}"
+        print(fmt.format("Idx", "Table Name", "TableId", "Root LCN", "Physical LCN", "Sig", "Note"))
+        print("  " + "-" * 77)
         for idx, label, tid, ev, vlcns, phys, sig, note in root_data:
             print(fmt.format(idx, label, f"0x{tid:x}",
                              _hx(vlcns[0]) if vlcns else "NULL",
@@ -30662,7 +33172,7 @@ def _st_cmd_chkp(image, remaining, partition_start):
     print("=" * 78)
 
     fmt = "  {:<3} {:<26} {:>8} {:>12} {:>12} {:>6} {}"
-    print(fmt.format("Idx", "Table Name", "TableID", "Root LCN", "Physical LCN", "Sig", "Translation"))
+    print(fmt.format("Idx", "Table Name", "TableId", "Root LCN", "Physical LCN", "Sig", "Translation"))
     print("  " + "-" * 76)
     for idx, label, tid, ev, vlcns, phys, sig, note in root_data:
         print(fmt.format(idx, label, f"0x{tid:x}",
@@ -30757,9 +33267,9 @@ def _st_cmd_containers(image, remaining, partition_start):
         _ctc = container_table_copy(f, ps, cs, _cp["raw"] if _cp else None, best_roots)
         if _ctc["text"]:
             _finding("container table copy", _ctc["text"])
-            print(f"[{PROG}] WARNING: {_ctc['text']}.", file=sys.stderr)
+            _eprint("finding", "container table copy", f"[{PROG}] WARNING: {_ctc['text']}.")
         for _t in _ctc["flags"]:                                       # CB-3 / the review S3: V-a, a note here
-            print(f"[{PROG}] note: {_t}.", file=sys.stderr)
+            _eprint("note", "volume structures", f"[{PROG}] note: {_t}.")
         ct_vlcns = _ctc["vlcns"]
         ct_page = b""
         for l in ct_vlcns:
@@ -30875,7 +33385,7 @@ def _st_cmd_containers(image, remaining, partition_start):
         print(f"  By state: {len(_ct['map'])} translated, {len(_ct['skipped'])} not translated"
               + "".join(f"; {n} because {w}" for w, n in sorted(_why.items())))
         print()
-        print(f"  {'ID':<8} {'Phys LCN':<14} {'Flags':<8} {'Row':>5} {'Type'}")
+        print(f"  {'Id':<8} {'Phys LCN':<14} {'Flags':<8} {'Row':>5} {'Type'}")
         print(f"  {'-'*8} {'-'*14} {'-'*8} {'-'*5} {'-'*20}")
         for cid in sorted(ct_rows):
             r = ct_rows[cid]
@@ -30901,8 +33411,11 @@ def _st_print_json(obj, keys=None):
     """N497 / K1-K21 (1.14.0): refsanalysis's JSON as forefst writes its own -- UTF-8 (no `\\u` escapes), the identifier
     / LCN / offset / flag fields in hex (`machine_forms`), null for an absent value (`json_null`), forefst's output names
     (`out_keys`; `keys` = the command's overrides)."""
-    print(json.dumps(out_keys(json_null(machine_forms(obj)), keys), indent=2,
-                     ensure_ascii=False, default=str))
+    _doc = out_keys(json_null(machine_forms(obj)), keys)
+    if isinstance(_doc, dict):                         # 1.15.0 (the statements): every document carries them, last
+        _doc.pop("Statements", None)
+        _doc["Statements"] = _statements_doc()
+    print(json.dumps(_doc, indent=2, ensure_ascii=False, default=str))
 
 
 _st_KNOWN_OIDS = _KNOWN_OIDS          # C1-10 (1.14.0): forefst's one table of the system objects' names
@@ -30915,7 +33428,7 @@ def _st_fs_meta_child_text(ch):
     if ch.get("file_ref"):                               # identity audit W09 (1.14.3): the FileRef, not the ordinal
         parts.append("FileRef %s" % ch["file_ref"])
     elif ch.get("file_id") is not None:
-        parts.append("FileID 0x%x" % ch["file_id"])
+        parts.append("FileOrdinal 0x%x" % ch["file_id"])
     if ch.get("stream_count") is not None:
         parts.append("streams: %d" % ch["stream_count"])
     return "  (%s)" % ", ".join(parts) if parts else ""
@@ -31015,7 +33528,7 @@ def _st_cmd_schema(image, remaining, partition_start):
         print("-" * 78)
         print(f"System table schemas ({count_noun(len(sys_entries), 'entry', 'entries')})")
         print("-" * 78)
-        print(fmt.format("TypeID", "Name", "u32[8]", "SelfID"))
+        print(fmt.format("TypeId", "Name", "u32[8]", "SelfId"))
         print("  " + "-" * (len(fmt.format("", "", "", "")) - 2))
         for key, vd in sorted(sys_entries):
             name = _st_TABLE_TYPE_NAMES.get(key, f"Unknown (0x{key:x})")
@@ -31027,7 +33540,7 @@ def _st_cmd_schema(image, remaining, partition_start):
         print("-" * 78)
         print(f"Object and table schemas ({count_noun(len(attr_entries), 'entry', 'entries')})")
         print("-" * 78)
-        print(fmt.format("TypeID", "Name", "u32[8]", "SelfID"))
+        print(fmt.format("TypeId", "Name", "u32[8]", "SelfId"))
         print("  " + "-" * (len(fmt.format("", "", "", "")) - 2))
         for key, vd in sorted(attr_entries):
             name = _st_TABLE_TYPE_NAMES.get(key, f"Unknown (0x{key:x})")
@@ -31292,13 +33805,13 @@ def _st_cmd_upcase(image, remaining, partition_start):
             # the maintainer's rule (2026-11-06): no copy passes, refs.sys does not open the table; the rows shown come
             # from a copy read as it is -- a finding of this command (exit 2), the statement on stderr
             _finding("system table copy", system_table_as_is_text(pair))
-            print(f"[{PROG}] WARNING: {system_table_as_is_text(pair)}.", file=sys.stderr)
+            _eprint("finding", "system table copy", f"[{PROG}] WARNING: {system_table_as_is_text(pair)}.")
         _pair_texts = [t for _k, t in system_table_pair_texts(pair, absent=True, obj_map=obj_map)
                        if not pair.get("as_is")]
         for _text in _pair_texts:
             # a failed, flagged or differing copy that is not the one read: a redundancy condition (V-a: exit 2 in
             # summary / fastsummary / integrity), stated here, exit unchanged; --verify makes it a check of its own
-            print(f"[{PROG}] NOTE: {_text}.", file=sys.stderr)
+            _eprint("note", "volume structures", f"[{PROG}] NOTE: {_text}.")
         other = next(c for c in pair["copies"] if c is not use)
 
         table_name = ""; total_entries = 0; data_rows = []
@@ -31924,7 +34437,7 @@ def _st_cmd_all(image, remaining, partition_start):
         rcs.append((name, r.returncode))
     bad = [(n, rc) for n, rc in rcs if rc]
     if bad:
-        print("[%s] structure all: %s" % (PROG, ", ".join("%s exited %d" % (n, rc) for n, rc in bad)), file=sys.stderr)
+        _eprint("note", "structure all", "[%s] structure all: %s" % (PROG, ", ".join("%s exited %d" % (n, rc) for n, rc in bad)))
     if rcs and all(rc == 1 for _n, rc in rcs):
         return 1
     return 2 if bad else 0
@@ -31961,13 +34474,13 @@ FORENSIC_SUBCOMMANDS = {
     "timeline":  "Super-timeline (experimental) — merge USN + MLog + $SI MACB, sorted by time (--csv/--no-si/--file/--oid/--id/--limit/--source/--depth)",
     "timestomp": "Timestamp-anomaly detection (experimental) — $SI MACB vs USN, flags back-dating (--all/--json/--csv/--min/--margin-days/--depth)",
     "extract":   "Extract a file's content to stdout — by full path (direct, any depth) or bare name (first match; --oid/--depth scope the name search)",
-    "security":  "Security descriptors / ACLs per object (-v/--files/--json/--audit/--sid/--file)",
+    "security":  "Security descriptors / ACLs per object (-v/--files/--json/--csv/--audit/--sid/--file)",
     "specials":  "Special-attribute files — ads/reparse/wsl/hardlink/sparse/encrypted/compressed/integrity/ea/snapshot (specials [type|all]; --csv/--json/--jsonl)",
     "ads":       "Named data streams (ADS) across the volume — shortcut for `specials ads` (--csv/--json/--jsonl; extract via export ads)",
-    "reparse":   "Reparse points — symlinks/junctions/WSL + the reparse index (-v/--index/--json/--tag/--file)",
-    "deleted":   "Deleted-file VIEW + recoverability verdict — `recovery` mode by default; `--full` for the complete scan (write with `export deleted`)",
+    "reparse":   "Reparse points — symlinks/junctions/WSL + the reparse index (-v/--index/--json/--csv/--tag/--file)",
+    "deleted":   "Deleted-file VIEW: what each row is and what content can be had back — `recovery` mode by default; `--full` for the complete scan (write with `export deleted`)",
     "recyclebin": "Decode $RECYCLE.BIN $I metadata — original path, deletion time, size, $R payload (--json)",
-    "snapshots": "Stream snapshots (CoW versions) — list / preview / extract (-v/--json/--show/--extract)",
+    "snapshots": "Stream snapshots (CoW versions) — list / preview / extract (-v/--csv/--json/--jsonl/--show/--extract)",
     "integrity": "Verify metadata-page checksums (-v/--checksums/--fullchecksums)",
     "export":    "Get data out — export file|ads|reparse|resident-all|snapshots|deleted|recyclebin|metadata (screen or -o/auto-dir)",
     "dataruns":  "File data extents / data-runs per object (-v/--oid/--depth)",
@@ -32010,8 +34523,14 @@ VERSION_NOTE = ("Mainly validated on ReFS 3.14; the formats 3.4, 3.7, 3.9 and 3.
 # Rendered by `forefst <image> <cmd> --help` / `forefst help <cmd>`; the option text mirrors what the
 # command actually parses. Global format flags shared by the native commands: --json/--jsonl/--body/-o.
 GLOBAL_HELP = ("Native subcommands (files/summary/fastsummary/search/details) take -o/--output FILE, "
-               "--json, --jsonl, --body, -q/--quiet (silence stderr progress). --partition-start BYTES "
-               "works on any subcommand; each forensic subcommand has its own flags (see its --help).")
+               "--json, --jsonl, --body. --partition-start BYTES and -q/--quiet work on any subcommand; -q hides "
+               "the progress lines and the counts (a note, a finding and the INCOMPLETE line are still printed; "
+               "a JSON document lists the counts all the same). Every --json document ends with Statements: what "
+               "the command says beside its rows, each with Kind (count, note, finding, incomplete), Topic, Basis "
+               "(read, derived, not known) and Text; the documents of files, search, ads, specials, dataruns, deleted "
+               "and recyclebin are {\"Rows\": [...], \"Statements\": [...]}. When work could not be done, the last "
+               "line on stderr is '[forefst] INCOMPLETE: N unit(s) of work could not be done; the output does not "
+               "show them.' Each forensic subcommand has its own flags (see its --help).")
 
 CMD_HELP = {
  "files": {
@@ -32019,11 +34538,12 @@ CMD_HELP = {
   "desc": ["Walks the directory B+-tree from the root object (OID 0x600) and emits one row per file/",
            "directory: timestamps, attributes, owner+group SID, ADS, EA, reparse, integrity,",
            "compression, encryption, hard-link names & counts, snapshot counts, USN, allocated size,",
-           "IsSparse. Leads with ObjectRef — a file's HomeOID:FileID (the stable 128-bit reference ==",
-           "the USN FileReferenceNumber), a directory's OID:0x0 — then FullPath; ParentOID/ParentPath",
+           "IsSparse. Leads with FileRef — a file's HomeOID:FileOrdinal (the stable 128-bit reference ==",
+           "the USN FileReferenceNumber), a directory's OID:0x0 — then WindowsFileId128, the same reference",
+           "in the long form Windows prints as a file ID (only another notation of FileRef), then FullPath; ParentOID/ParentPath",
            "name where THIS name lives, HomeOID/CreationDir where the file was created (they differ for",
            "a moved file or a hard link). The ReFS equivalent of an MFT listing/bodyfile. Default output",
-           "is a %d-column CSV (ObjectRef..IsMoved); a flag word or a reparse tag is two columns, its" % len(CSV_COLUMNS),
+           "is a %d-column CSV (FileRef..IsMoved); a flag word or a reparse tag is two columns, its" % len(CSV_COLUMNS),
            "names and its hex (FileAttributes / FileAttributesHex, InternalFlags / InternalFlagsHex,",
            "ReparseTag / ReparseTagHex). IsMoved is false where the name is in the creation",
            "directory. Where it is not, the change journal says how the name came there when it holds the",
@@ -32035,8 +34555,7 @@ CMD_HELP = {
            "name removed' where a file's one name is outside it (the metadata does not tell the two apart),",
            "'undetermined' for a hard-linked file's name outside it and for a directory. The journal is used",
            "only when its records are whole, its numbering did not restart and its id did not change (a line on",
-           "stderr says how IsMoved was read; "
-           "with -q only when the journal could not be used).",
+           "stderr says how IsMoved was read; with -q only when the journal could not be used).",
            "Metadata only: no user file's data is read (the change journal's records are), so a clean listing",
            "says nothing about file contents (`integrity --checksums` checks files with an integrity stream).",
            "Values, in one form in every output: times 2026-05-16T16:55:20.9805996Z (UTC, 100 ns); identifiers,",
@@ -32050,12 +34569,12 @@ CMD_HELP = {
            ("--filter CATEGORY", "keep only one category: reparse, encrypted, compressed, integrity, ea,"),
            ("", "ads, wsl, sparse, snapshot, directory, inline, hardlink"),
            ("--cow-before IMAGE", "instead of the listing, COMPARE with an earlier image of the same volume (its"),
-           ("", "superblock's volume GUID is checked): one row per object (ObjectRef) created, removed or"),
+           ("", "superblock's volume GUID is checked): one row per object (FileRef) created, removed or"),
            ("", "changed, the fields that differ before and after (CSV / JSON / JSONL); created and removed"),
            ("", "are stated only when both walks are complete. --cow-partition-start BYTES: the earlier"),
            ("", "image's partition offset (default: its own GPT)"),
            ("--depth N", "cap directory recursion depth (default: full)"),
-           ("-q, --quiet", "suppress stderr progress")],
+           ("-q, --quiet", "hide the progress lines and the counts (never a note or a finding)")],
   "ex": [("files --csv listing.csv", "full CSV file listing to a file"),
          ("files --filter hardlink", "only entries with more than one hard link"),
          ("files --filter ea --json", "every EA-bearing file (any record placement or data residency) as JSON"),
@@ -32079,7 +34598,7 @@ CMD_HELP = {
                       "section says the log was not read)"),
            ("-v, --verbose", "the same as --mlog"),
            ("--depth N", "cap the content-census recursion depth (default: full — the whole tree)"),
-           ("-q, --quiet", "suppress stderr progress")],
+           ("-q, --quiet", "hide the progress lines and the counts (never a note or a finding)")],
   "ex": [("summary", "full text triage report"),
          ("summary --json", "same data as one JSON object for jq/pipelines"),
          ("summary --hash-image", "add a full-image SHA-256 for evidence integrity"),
@@ -32092,7 +34611,7 @@ CMD_HELP = {
            "to triage before committing to a full `files`/`summary` pass."],
   "opts": [("--json [FILE]", "emit one JSON object instead of the text report (bare → stdout, +FILE → write & count)"),
            ("--hash-image", "also SHA-256 the whole image"),
-           ("-q, --quiet", "suppress stderr progress")],
+           ("-q, --quiet", "hide the progress lines and the counts (never a note or a finding)")],
   "ex": [("fastsummary", "fast volume profile"),
          ("fastsummary --json", "machine-readable profile"),
          ("fastsummary --hash-image --json", "profile + full-image SHA-256")],
@@ -32106,7 +34625,8 @@ CMD_HELP = {
            ("--filter CATEGORY", "keep only one category: reparse, encrypted, compressed, integrity, ea,"),
            ("", "ads, wsl, sparse, snapshot, directory, inline, hardlink"),
            ("--csv | --json | --jsonl [FILE]", "emit matches as CSV / JSON / JSON Lines (bare → stdout, +FILE → write & count)"),
-           ("-q, --quiet", "suppress stderr progress")],
+           ("-v, --verbose", "after the table: for each match, every column of the CSV under its name"),
+           ("-q, --quiet", "hide the progress lines and the counts (never a note or a finding)")],
   "ex": [("search report", "names containing 'report'"),
          ("search '^link\\d+_to' --regex", "regex on the basename"),
          ("deleted --search secret", "search deleted objects → use the `deleted` command")],
@@ -32120,7 +34640,8 @@ CMD_HELP = {
   "opts": [("PATH | ID", "(positional) an id when it reads as one — an OID (0x705) or a FileRef (0x703:0x2e) —"),
            ("", "otherwise a path from the root: /dir/file.txt or dir/file.txt"),
            ("--path P", "address by path (also a name that reads as an id: --path /0x705)"),
-           ("--id ID", "address by id, an OID or a FileRef: an OID (0x703) or a FileRef HomeOID:FileID (0x703:0x2e)"),
+           ("--id ID", "address by id, an OID or a FileRef: an OID (0x703) or a FileRef HomeOID:FileOrdinal (0x703:0x2e)"),
+           ("", "(the long form is accepted too: the 32 hexadecimal digits of WindowsFileId128 or of fsutil)"),
            ("--json [FILE]", "the full record as JSON — for a directory, its on-disk structure"),
            ("--csv | --jsonl [FILE]", "one row in the `files` schema (same columns, so it concatenates)")],
   "ex": [("details /wsltests/lxsymlink", "inspect a reparse/WSL file by path"),
@@ -32204,10 +34725,12 @@ CMD_HELP = {
  "usn": {
   "tag": "USN (Change) Journal — file change records",
   "desc": ["Parses the $UsnJrnl:$J change journal: per-record USN, timestamp, reason flags, resolved name,",
-           "and the file reference ObjectRef = HomeOID:FileID (the ObjectRef `files` gives a file; HomeOID",
-           "is the directory a file was created in, unchanged by a move or a hard link, and a directory's",
-           "own OID; FileID the ordinal there, 0 for a directory; ParentOID the directory that held the name).",
-           "IsDirectory is true when FileID is 0 (a directory self-reference). Directories DO get USN",
+           "and the file reference FileRef = HomeOID:FileOrdinal (the FileRef `files` gives a file; HomeOID",
+           "is the directory a file was created in, unchanged by a move or a hard link, and empty for a",
+           "directory, whose FileRef is its OID:0x0; FileOrdinal the ordinal there, 0 for a directory; ParentOID",
+           "the directory that held the name). WindowsFileId128 is the FileRef in the long form Windows prints",
+           "as a file ID (the 32 digits of fsutil): the same value in another notation, nothing more.",
+           "IsDirectory is read from the record's attributes. Directories DO get USN",
            "records. Bare `usn` shows the activity SUMMARY (like `mlog`); `usn --list` prints the on-screen",
            "record list; --csv/--json export the records; --info shows journal health.",
            "The whole journal is read: $J is a bounded rolling log that fills its allocation, so every",
@@ -32220,15 +34743,16 @@ CMD_HELP = {
            "When the root page of the table that holds the journal's entry (OID 0x520) does not match the",
            "digest the Object Table recorded for it, the command warns and exits 2; --info marks the entry."],
   "opts": [("--list", "print the on-screen per-record list (formerly the bare-usn default)"),
-           ("-v, --verbose", "with --list: add RecLen/Version/StreamOffset per record"),
+           ("-v, --verbose", "with --list: add RecLen/Version/StreamOffset and a file's HomeOID per record"),
            ("--info", "journal metadata instead of records ($J extents, $Max, record count)"),
            ("--stats", "activity summary (this is also what bare `usn` shows)"),
-           ("--id ID", "only the records of one object: a file's FileRef HomeOID:FileID (0x703:0x2e), or a"),
+           ("--id ID", "only the records of one object: a file's FileRef HomeOID:FileOrdinal (0x703:0x2e), or a"),
            ("", "directory's OID (0x703); with the summary, --list or --csv/--json"),
+           ("", "(the long form is accepted too: the 32 hexadecimal digits of WindowsFileId128 or of fsutil)"),
            ("--csv/--json [FILE]", "machine output to stdout or FILE: a %d-column CSV (%s; each "
                                    "JSON record has the same keys). SecurityId is 0 in every ReFS record; SourceInfo (with "
-                                   "SourceInfoHex beside it) is 0 unless a process set USN source flags on its "
-                                   "handle" % (len(USN_CSV_COLUMNS), ", ".join(out_key(c) for c in USN_CSV_COLUMNS)))],
+                                   "SourceInfoHex beside it) holds the USN source flags a process set on its handle; a 0 "
+                                   "does not show that no handle was marked" % (len(USN_CSV_COLUMNS), ", ".join(out_key(c) for c in USN_CSV_COLUMNS)))],
   "ex": [("usn", "the activity summary (`usn --list` lists every change record)"),
          ("usn --info", "journal layout & health"),
          ("usn --stats", "reason-code & busiest-object (by FileRef) summary"),
@@ -32238,8 +34762,8 @@ CMD_HELP = {
  "mlog": {
   "tag": "MLog (durable transaction log) — redo records & concrete actions",
   "desc": ["Parses the durable logfile: control header, data-area page census, and the redo records.",
-           "--parse groups the low-level redo opcodes of each log payload into a CONCRETE ACTION and",
-           "resolves the object. MOVE, RENAME and MOVE_AND_RENAME are read from the file's own records (its",
+           "--parse groups the log's redo records into rows, one per OPERATION (the rule is below), gives each",
+           "row its CONCRETE ACTION and resolves the object. MOVE, RENAME and MOVE_AND_RENAME are read from the file's own records (its",
            "name link replaced, or its table moved to a new name): 'parent 0x.. -> 0x..', 'same parent 0x..:",
            "old -> new'. Where those records are absent (a ReFS 3.4 directory) the directories of the old and new",
            "names decide ('names not paired'); sets that overlap without being equal are MOVE_OR_RENAME. Where a",
@@ -32255,13 +34779,47 @@ CMD_HELP = {
            "TABLE_REPARENTED. Every class is DERIVED from the records (`mlog --info`). Actions are grouped into",
            "file operations (CREATE/DATA_OR_REPARSE_WRITE/RENAME/MOVE/MOVE_AND_RENAME/MOVE_OR_RENAME/DELETE) vs the",
            "low-level B+-tree/metadata records that accompany them. -v prints each redo record with its",
-           "opcode, target OID (the table its key path names) and PLCN.blk+offset, so every field is verifiable against the raw disk bytes.",
-           "A row is one log PAYLOAD: it can merge up to 15 redo blocks, and its time is the latest time its",
-           "records carry (a volume-information update gives its write time). Opcode labels are the driver handlers' full names, one per handler.",
+           "opcode, table OID (the table its key path names) and PLCN.blk+offset, so every field is verifiable against the raw disk bytes.",
+           "A ROW IS ONE OPERATION. The log's transactions (a record with the start flag opens one) are read in",
+           "the log's own order, the order of the log positions (LSN: the generation, then the block), over the",
+           "whole log. A row ends where the log is not continuous -- a generation begins (each writable mount",
+           "begins one) or log records are missing -- and never at a log payload's end. A transaction that",
+           "changes a name (it removes or adds a directory entry, or destroys a table) starts a row, and so does",
+           "one that only moves a file's table (the move that follows it joins that row); nothing joins a",
+           "deletion. Any other transaction joins the row before it when (a) it carries the row's time, (b) it",
+           "carries no time and touches no user table, or a directory the row touches, or (c) the row has no",
+           "time yet, it carries one, and it touches a directory the row touches, or it touches no user table,",
+           "or the row touches no table; otherwise it starts a row. A row's TIME is the latest time its own records carry; a name change",
+           "or a table move takes the time of the updates that follow it; a deletion carries none (TimeSource",
+           "says which). The log is written in order, so a time can be compared with the log's: a row whose",
+           "time is earlier than the latest time of the rows before it (rows ahead left out) is BEHIND the",
+           "log's order; one outside the longest run of rising times and later than the times that follow it",
+           "is AHEAD (a time set on purpose, a copy's or a security change's older time, a clock that",
+           "changed). Such a row, and a row with no time, gives TimeBefore and TimeAfter: the",
+           "times of the rows in order around it -- read from other rows, not a proof of an interval.",
+           "Seq is the number of the log payload a row begins in (payloads counted in the log's order), Part /",
+           "Parts number the rows that begin in that payload, Payloads says how many payloads the row runs",
+           "over, Transactions how many transactions it holds. FileName is the name the row is about (a",
+           "rename: the name before; NewFileName, NewParentOID, NewParentPathToday the name and directory",
+           "after), ParentOID its directory. FileRef is the file reference the row's records give (on a row",
+           "that changes a name: its name change's records); empty when they give none, or several.",
+           "NameChangeTime is the time the row's name change's own records carry: for a rename, a move or a",
+           "removed name, the object's time BEFORE this operation; for a creation, the time of its own records;",
+           "empty when the row changes no name or those records carry none. LogStart: the row begins at the",
+           "log's oldest record, or right after missing records, so an earlier part of its operation may be",
+           "gone (not said of a row that begins a mount session: nothing of its session precedes it).",
+           "AfterCheckpoint: true on a row with a log payload at or after the log reference of the checkpoint the",
+           "volume is read from -- Windows would replay it at the next mount, and the file listing may lack its",
+           "changes (a volume that was not dismounted; none on a dismounted volume); empty where it is not",
+           "known (--earlier-logs; no checkpoint reference). The commands that read the tree say how many such",
+           "payloads there are, as a note.",
+           "The rule was measured on volumes written by Windows 11 24H2 (ReFS",
+           "3.14); on a ReFS 3.4 log no record pairs a rename's two names. In --earlier-logs a row ends at its",
+           "log payload's end. Opcode labels are the driver handlers' full names, one per handler.",
            "NOTE: this is the DURABLE LOG — operations here may not yet be checkpointed into the committed",
-           "tree, so `files`/`summary` can omit recent activity shown here (and vice-versa).",
+           "tree, so `files`/`summary` can omit recent activity shown here (AfterCheckpoint marks those rows).",
            "A redo block's LAST record carries the commit flag (bit 1 at +0x2c); a log payload holds a CHAIN",
-           "of up to 15 merged blocks, and every block in it is parsed.",
+           "of merged blocks (several; the driver's walker has no count), and every block in it is parsed.",
            "Only the log in use is read: the copy in use is the control copy refs.sys reads -- each copy is read",
            "as one 4 KiB record and checked as the driver checks it (the MLog signature, the volume's signature",
            "as format magic, the record header's block size and offsets, its integrity value); of the copies that",
@@ -32287,16 +34845,18 @@ CMD_HELP = {
            "the Object Table records for its root page), two copies that differ, and a root descriptor carrying",
            "bit 0x8.",
            "Records of this log that an older generation left past the log end (each writable mount begins a",
-           "generation; one begun below the last one's records, as after a power-off, leaves them there, out of",
-           "the log's order) are kept and marked: in the --parse text, and in a CSV/JSON PastLogEnd column present",
-           "only when the log holds such records; a statement says how many and --stats counts them (no exit 2).",
+           "generation; one begun below the last one's records, as after a power-off, leaves them there) are",
+           "kept, listed at their log position (before the newer generations), and marked: in the --parse text",
+           "and in the CSV/JSON PastLogEnd column; a statement says how many and --stats counts them (no exit 2).",
            "--stats also RECOMPUTES each record's own 8-byte integrity value the way the driver does before",
            "replaying it, so a torn or byte-edited record is reported instead of being parsed silently. It is",
            "an integrity check, not a signature: a single changed bit or byte is caught, a reordering of the",
            "record's 32-bit words or changes that cancel are not, and it is not proof of authenticity.",
            "Cost is proportional to the log size (about 8 s on a 512 MiB log, well under 1 s on a typical one)."],
-  "opts": [("-v, --verbose", "byte-level proof: each redo record as opcode/name/target_oid/@PLCN.blk+offset/key "
-                             "(target_oid: the table its key path names)"),
+  "opts": [("-v, --verbose", "byte-level proof: each redo record as opcode/name/table_oid/@PLCN.blk+offset/key "
+                             "(table_oid: the table its key path names), with the time the record carries; with "
+                             "--parse, under each row every column of the CSV under its name, then its records "
+                             "(the ones that gave the row's time are marked)"),
            ("--parse", "derive actions from the records (CREATE/DATA_OR_REPARSE_WRITE/RENAME/MOVE/MOVE_AND_RENAME/MOVE_OR_RENAME/DELETE "
                        "+ low-level groups)"),
            ("--stats", "record-integrity check (records and both control copies) + opcode-frequency section"),
@@ -32305,22 +34865,22 @@ CMD_HELP = {
            ("--earlier-logs", "show ONLY the records of earlier logs (another format magic: an earlier volume's"),
            ("", "log; the volume's signature with another UUID: an earlier log of this volume), in any mode above,"),
            ("", "each with its magic, UUID and case (CSV/JSON EarlierLogOf: earlier volume / this volume); exit 0"),
-           ("--id ID", "with --parse/--csv/--json: only the log payloads whose records name one object -- a directory's"),
-           ("", "table (its OID), or a file's rows by its file id or one of its names (its FileRef HomeOID:FileID);"),
+           ("--id ID", "with --parse/--csv/--json: only the rows whose records name one object -- a directory's"),
+           ("", "table (its OID), or a file's rows by its FileRef (HomeOID:FileOrdinal) or one of its names;"),
            ("", "each row says which (CSV/JSON MatchedBy); a name can be another object's that had it there"),
-           ("--csv FILE", "export one row per log payload (%s) to CSV; `-` or no FILE = stdout"
+           ("--csv FILE", "export the rows, one per operation (%s) to CSV; `-` or no FILE = stdout"
             % ", ".join(out_key(c) for c in MLOG_CSV_COLUMNS)),                         # N529: the columns written
-           ("", "OID = the first user table the payload's records change, or the directory of the name the row"),
-           ("", "shows; none when only system tables change; never the file. A row with no Name shows that"),
-           ("", "table's path, not the object; a rename or move row has no path today (its Name is the old one),"),
-           ("", "nor has a row that changes only system tables (its Name is a system table's entry)"),
+           ("", "TableOID = the first user table the row's records change, or the directory of the name the row"),
+           ("", "shows; none when only system tables change; never the file. TablePathToday = that table's path"),
+           ("", "today (a row with no FileName is its table). ParentPathToday = the path today of ParentOID, the"),
+           ("", "directory of the row's name; a row that changes only system tables has no path today"),
            ("--json", "emit ReFSVersion/View/LogInstance/Control/ControlCopies/MLogInfo/EarlierLogs/"),
-           ("", "DataArea/Integrity/Records/Transactions: each redo record once, in Records; a"),
-           ("", "transaction (one log payload, as a CSV row) refers to its records by their positions"),
+           ("", "DataArea/Integrity/RowCounts/Records/LogRows/Statements: each redo record once, in Records, with the"),
+           ("", "row it is in (Seq, Part); a row (as a CSV row) refers to its records by their positions"),
            ("", "in Records, counted from 0 -- FirstRecordIndex (with RecordCount) when they are"),
            ("", "contiguous, else RecordIndices (the list); its Entries: the moves and renames read"),
-           ("", "(Pairs: Kind, old and new parent OID and name) and the names removed and added;"),
-           ("", "a record's TargetOID is the table its key path names (null without one), not a file")],
+           ("", "(Pairs: Kind, ParentOID, FileName, NewParentOID, NewFileName) and the names removed and"),
+           ("", "added; a record's TableOID is the table its key path names (null without one), not a file")],
   "ex": [("mlog", "control header + page census + redo counts"),
          ("mlog --parse", "concrete file operations + low-level records, with MOVE/RENAME parent OIDs"),
          ("mlog --parse -v", "same, plus the per-record byte-level proof (opcode/table OID/@PLCN.blk+offset)"),
@@ -32336,43 +34896,54 @@ CMD_HELP = {
            "is the reader's work), and coverage depends on which journals are active",
            "(USN is off by default; the MLog is a shallow circular buffer). Cross-check leads against the",
            "underlying artifacts rather than treating this as a standalone source of truth.",
-           "Merges three event sources (USN journal, MLog log payloads, $SI MACB timestamps) into one",
+           "Merges three event sources (USN journal, MLog rows, $SI MACB timestamps) into one",
            "chronological timeline. --fast/--no-si skips the slow per-file $SI walk (USN+MLog only).",
            "MLog rows of earlier logs (an earlier volume's log, left by a reformat; an earlier log of this",
-           "volume, left when the log was created again) and MLog payloads with no embedded time are left out,",
-           "each counted in rows, per case; an MLog control copy in use that fails its check, no readable control",
+           "volume, left when the log was created again) are left out, counted in rows, per case. Every MLog",
+           "row of the log in use is listed (one row per operation, as `mlog --parse`): a row whose time is in the",
+           "log's order of times is placed by its time; a row with no time, or whose time is behind or ahead of",
+           "that order, is placed by the log's order, after the last MLog row in order before it -- it keeps the",
+           "time its records carry in Timestamp and gives TimeBefore and TimeAfter, the two times around it.",
+           "An MLog control copy in use that fails its check, no readable control",
            "copy (no earlier log's row can then be left out), a log whose records stop before its log end, a log",
            "end past the MLog data area (stated as that, with no count), a log the driver would not open (the",
            "`mlog` help lists its tests), or a USN record whose USN is not its offset in the journal exits 2",
            "with a statement (on stderr with --csv/--json). A USN record with no name (a FILE_DELETE + CLOSE",
            "carries none) is a row with an empty name, as `usn` lists it -- never filed under its home",
            "directory's path. An MLog row an older log generation left past the log end (as after a power-off;",
-           "`mlog` marks the same rows) carries ' [past the log end: left by an older log generation, out of log",
-           "order]' in its Event, with a statement."],
+           "`mlog` marks the same rows) carries ' [past the log end: left by an older log generation]' in its",
+           "Event, with a statement."],
   "opts": [("--fast / --no-si", "skip the $SI MACB walk (USN + MLog only — much faster)"),
-           ("-v, --verbose", "show the FULL name/path per event (no truncation)"),
-           ("--csv/--json/--jsonl [FILE]", "machine output (Timestamp, TimeSource, Source, OID, Name, PathToday, Event: "
-                                           "OID = the directory the row is filed under (a directory: its own OID; "
-                                           "a file: its home directory, kept after a move; an MLog row: the first "
-                                           "user table its records change, or the directory of the name it shows; "
-                                           "none when only system tables change), not the file; "
-                                           "Name = the name the source carries, PathToday = the live tree's path, "
-                                           "none on a USN row, an MLog rename or move row, or an MLog row that changes only "
-                                           "system tables; --json: an object "
-                                           "with SourceCounts, Statements, "
-                                           "Events); to stdout, or to FILE "
+           ("-v, --verbose", "show the FULL name/path per event (no truncation), and under each event every "
+                             "column of the CSV under its name"),
+           ("--csv/--json/--jsonl [FILE]", "machine output (Timestamp, TimeSource, TimeBefore, TimeAfter, Source, "
+                                           "FileRef, WindowsFileId128, TableOID, FileName, ParentOID, "
+                                           "ParentPathToday, Event: "
+                                           "FileRef = the file's reference on a $SI or USN row (a directory: its OID "
+                                           "and 0), and on an MLog row the one its records give (empty when they "
+                                           "give none); TableOID = on an MLog row, the first "
+                                           "user table its records change, or the directory of the name it shows "
+                                           "(none when only system tables change); TimeBefore / TimeAfter = on an "
+                                           "MLog row placed by the log's order, the two times around it; "
+                                           "WindowsFileId128 = the FileRef's long form; FileName = the name the "
+                                           "source carries; ParentOID = the directory that holds it (a $SI row: "
+                                           "now; a USN or MLog row: the one its records name), ParentPathToday = "
+                                           "that directory's path today (never joined to the name: the path at "
+                                           "the event is not read); --json: an object "
+                                           "with SourceCounts, Events, "
+                                           "Statements); to stdout, or to FILE "
                                            "(prints a record count on stderr)"),
            ("--source S", "keep only one source: USN / MLOG / SI"),
            ("--file SUB", "keep events whose path today (a USN row: its name) contains SUB; an MLog row's path "
-                          "is its object's, as `mlog` gives it (a rename or move, or a row that changes only system "
-                          "tables, has none: its name)"),
+                          "is its object's, as `mlog` gives it (a row that shows a name it removed, or that "
+                          "changes only system tables, has none: its name)"),
            ("--oid O", "keep the events filed under object O: a directory's own and those of the files created in it"),
            ("", "(a file stays under its home directory after a move: use --id or --file for one file)"),
-           ("--id ID", "keep one object's events, by its id as `files` prints ObjectRef: HomeOID:FileID for a file, "
-                       "OID:0x0 for a directory (or its OID alone);"),
-           ("", "$SI, USN, and the MLog rows whose records name it -- by its table, its file id or one of its"),
+           ("--id ID", "keep one object's events, by its id as `files` prints FileRef: HomeOID:FileOrdinal for a file, "
+                       "OID:0x0 for a directory (or its OID alone; or the long form, 32 hexadecimal digits);"),
+           ("", "$SI, USN, and the MLog rows whose records name it -- by its table, its FileRef or one of its"),
            ("", "names, each row says which (a name can be another object's that had it there); an MLog row is"),
-           ("", "listed under the table its log payload changed, which can be the parent directory's"),
+           ("", "listed under the table its records changed, which can be the parent directory's"),
            ("--limit N", "keep only the first N events after filtering+sorting"),
            ("--depth N", "cap the $SI-walk recursion depth (default: full)")],
   "ex": [("timeline --fast --limit 50", "first 50 USN+MLog events (quick)"),
@@ -32404,6 +34975,7 @@ CMD_HELP = {
                                "positives, may miss small back-dates); smaller N = more sensitive. Must be a "
                                "non-negative whole number of days."),
            ("--csv/--json [FILE]", "machine output to stdout or FILE (every tier)"),
+           ("-v, --verbose", "under each row, every column of the CSV under its name (the FileRef, the four times)"),
            ("--depth N", "max recursion depth (default: full)")],
   "ex": [("timestomp", "HIGH-confidence suspects (add --min INFO for every tier)"),
          ("timestomp --min HIGH", "high-confidence suspects only"),
@@ -32432,8 +35004,8 @@ CMD_HELP = {
                                     "that reads as an id (0x760:0xc) is the id, as --id; a name that reads as one: "
                                     "/0x760:0xc or --path"),
            ("--path P", "address the file by path (symmetric with details; resolved directly, no depth limit)"),
-           ("--id HomeOID:FileID", "address the file by its reference (e.g. 0x760:0xc): its home directory's OID "
-                                   "and its ordinal, the journal's FileRef and the ObjectRef column -- no path needed "
+           ("--id HomeOID:FileOrdinal", "address the file by its reference (e.g. 0x760:0xc): its home directory's OID "
+                                   "and its ordinal, the journal's reference and the FileRef column -- no path needed "
                                    "(recycle-bin/$-names)"),
            ("--oid O", "re-root a BARE-NAME search at object O (0x hex or decimal)"),
            ("--depth N", "max depth for a BARE-NAME search (default: full; a full path ignores this)"),
@@ -32442,7 +35014,10 @@ CMD_HELP = {
            ("-o FILE, --output FILE", "write the bytes to FILE (as FILE.partial, renamed when complete), with "
                                       "FILE.holes.json beside it: whether any byte came from an image hole"),
            ("--fill-holes", "write zeros for bytes past the image's end or in a cluster that cannot be read, instead "
-                            "of ending the output there")],
+                            "of ending the output there"),
+           ("--later-data", "a run the file's map marks never written is written as zeros, as Windows reads it, and "
+                            "said when its clusters hold other bytes on the image (exit 2; `dataruns` marks the runs); "
+                            "with this option the clusters' bytes are written instead (exit 2: not what Windows reads)")],
   "ex": [("extract /specials/gamma.bak > out.bak", "carve a file by absolute path (any depth)"),
          ("extract report.dat:hidden_6247 > s.bin", "extract one inline ADS"),
          ("extract deep.log --oid 0x73c", "scope a bare-name search to a subtree")],
@@ -32455,12 +35030,15 @@ CMD_HELP = {
            "whose bytes were altered on disk without the hash being updated (tampering). The verdict is",
            "CLEAN only over a table read whole whose root page matches the digest the Object Table recorded",
            "for it; otherwise it is UNDETERMINED, with the reason (exit 2)."],
-  "opts": [("-v, --verbose", "include the raw SD hex dump (list / --sid mode)"),
+  "opts": [("-v, --verbose", "include the raw SD hex dump (list / --sid mode); with --files: under each file, every "
+                            "column of the CSV under its name"),
            ("--files", "map every file/dir to its SecurityId and owning SID"),
            ("--file SUB", "like --files, filtered to names containing SUB"),
            ("--sid ID", "print only the descriptor for SecurityId ID (0x hex or decimal)"),
            ("--audit", "tamper check: recompute each descriptor's stored self-hash; flag any mismatch"),
-           ("--json", "machine-readable output")],
+           ("--json", "machine-readable output"),
+           ("--csv [FILE]", "one row per descriptor (the JSON's SecurityDescriptors; DACL and SACL as JSON text); with "
+                            "--files or --file: one row per file (the JSON's FileMappings). The same names")],
   "ex": [("security", "list all security descriptors"),
          ("security --files", "map files to owners"),
          ("security --audit", "verify SD hashes (tamper check)"),
@@ -32471,11 +35049,14 @@ CMD_HELP = {
   "desc": ["Audits reparse points: walks the tree for files with the REPARSE_POINT attribute and decodes",
            "each buffer (tag, target, WSL UID/GID/mode). --index dumps the reparse index (0x540, or its second copy "
            "0x541 when the first cannot be read)."],
-  "opts": [("-v, --verbose", "include the raw reparse-buffer hex / index key bytes"),
+  "opts": [("-v, --verbose", "include the raw reparse-buffer hex / index key bytes, and under each row every column of "
+                            "the CSV under its name"),
            ("--index", "switch to the reparse INDEX view (OID 0x540, or 0x541 when 0x540 cannot be read) keyed by tag"),
            ("--tag T", "filter to one reparse tag (0x hex or decimal)"),
            ("--file SUB", "default mode: filter to names containing SUB"),
-           ("--json [FILE]", "machine-readable output (stdout, or a FILE)")],
+           ("--json [FILE]", "machine-readable output (stdout, or a FILE)"),
+           ("--csv [FILE]", "the same rows as a CSV, under the same names (a nested value as JSON text); with "
+                            "--index, the index rows")],
   "ex": [("reparse", "list all reparse points + decoded targets"),
          ("reparse --index -v", "dump the reparse index with raw keys"),
          ("reparse --tag 0xa000000c --json", "only IO_REPARSE_TAG_SYMLINK, as JSON")],
@@ -32483,19 +35064,21 @@ CMD_HELP = {
  "deleted": {
   "tag": "Deleted-file VIEW: rows RECOVERED from metadata pages (best effort), each with what it is (writing = `export deleted`)",
   "desc": ["Read-only view of the rows RECOVERED from metadata pages -- best effort, apart from the volume's current",
-           "content -- each with what it is and a recoverability verdict. TWO MODES:",
+           "content -- each with what it is and what content can be had back. TWO MODES:",
            "  • `deleted`         — RECOVERY (default): Trash table (0xd) + checkpoint diff + the LIVE-page",
            "                        B+-tree node-slack scan. Reads the pages the tree walk reads and, when an",
-           "                        entry's file is live, every live file's extent map once: seconds on a small",
+           "                        entry names the clusters of its data, every live file's extent map once: seconds on a small",
            "                        volume, minutes on a large one (197.5 s and 401.0 s measured on two Windows",
            "                        Insider system volumes). Recovers the common in-tree deletions.",
            "  • `deleted --full`  — FULL recovery: ALSO scans EVERY cluster of the volume for orphan pages (the",
            "                        freed pages of deleted objects) and, on export, carves extent-backed content.",
            "                        Finds far more — the older deletions whose directory entry is already gone",
            "                        from the tree.  [SLOW — it reads the whole volume once, at the disk's",
-           "                        sequential read speed. Measured at about 1.4 GB/s: 25.5 min for a 2 TiB",
-           "                        volume, about 3.2 h projected for 15 TiB (VERY SLOW at multi-TB), and 2-4 min",
-           "                        for a 60 GiB Windows system volume (the whole command). Progress is printed",
+           "                        sequential read speed, and checks each directory's root page. Measured at",
+           "                        about 1.4 GB/s: 25.5 min for a mostly empty 2 TiB volume, about 3.2 h",
+           "                        projected for 15 TiB (VERY SLOW at multi-TB); on a 60 GiB Windows system",
+           "                        volume with 53,000 directories about 9 min of processing besides the",
+           "                        reading (23 min from a disk read at about 50 MB/s). Progress is printed",
            "                        as it runs.]",
            "COST OF EACH OPTION (so you can choose knowingly):",
            "  FAST       --trash · --no-slack · --orphans · --search · --csv/--json/--jsonl · --rows",
@@ -32503,8 +35086,9 @@ CMD_HELP = {
            "  MODERATE   --carve (on export) — reads the data extents of each recovered extent-backed file, so the",
            "             cost follows how much deleted data you are reconstructing, not the size of the volume",
            "  SLOW       --full · --scan-pages — each reads the WHOLE volume once, at the disk's sequential read",
-           "             speed (measured at about 1.4 GB/s: 25.5 min for 2 TiB, about 3.2 h projected for 15 TiB,",
-           "             2-4 min for a 60 GiB Windows system volume)",
+           "             speed, and checks each directory's root page (measured: 25.5 min for a mostly empty 2 TiB",
+           "             volume at about 1.4 GB/s, about 3.2 h projected for 15 TiB; about 9 min of processing",
+           "             for a 60 GiB Windows system volume with 53,000 directories, besides the reading)",
            "  OPT-OUT    --max-scan N  makes a slow scan fast again by stopping after N clusters — but then the run",
            "             covers only part of the disk and is labelled INCOMPLETE in the output and the recovery log.",
            "A slow run that you chose knowingly is fine; a scan that silently stopped part-way is not, so coverage",
@@ -32513,43 +35097,57 @@ CMD_HELP = {
            "row, carve possible, metadata only, directory, empty -- then one line per entry: RECOVER, CREATED, NAME,",
            "FOUND IN (the directory whose page held the row); for a live file's status the live name, its creation",
            "time or the times that differ follow. -v prints each entry's block instead (the locator, both times,",
-           "the copies found, the identity read, the verdict in full).",
+           "the copies found, the identity read, the verdict in full), and under it every column of the CSV that",
+           "has a value, under its name.",
            "Every entry is a row found in a metadata page (its free space, or still listed on an old page) -- what",
            "the page holds, not the volume's current content -- and says WHAT IT IS, decided by the identity the row",
            "records (a directory row's own OID, a split row's home + ordinal, an embedded row's FileRef from the",
-           "change journal record its LastUsn points to): DELETED (that identity is live nowhere) / DELETED, OR",
-           "RENAMED (the row records no identity the tool can check) / RENAMED (the same file is live under another",
-           "name: a rename, a move with a new name and a removed hard-link name read alike) / SAME FILE, OTHER",
-           "CREATION TIME (live under this name; its creation time was set later) / STILL PRESENT (a live file has",
-           "this name + creation time: a copy of the current entry, same dates, or an earlier version, dates differ,",
-           "the times that differ named; a RENAMED or SAME FILE entry says the same on its Version line).",
+           "change journal record its LastUsn points to): DELETED (that identity is live nowhere) / DELETED OR",
+           "RENAMED (the row records no identity the tool can check). These two are listed.",
+           "A row of a file that STILL EXISTS is an older copy of a live file's row. Such rows are listed only with",
+           "--with-live, in every output; without it a line says how many were left out. Their statuses: LIVE UNDER",
+           "ANOTHER NAME OR PLACE (the same file is live, and its name or its directory is not this row's: a rename,",
+           "a move and one of several names removed read alike) / SAME FILE, OTHER CREATION TIME (live under this",
+           "name; its creation time was set later) / STILL PRESENT (a live file has this name + creation time, in the",
+           "directory whose page held the row: a copy of the current entry, same dates, or an earlier version, dates",
+           "differ, the times that differ named; the two other live statuses say the same on their Version line).",
            "A copy whose recorded identity is ANOTHER object's (a file deleted, and a new one made with the same name",
            "and times: a copy, a move by copy-and-delete, a safe-save) is its own entry, decided by that identity.",
            "'Found in a page of <folder>' is where the row was found (the folder's path today), not necessarily where",
            "the file was deleted from. One entry stands for every copy of the same row; the longest is shown.",
-           "Each entry carries a RECOVERABLE verdict: 'content inline' (the bytes the row -- or, for a split file, its",
-           "backing found in slack -- holds, written as found) / 'metadata + carve' (the data is in extents whose MAP",
-           "survives, so `export deleted --carve` carves it best-effort) / 'metadata only' (name, timestamps,",
-           "attributes; when a map survives but gives no carve, the verdict says why: every run unwritten, only sparse",
-           "holes, above the size limit, outside the volume, a malformed row) / 'metadata + extent map, not carved'",
-           "(the same file is live, so no carve is offered for an earlier version; the verdict says where the map's",
-           "clusters are now, from every live file's extents read once per run: the live file's at the same offsets,",
-           "which `extract` reads; another live file's, named; in no live file's extents -- stream snapshots and",
-           "metadata pages not checked; or the count of each) / 'empty' (0 B) / 'directory entry'. Each carve's",
-           "account is in recovery_manifest.json",
+           "Each entry says what `export deleted` can give of its CONTENT: one word (CSV / JSON: Content, best first)",
+           "and one sentence in fixed words (ContentReason).",
+           "  exact          the bytes the row holds (or, for a split file, its backing found in slack), and the row",
+           "                 passed the wholeness check: no other row the page lists begins inside it, and no run of",
+           "                 80 zero bytes or more begins exactly at a 4 KiB block start inside it (the byte before",
+           "                 that block start not being zero).",
+           "  best-effort    the row names the clusters that held the data, and `export deleted --carve` reads them:",
+           "                 the file's bytes unless the clusters were written again since. The reason says how many",
+           "                 of them are in live files' extents now (every live file's extents, read once per run;",
+           "                 stream snapshots and metadata pages are not checked). Also a row that holds its bytes and",
+           "                 does not pass the wholeness check: the reason says where.",
+           "  none           only the description of the file was found; or the location of the data was found and",
+           "                 it held no written data, or gives no carve (the reason says why); or the row's bytes",
+           "                 read as zeros; or EVERY cluster the row names is in a live file's extents now (no carve",
+           "                 is written; the reason names the files); or the row is a live file's (nothing of it is",
+           "                 written: `extract` gives the current content).",
+           "  not-applicable a directory, or a file of 0 B.",
+           "An earlier version of a file, when a later row of the same file was also found, says so in its reason.",
+           "The view's table groups the same verdicts: bytes in the row, carve possible, metadata only, directory,",
+           "empty. Each carve's account is in recovery_manifest.json",
            "(`Carve`: the declared clusters read, zero-filled and why, the map's gaps, and each cluster checked",
            "against the CRC-32C its map stores, where it stores one); an entry with a map and no carve file says why",
            "(`NoCarveReason`).",
            "Stream snapshots of files that still exist → `snapshots`; Windows Recycle Bin → `recyclebin`.",
-           "`export deleted DIR` writes: (1) deleted_files.csv + .json — the INDEX, one row per entry that is not a",
-           "live file's (status, name, recoverability, reliability, category, and the content file if any); (2)",
+           "`export deleted DIR` writes: (1) deleted_files.csv + .json — the INDEX, one row per entry the view lists",
+           "(status, name, Content and ContentReason, category, and the content file if any); (2)",
            "content/ — only the READABLE files: content/<name> for bytes held inline (as found) and, under",
            "--full/--carve, content/<name>.carved for a file whose data is in extents (best-effort, may be stale);",
            "(3) recovery_log.txt — the forensic audit trail, every entry with every copy of its row (also --log).",
            "The raw remnant bytes go to rows/ ONLY with --rows: each rows/<name>_c<cluster>o<off>.row is the raw",
            "recovered directory-entry value (name in the key; timestamps/attrs/size/extent-map at the $SI/index",
            "offsets — inspect one with the `details` command or the structure docs). A plain view writes nothing.",
-           "'recoverable' means present & decodable, NOT un-overwritten."],
+           "A `best-effort` content is what the clusters hold now: verify it."],
   "opts": [("--full", "SLOW. FULL recovery: also scan every cluster for orphan pages, and on export carve "
                       "extent-backed content (vs the quick default). Reads the whole volume once — about a minute "
                       "per 60-100 GiB"),
@@ -32575,9 +35173,12 @@ CMD_HELP = {
                                  "VolumeSignature first; Cluster + Offset = where the row lies, Offset counted from "
                                  "the cluster's start). Pages that carry another signature elsewhere (a file's "
                                  "content, e.g. a deduplication index) are counted, not read"),
+           ("--with-live", "also list the rows of files that still exist (an older copy of a live file's row: LIVE "
+                           "UNDER ANOTHER NAME OR PLACE, SAME FILE OTHER CREATION TIME, STILL PRESENT), in every "
+                           "output; without it a line says how many were left out"),
            ("--search SUB", "filter recovered entries by name substring"),
            ("-v, --verbose", "each entry's block (locator, both times, copies, identity, the verdict in full) in place "
-                             "of its one line"),
+                             "of its one line, and under it every column of the CSV that has a value, under its name"),
            ("--max-scan N", "stop the orphan-page scan after N clusters. Default: NO limit — the whole volume "
                             "is scanned, because a partial scan silently misses deleted files. Use this only to "
                             "trade completeness for speed; the run is then reported as INCOMPLETE"),
@@ -32588,19 +35189,22 @@ CMD_HELP = {
            ("--rows-only", "with `export deleted`: write ONLY the raw remnants (rows/) + the index, skip content/"),
            ("--content-only", "with `export deleted`: content + index only (this is now the DEFAULT; kept for scripts)"),
            ("--csv/--json/--jsonl [FILE]", "write a row for EVERY entry the view prints (the Trash table's raw "
-                          "rows, the checkpoint comparison's objects, both page scans' entries of every status, STILL "
-                          "PRESENT included, the --orphans tier), each with its Status, to a FILE, or to stdout without "
-                          "one (the report then goes to stderr) — columns FileName, IsDirectory, "
-                          "RecoverySource (where the row was found), RecoveredFrom, Recoverability, Created, Modified, "
-                          "RecoveredChild, Cluster, FileAttributes, Category, Reliability, ContentFile, "
-                          "FileAttributesHex, Status, LiveFile, ObjectRef, IdentitySource, FoundInTable, Offset, "
+                          "rows, the checkpoint comparison's objects, both page scans' entries -- those of files that "
+                          "still exist with --with-live -- and the --orphans tier), each with its Status, to a FILE, or "
+                          "to stdout without one (the report then goes to stderr) — columns FileName, IsDirectory, "
+                          "FoundIn (where the row was found), FoundInPath (the path today of the directory whose page "
+                          "held it; empty for a directory that is gone: FoundInTable has its id), Content, "
+                          "ContentReason, Created, Modified, RecoveredChild, Cluster, FileAttributes, Category, "
+                          "ContentFile, FileAttributesHex, Status, LiveFile, FileRef, IdentitySource, FoundInTable, Offset, "
                           "PlausibleTimes, Copies, CopiesDiffer, PreviousPaths, RawKey, RawValue, SameNameTimeLive, "
                           "FormerLocation, Dates, DatesDiffer; composes with any recovery flag (same columns as the "
                           "exported deleted_files.csv, which adds SHA256 and RenameReason)"),
            ("--log PATH", "write the forensic recovery-run log here — also forces a log on a plain view "
                           "(when exporting, the default is <export-dir>/recovery_log.txt)"),
            ("--extract DIR", "DEPRECATED — use `export deleted DIR` (index + content/, and rows/ with --rows)")],
-  "ex": [("deleted", "RECOVERY (default): Trash + checkpoint + live-page slack, with recoverability verdicts"),
+  "ex": [("deleted", "RECOVERY (default): Trash + checkpoint + live-page slack; each entry with what content can be "
+                     "had back"),
+         ("deleted --with-live", "also the older rows of files that still exist"),
          ("deleted --full", "FULL: also scan every cluster for orphan pages — the complete pass (a view writes "
                             "nothing)"),
          ("deleted --trash", "fastest: Trash-only check"),
@@ -32615,7 +35219,11 @@ CMD_HELP = {
   "desc": ["Walks $RECYCLE.BIN/<SID>/ and decodes each $I metadata file — the original full path, deletion",
            "time, and logical size of a recycled item — and reports whether its $R payload still survives.",
            "Filesystem-agnostic Windows format ($I header 1=Vista-8.1, 2=Win10/11)."],
-  "opts": [("--csv/--json/--jsonl [FILE]", "machine output (one record per recycled item); to stdout or FILE")],
+  "opts": [("--csv/--json/--jsonl [FILE]", "machine output (one record per recycled item); to stdout or FILE: "
+                                           "UserSID, IFile, IFileRef, RFile, RFileRef, RFilePresent, Decoded, "
+                                           "OriginalPath, DeletionTime, Size. RFileRef is the FileRef the file had "
+                                           "before its deletion (a deletion to the Recycle Bin is a move)"),
+           ("-v, --verbose", "accepted; the view already shows every column of the CSV and says so")],
   "ex": [("recyclebin", "list every recycled item with its original path + deletion time"),
          ("recyclebin --json", "same, as JSON")],
  },
@@ -32628,9 +35236,10 @@ CMD_HELP = {
            "dataruns / export ads. (Equivalent to `files --filter <type>`, which also still works.)"],
   "opts": [("<type>", "ads · compressed · ea · encrypted · hardlink · integrity · reparse · snapshot · sparse · wsl"),
            ("all", "print every type's list, sectioned"),
+           ("-v, --verbose", "with a type: after its list, each row's columns that have a value, under their names"),
            ("--csv/--json/--jsonl [FILE]", "machine output to stdout or FILE, one unit in every format: with no "
                                            "type, the counts (Type, Objects, Names); with a type or `all`, a row per "
-                                           "name (a named stream: per stream per name) -- Type, ObjectRef, FullPath, "
+                                           "name (a named stream: per stream per name) -- Type, FileRef, FullPath, "
                                            "IsDirectory, Stream, StreamSize, DataResidency, ReparseTag, ReparseTarget, "
                                            "HardLinkCount, HardLinkNames, FileSize, AllocatedSize, SnapshotCount")],
   "ex": [("specials", "count summary of every special type"),
@@ -32643,8 +35252,9 @@ CMD_HELP = {
   "desc": ["Lists every named data stream (Alternate Data Stream) on the volume and its host file — a top-level",
            "shortcut for `specials ads` (same code). Extract one with `export ads \"<file>:<stream>\"`."],
   "opts": [("--csv/--json/--jsonl [FILE]", "machine output to stdout or FILE: a row per stream per name -- Type, "
-                                           "ObjectRef, FullPath, IsDirectory, Stream, StreamSize, DataResidency (and "
-                                           "the `specials` columns that do not apply to a stream, empty)")],
+                                           "FileRef, FullPath, IsDirectory, Stream, StreamSize, DataResidency (and "
+                                           "the `specials` columns that do not apply to a stream, empty)"),
+           ("-v, --verbose", "after the list: each row's columns that have a value, under their names")],
   "ex": [("ads", "list every ADS + its host file"),
          ("ads --csv ads.csv", "export the ADS inventory to CSV"),
          ("export ads \"notes.txt:secret\"", "extract one stream's bytes")],
@@ -32663,16 +35273,20 @@ CMD_HELP = {
            "left as it is and the export goes to <dir>_2 (_3, ...), named on stderr. A name taken inside the",
            "directory is written as <name>.dupN; `export_index.csv` (resident-all, snapshots, recyclebin) and",
            "deleted_files.csv (deleted) give each file written its source, SHA-256 and rename reason."],
-  "opts": [("file <path> | --id HomeOID:FileID [-o FILE|DIR/|-]", "extract ONE file's bytes to ./<its name> "
+  "opts": [("file <path> | --id HomeOID:FileOrdinal [-o FILE|DIR/|-]", "extract ONE file's bytes to ./<its name> "
                                                        "(-o DIR/: into DIR; -o FILE; -o -: the screen; "
                                                        "--oid DIR re-roots a bare-name search at DIR)"),
+           ("", "a run the file's map marks never written is written as zeros and said, as `extract` does; "
+                "--later-data writes its clusters' bytes instead (`file` only; `recyclebin` says the same and "
+                "names the `extract` command)"),
            ("ads <path:stream> [-o FILE|DIR/|-]", "extract ONE alternate data stream to ./<file>__<stream> (the same "
                                                   "-o forms)"),
            ("reparse [--json] [-o FILE]", "the reparse-point inventory (targets/tags/kind) — text, or --json (stdout, or -o FILE)"),
            ("resident-all [dir]", "every file whose data is inline, tree preserved (auto-dir if omitted)"),
            ("snapshots [dir]", "each stream-snapshot version (alias: snapshot; auto-dir if omitted)"),
-           ("deleted [dir] [--carve] [--rows|--rows-only]",
+           ("deleted [dir] [--carve] [--rows|--rows-only] [--with-live]",
             "deleted remnants: an index + content/ (inline) [+ .carved extent-backed with --carve] + manifest [+ rows/ with --rows]"),
+           ("", "the index lists the rows `deleted` lists: those of files that still exist only with --with-live"),
            ("recyclebin [dir]", "surviving $R payloads, named by their decoded original filename (auto-dir if omitted),"),
            ("", "each payload's named streams beside it as <name>__<stream> (e.g. its Zone.Identifier)"),
            ("metadata -o <dir>", "the hash-verified metadata bundle (--what vbr,chkp,supb,mlog,usn,btree · --btree-mode packed|per-object)")],
@@ -32693,7 +35307,9 @@ CMD_HELP = {
            ("--snapshot SEL", "a 1-based [N] index (one version), or part of a version name (every version whose name contains it)"),
            ("--depth N", "cap recursion depth (default: full)"),
            ("--extract DIR", "write each recovered version into DIR (+ export_index.csv)"),
-           ("--json", "machine-readable inventory (--file/--snapshot select in it; not with --extract)")],
+           ("--csv/--json/--jsonl [FILE]", "machine output, one row per snapshot version: the file's FileRef, path "
+                                           "and times, then the version's name, time and sizes (--file/--snapshot "
+                                           "select in it; not with --extract)")],
   "ex": [("snapshots", "list files with snapshots"),
          ("snapshots --file lasttest.txt --show -v", "preview one file's snapshots"),
          ("snapshots --file lasttest.txt --snapshot first --show", "preview just the version named 'first'"),
@@ -32736,9 +35352,12 @@ CMD_HELP = {
   "tag": "File data extents / data-runs per object",
   "desc": ["Maps the files whose data is in extents to their on-disk extents (data-runs). Default lists",
            "those files; -v adds the files with inline data or no extent, and every decoded run (fvcn/lcn/length)."],
-  "opts": [("-v, --verbose", "include the files with inline data or no extent, and every decoded run"),
+  "opts": [("-v, --verbose", "include the files with inline data or no extent, every decoded run (a run the map marks "
+                            "never written is said so), and under each file every column of the CSV under its name"),
            ("--csv/--json/--jsonl [FILE]", "machine output (one record per file; JSON keeps the structured "
                                            "run list); to stdout or FILE (prints a count)"),
+           ("", "the CSV's Extents cell: runs joined by `;`, each `fvcn=..,VLCN=..,PLCN=..,clu=..`, with a fifth "
+                "word `NEVER-WRITTEN` on a run the map marks never written (the JSON run: `NeverWritten`)"),
            ("--oid O", "start at object O (0x hex or decimal; default 0x600)"),
            ("--depth N", "cap recursion depth (default: full)")],
   "ex": [("dataruns", "map extent-backed files under the root"),
@@ -32807,8 +35426,9 @@ def _wprint(*args, **kw):
 # bundle, and have no output group
 _OUTPUT_INFERRED = "inferred or recovered -- corroborate before relying on it."
 _OUTPUT_LINES = {"timeline": _OUTPUT_INFERRED, "timestomp": _OUTPUT_INFERRED, "deleted": _OUTPUT_INFERRED,
-                 "mlog": "read from the volume; the actions of --parse are inferred -- corroborate before relying on "
-                         "them."}
+                 "mlog": "the records are read from the volume; the log rows of --parse / --csv / --json (which "
+                         "transactions belong together, a row's action, its time and the order of times) are derived "
+                         "-- corroborate before relying on them."}
 _NO_OUTPUT_GROUP = ("extract", "export", "verify-bundle")
 
 
@@ -32897,7 +35517,7 @@ def _print_overview():
             ("export snapshots out/",       "extract all stream-snapshot versions"),
         )),
         ("Deleted / recovery", (
-            ("deleted",                     "list deleted files + a recoverability verdict (slack by default)"),
+            ("deleted",                     "list deleted files + what content can be had back (slack by default)"),
             ("export deleted out/ --carve", "recover them: an index + content/ + the carved extent data"),
             ("recyclebin",                  "report the Windows $RECYCLE.BIN"),
         )),
@@ -32929,6 +35549,12 @@ def _help_requested(toks):
     return False
 
 def main():
+    # 1.15.0 (the statements): a command starts from the state the module was imported in. One process runs one
+    # command; a caller that runs `main` twice in one process (the tests do) must not find the first command's
+    # statements or findings in the second's document and exit code (`_new_run`).
+    _new_run()
+    if _export_to_file(sys.argv[2:]):
+        _STMT_TO_STDOUT[:] = [True]      # the statements rule: beside an export to a FILE, notes and counts on stdout
     # Full-depth walks (4.D / audit 5.3): a modest recursion-limit raise. Real ReFS trees are shallow (corpus max
     # = 40 levels), so this is never hit legitimately; it is kept comfortably C-stack-SAFE (4000, ~100x the corpus
     # max) so a crafted/corrupt tree deeper than this raises a CATCHABLE RecursionError — which walk_directory_tree
@@ -32991,7 +35617,7 @@ def main():
             sys.argv[2] = _lc
     # Long option NAMES only. A token is skipped when it is the VALUE of a valued option, so a path or a
     # stream name that happens to start with "--" is never touched. Every option whose canonical spelling has
-    # capitals (--ID / --OID / --FileRef) also has a lowercase form registered, so lowercasing always lands on
+    # capitals (--ID / --FileRef) also has a lowercase form registered, so lowercasing always lands on
     # a real option.
     for _i in range(2, len(sys.argv)):
         _a = sys.argv[_i]
@@ -33005,6 +35631,21 @@ def main():
     if len(sys.argv) >= 3 and sys.argv[2] in SUBCOMMAND_ALIASES:
         sys.argv[2] = SUBCOMMAND_ALIASES[sys.argv[2]]
     _argv = sys.argv
+    # 1.15.0: until 1.14.3 `details --oid` was a hidden spelling of --id and resolved a file as well as a directory. It
+    # is refused with the option to use, not left to argparse's "unrecognized arguments".
+    if len(_argv) >= 3 and _argv[2] == "details" and any(a == "--oid" or a.startswith("--oid=") for a in _argv[3:]):
+        # (main's own `die` is defined further down: the line is written here)
+        print(f"{PROG}: error: details: --oid is not an option of this command since 1.15.0; use --id, which takes "
+              "an OID (0x703) or a FileRef (0x703:0x2e)", file=sys.stderr)
+        sys.exit(1)
+    # 1.15.0 (the review of group 1): on these commands -v adds to the text view only (the machine formats hold every
+    # column with and without it: measured, the same bytes). Said, not passed over in silence.
+    _pre = _argv[3:_argv.index("--")] if "--" in _argv[3:] else _argv[3:]
+    if (len(_argv) >= 3 and _argv[2] in _VERBOSE_TEXT_ONLY and any(a in ("-v", "--verbose") for a in _pre)
+            and any(a.partition("=")[0] in ("--csv", "--json", "--jsonl") for a in _pre)):
+        # (a remark on the command line, not on the data: no statement, so the document is the same with and without -v)
+        _eprint("progress", "", f"[{PROG}] note: {_argv[2]}: -v adds to the text view only; the --csv, --json and --jsonl output holds "
+              "every column with and without it.")
     # ── help handling (before any dispatch / argparse) ──
     if len(_argv) == 1 or (len(_argv) >= 2 and _argv[1] in ("-h", "--help", "help")):
         if len(_argv) >= 3 and _argv[2] in _ALL_CMDS:
@@ -33083,6 +35724,11 @@ def main():
                     print(f"{PROG}: error: invalid --partition-start value: {remaining[i + 1]}", file=sys.stderr)
                     sys.exit(1)
                 i += 2
+            elif remaining[i] in ("-q", "--quiet"):
+                # 1.15.0 (the statements): -q on every command, as --partition-start -- it hides the progress lines
+                # and nothing else (these commands refused it: "unknown option")
+                _QUIET.append(True)
+                i += 1
             elif remaining[i] == "--verify-pages":
                 # A9: a GLOBAL flag, like --partition-start. The forensic subcommands parse their own
                 # options and reject anything they do not know, so it is consumed here and armed for all
@@ -33098,8 +35744,7 @@ def main():
         # G3: the delegated subcommands took a different route from the native ones and never printed the
         # opening banner, so the tool version was invisible on 14 of the 20 commands. stderr only (as on the
         # native path), so piped stdout / --csv output is unaffected.
-        if not ({"-q", "--quiet"} & set(remaining)):          # match the native path, which honours -q
-            print(f"[{PROG} v{VERSION}] Opening {_display_image(image)}...", file=sys.stderr)   # N275
+        _eprint("progress", "", f"[{PROG} v{VERSION}] Opening {_display_image(image)}...")   # N275; hidden by -q
         # audit 2.8: do NOT validate the image here. The handler parses its own flags FIRST (via _parse_args /
         # _check_unknown_flags), so a typo'd flag is reported before the image is read; its bootstrap() then
         # validates/aborts with the SAME clean ValueError the `files` path already surfaces (audit 2.3 — one
@@ -33142,14 +35787,18 @@ def main():
                     help="summary: include SHA-256 hash of the full disk image")
     # PLAN section 10.2 A1 (1.14.0): `summary` reads the MLog only when asked (`--mlog`, or `-v`)
     ap.add_argument("--mlog", action="store_true", help="summary: also read the MLog (one pass over the log)")
-    ap.add_argument("-v", "--verbose", action="store_true", help="summary: the same as --mlog")
+    ap.add_argument("-v", "--verbose", action="store_true",
+                    help="summary: the same as --mlog; search: after the table, every column of each match")
     ap.add_argument("--path", default=None,
                     help="details: address the object by path (e.g. /dir/file.txt)")
     ap.add_argument("--id", dest="id", default=None,
                     help="details/export: address the object by id, an OID or a FileRef: an OID (e.g. 0x703) or a "
-                         "FileRef HomeOID:FileID (e.g. 0x703:0x2e)")
-    # U1 (1.14.1, the maintainer 2026-11-27): the other spellings stay accepted, not documented
-    ap.add_argument("--ID", "--FileRef", "--fileref", "--oid", "--OID", dest="id", default=None, help=argparse.SUPPRESS)
+                         "FileRef HomeOID:FileOrdinal (e.g. 0x703:0x2e)")
+    # U1 (1.14.1, the maintainer 2026-11-27): the other spellings stay accepted, not documented. 1.15.0 (the maintainer
+    # 2026-12-17, the auditor's point): `--oid` / `--OID` are no longer among them -- `details --oid 0x760:0xb` resolved
+    # a FILE, which let "OID" name a file. `--oid` stays the option of the commands that take a directory's OID
+    # (`timeline`, `extract`, `export file`, `dataruns`, `export resident-all`).
+    ap.add_argument("--ID", "--FileRef", "--fileref", dest="id", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--regex", action="store_true",
                     help="search: treat PATTERN as a regular expression")
     ap.add_argument("--filter", default=None, metavar="CATEGORY",
@@ -33169,7 +35818,7 @@ def main():
                          "real Windows installation, `files` 113 s -> 141 s and `summary` 98 s -> 128 s; commands "
                          "that do not walk the tree are unaffected. Off by default; without it no page "
                          "digest is checked, and nothing in the output claims one was.")
-    ap.add_argument("-q", "--quiet", action="store_true", help="Suppress progress to stderr")
+    ap.add_argument("-q", "--quiet", action="store_true", help="Hide the progress lines and the counts")
     # WE-5 (N496, 1.14.0): a stray word is refused by the one rule (`_stray_argument`) whatever its place --
     # `files --csv a.csv extra` got argparse's "unrecognized arguments" and a usage dump, `files extra --csv a.csv`
     # the one rule's message. An unknown OPTION is still argparse's error.
@@ -33181,7 +35830,8 @@ def main():
         # Phase 3 (4.A): a bare `forefst <image>` gives the volume SUMMARY (orientation first); run
         # `forefst <image> files` for the full CSV listing.
         args.command = "summary"
-    if args.command != "summary" and (args.mlog or args.verbose):
+    if args.command != "summary" and (args.mlog or (args.verbose and args.command != "search")):
+        # 1.15.0 (parity, part 2): `search -v` is the text view with each match's row block.
         # PLAN section 10.2 A1 (1.14.0): --mlog and -v are `summary`'s; another native command refuses them as it
         # refused them before they existed (argparse's message, exit 1). Review F6: decided from the PARSED values, so
         # an abbreviation (--ml, --verb), a combined flag (-qv) or an option before the image is refused too, and a
@@ -33195,9 +35845,11 @@ def main():
     if _extra:
         _stray_argument(_extra[0], 1 if args.command in ("details", "search") else 0)       # WE-5
 
+    if args.quiet:
+        _QUIET.append(True)                                  # -q: no progress line, no count (`_eprint`)
+
     def log(msg):
-        if not args.quiet:
-            print(msg, file=sys.stderr)
+        _eprint("progress", "", msg)
 
     def die(msg):
         print(f"{PROG}: error: {msg}", file=sys.stderr)
@@ -33256,16 +35908,16 @@ def main():
                                                     ("body", getattr(args, "body", None)))
                           if isinstance(v, str) and v not in ("", "-")), None)
         if _explicit:
-            print(f"[{PROG}] WARNING: both `{_explicit}` and `-o {args.output}` given — the format flag's "
-                  f"destination wins and -o is ignored.", file=sys.stderr)
+            _eprint("note", "options", f"[{PROG}] WARNING: both `{_explicit}` and `-o {args.output}` given — the format flag's "
+                  f"destination wins and -o is ignored.")
         else:
             _sel = next((n for n in ("json", "jsonl", "body", "csv") if getattr(args, n, None) is not None), "csv")
-            print(f"[{PROG}] note: -o/--output is deprecated for `{args.command}`; it still works and writes "
+            _eprint("note", "options", f"[{PROG}] note: -o/--output is deprecated for `{args.command}`; it still works and writes "
                   f"the selected format. Prefer naming the format's own destination: "
-                  f"`{PROG} <image> {args.command} --{_sel} {args.output}`.", file=sys.stderr)   # N162: the format given
+                  f"`{PROG} <image> {args.command} --{_sel} {args.output}`.")   # N162: the format given
     # Subcommand flag scoping (clean break: these belong to specific subcommands)
     if (args.id is not None or args.path) and args.command != "details":
-        die("--oid/--path are only valid with the 'details' subcommand")
+        die("--id/--path are only valid with the 'details' subcommand")
     if args.filter is not None:
         if args.command not in ("files", "search"):
             die("--filter is only valid with the 'files' or 'search' subcommand")
@@ -33297,6 +35949,8 @@ def main():
         die(str(e))
     except OSError as e:
         die(f"cannot read image: {e}")
+    if args.command in ("files", "search", "details", "summary"):
+        _not_dismounted_note(f, ps, cs, tr, obj_map, chkp_lcns)       # 1.15.0: a note when the log runs past the checkpoint
     if args.cow_before and args.command == "files":
         _cow_same_volume(f, ps, cs, args.cow_before, args.cow_partition_start)    # E-6: refused before any walk
     version_str = f"{vmaj}.{vmin}"
@@ -33329,9 +35983,9 @@ def main():
                     else "no system metadata table in the object map")
     usn_tag = (" | USN: active" if usn_active
                else (" | USN: unknown (%s)" % _usn_why if _usn_unknown else ""))
-    log(f"[{PROG}] ReFS {version_str} | {count_noun(len(obj_map), 'object')} | cluster_size={cs}{usn_tag}")
+    _eprint("count", "", f"[{PROG}] ReFS {version_str} | {count_noun(len(obj_map), 'object')} | cluster_size={cs}{usn_tag}")
     if (vmaj, vmin) < (3, 14):
-        log(f"[{PROG}] note: ReFS {version_str} (<3.14) — some enriched fields may be incomplete (see --list)")
+        _eprint("note", "format version", f"[{PROG}] note: ReFS {version_str} (<3.14) — some enriched fields may be incomplete (see --list)")
 
     # summary / fastsummary subcommands (both extended-by-default)
     if args.command in ("summary", "fastsummary"):
@@ -33345,14 +35999,19 @@ def main():
         fast_data, _red, walk_summary, combined = summary_document(
             f, ps, cs, tr, roots, obj_map, vmaj, vmin, chkp_lcns, args.image, is_fast=is_fast, plus=is_plus,
             depth=args.depth, hash_image=args.hash_image, log=log, mlog=bool(args.mlog or args.verbose))
+        if _red:
+            _REDUNDANCY_FINDING.extend(_red)             # before the document is written: its Statements list them
+            if args.json is not None:
+                # beside the JSON document the redundancy findings are said on stderr too (the text view prints them
+                # in its own section): the document listed them and no line printed them
+                for _w in _red:
+                    _eprint("finding", "redundancy", f"[{PROG}] WARNING: redundancy: {_w}")
         if is_fast:
             if args.json is not None:
                 _emit_json_obj(fast_data, _native_fmt_dest(args)[1], "fast summary", keys=_SUMMARY_KEYS)
             else:
                 _print_fastsummary(fast_data, plus_mode=is_plus)
                 _print_redundancy_findings(_red)
-            if _red:
-                _REDUNDANCY_FINDING.extend(_red)
             f.close()
             return
         if args.json is not None:
@@ -33361,22 +36020,20 @@ def main():
             _print_summary(walk_summary, fast_data, plus_mode=is_plus)
             _print_redundancy_findings(_red)
             print("=" * 78)                              # PLAN 10.2 A10: `summary` ends as it begins
-        if _red:
-            _REDUNDANCY_FINDING.extend(_red)
         f.close()
         return
 
-    # details subcommand — inspect ONE object by OID, path, or reference (--id HomeOid:FileId)
+    # details subcommand — inspect ONE object by OID, path, or reference (--id HomeOID:FileOrdinal)
     if args.command == "details":
         det_oid, det_path = None, None
-        # Two ways in: by PATH or by IDENTITY. `--id` (undocumented aliases --oid/--OID/--FileRef) takes either an OID or a
+        # Two ways in: by PATH or by IDENTITY. `--id` (undocumented aliases --ID/--FileRef) takes either an OID or a
         # FileRef, so there is no longer a separate --oid flag to confuse with it.
         if args.id is not None and args.path:
             die("details: give --id OR --path, not both")
         if args.target is not None and (args.id is not None or args.path):
             die("details: give a target OR --id/--path, not both")
         # U1 (1.14.1, the maintainer 2026-11-27: "Should detect that is fileref ... 2 options: paths or id"): a target is
-        # an identity when it reads as one -- an OID (0x7b3) or a FileRef HomeOID:FileID (0x7b3:0xc), what --id takes --
+        # an identity when it reads as one -- an OID (0x7b3) or a FileRef HomeOID:FileOrdinal (0x7b3:0xc), what --id takes --
         # and a path otherwise, from the root, with or without its leading slash (the auditor's O4: `extract` took
         # `dir/file`, `details` refused it). A name that reads as an id is reached as /0x7b3 or with --path.
         _id_text = args.id if args.id is not None else (
@@ -33396,6 +36053,8 @@ def main():
             det_path = args.target if args.target.startswith("/") else "/" + args.target
         else:
             die("details: provide a path, an id (an OID or a FileRef), or --path/--id")
+        if det_oid is None and str(det_path).replace("\\", "/").strip("/") in ("", "."):
+            det_oid = 0x600                 # 1.15.0: `details /` and `details .` are the root directory ("path not found")
         if det_oid is None:
             # path mode: a directory has its own OID (-> OID detail below); a FILE has none, so we
             # show its full record (F6) by walking to the matching entry (full enrichment, consistent
@@ -33458,7 +36117,7 @@ def main():
                     if match.get("usn_journal_id"):
                         # N195: the file's own journal id, as `details` prints it (a `details` field: the `files`
                         # CSV and its JSON carry no journal-id column -- decision 30 keeps the CSV columns)
-                        rec["USNJournalID"] = "0x%016x" % match["usn_journal_id"]
+                        rec["USNJournalId"] = "0x%016x" % match["usn_journal_id"]
                     if match.get("usn_record"):
                         # J.5 (A), 1.14.3: the change journal's record at the file's USN -- this file's, another
                         # file's (after a numbering restart a USN can name another file's record) or none
@@ -33503,7 +36162,7 @@ def main():
             f.close()
             sys.exit(1)
         if args.json is not None:
-            # N303 (1.14.0): the directory's identity first, as the text view leads with it (ObjectRef, the path, the
+            # N303 (1.14.0): the directory's identity first, as the text view leads with it (FileRef, the path, the
             # owner, group and DACL, the number of names), then the on-disk structure
             _sid = None
             try:
@@ -33512,8 +36171,9 @@ def main():
             except ValueError:
                 _sid = None
             _sdv = ((_oid_sd or {}).get(_sid) or ("", "", "")) if _sid else ("", "", "")
-            _ident = {"ObjectRef": "0x%x:0x0" % det_oid, "FullPath": _oid_path or "",
-                      "IsDirectory": True, "OwnerSid": _sid_display(_sdv[0]), "GroupSid": _sid_display(_sdv[1]),
+            _ident = {"FileRef": "0x%x:0x0" % det_oid,
+                      "WindowsFileId128": windows_file_id128("0x%x:0x0" % det_oid), "FullPath": _oid_path or "",
+                      "IsDirectory": True, "OwnerSID": _sid_display(_sdv[0]), "GroupSID": _sid_display(_sdv[1]),
                       "DACLSummary": _sdv[2],
                       "ChildEntries": detail.get("attributes", {}).get("0x30", {}).get("count")}
             _emit_json_obj(dict(_ident, **{"Structure": detail}), _native_fmt_dest(args)[1], "detail")
@@ -33527,9 +36187,18 @@ def main():
                                 args.depth >= DEFAULT_DEPTH)
             _m = next((r for r in _res if r.get("is_dir") and r.get("oid") == det_oid), None)
             if _m is None:
-                print(f"OID 0x{det_oid:x} is not a directory in the tree — use --json for its structure.",
-                      file=sys.stderr); f.close(); sys.exit(1)
+                # 1.15.0 (the maintainer, 2026-12-18: the CSV must give what the text and the JSON give): a directory
+                # with no name row in a parent -- the root, a system directory outside the tree -- has no row in the
+                # walk. Its row is built from its own record, the source the text view names; it refused (exit 1,
+                # "not a directory in the tree") where the two other views showed the directory.
+                _m = _own_dir_row(detail, det_oid, _oid_path)
+                _eprint("note", "details", f"[{PROG}] note: 0x{det_oid:x} has no name row in a parent directory: its row "
+                                           f"is read from the directory's own record (the times and attributes of its "
+                                           f"own $SI; no parent).")
+            _own = "path" in _m and not _m.get("parent_oid") and not any(r is _m for r in _res)
             _row = _csv_fields(_m, _oid_sd or {}, version_str, _build_oid2path(_res))
+            if _own:
+                _row["FullPath"] = _oid_path or ""          # as the JSON's FullPath ('.' for the root)
             _emit_records([_row], CSV_COLUMNS, _fmt, _native_fmt_dest(args)[1] or "-", "record")
         else:
             _print_oid_detail(detail, path=_oid_path, sd_map=_oid_sd)
@@ -33551,17 +36220,24 @@ def main():
             f.close()
             sys.exit(1)
         _sfmt, _sdest = _native_fmt_dest(args)
+        # N302 (1.14.0): one column list in every format, `files`' names and values -- FileRef first (the value
+        # `details --id` takes), the data residency word, both times (the CSV had no name, created time or
+        # residency word, only the retired is_resident; JSON dumped the match dict). 1.15.0 (parity): the same rows
+        # feed the `-v` block of the text.
+        _rows = [{"FileRef": m["id"], "FullPath": m["path"], "FileName": m["name"],
+                  "IsDirectory": m["type"] == "Dir", "FileSize": m["file_size"],
+                  "DataResidency": "" if m["type"] == "Dir" else m["data"], "Created": m["created"] or "",
+                  "Modified": m["modified"] or "", "ParentOID": m["parent_oid"] or ""} for m in matches]
         if args.json is not None or args.jsonl is not None or args.csv is not None:
-            # N302 (1.14.0): one column list in every format, `files`' names and values -- ObjectRef first (the value
-            # `details --id` takes), the data residency word, both times (the CSV had no name, created time or
-            # residency word, only the retired is_resident; JSON dumped the match dict)
-            _rows = [{"ObjectRef": m["id"], "FullPath": m["path"], "FileName": m["name"],
-                      "IsDirectory": m["type"] == "Dir", "FileSize": m["file_size"],
-                      "DataResidency": "" if m["type"] == "Dir" else m["data"], "Created": m["created"] or "",
-                      "Modified": m["modified"] or "", "ParentOID": m["parent_oid"] or ""} for m in matches]
             _emit_records(_rows, SEARCH_COLUMNS, _sfmt, _sdest or "-", "matches")
         else:
             _print_search(matches, pattern)
+            if args.verbose and _rows:
+                print("\nEach row, every column:")
+                for _i, _vr in enumerate(_rows):
+                    if _i:
+                        print()
+                    _print_row_block(_vr, SEARCH_COLUMNS, indent="  ")
         f.close()
         return
 
@@ -33574,15 +36250,14 @@ def main():
     if _sd_st is not None:
         # N358 (Q11): the table was not read because the Object Table was read in part -- not "0 ... loaded"; an
         # evidence statement, so not silenced by -q (the progress line it replaces is)
-        print(f"[{PROG}] {_sd_txt}", file=sys.stderr)
+        _eprint("incomplete", "object lookup", f"[{PROG}] {_sd_txt}")
     else:
-        log(f"[{PROG}] {count_noun(len(sd_map), 'security descriptor')} loaded")
+        _eprint("count", "", f"[{PROG}] {count_noun(len(sd_map), 'security descriptor')} loaded")
     if 0x530 in _OBJ_ROOT_FAILED:
         # RC3 F4 (1.14.0; decision 72, option 2): the values are kept -- they are what the page holds now -- and the
         # listing says where they come from; the finding (verify_object_root) makes the exit 2. Not silenced by -q.
-        print(f"[{PROG}] the security table's root page (object 0x530) does not match the digest the Object Table "
-              f"recorded for it: SecurityId, OwnerSid, GroupSid and DACLSummary in this listing come from that page",
-              file=sys.stderr)
+        _eprint("finding", "page-reference mismatch", f"[{PROG}] the security table's root page (object 0x530) does not match the digest the Object Table "
+              f"recorded for it: SecurityId, OwnerSID, GroupSID and DACLSummary in this listing come from that page")
 
     # Deleted-file recovery lives solely in the `deleted` command; the files listing walks the LIVE tree only (N555,
     # 1.14.0: an object waiting in the Trash is out of its directory already, so the walk cannot mark one)
@@ -33603,7 +36278,7 @@ def main():
     # line below so nothing looks like a partition it isn't.
     _pf = _one_row_per_file(results)
     _rc = collections.Counter(_data_residency(r) for r in _pf)
-    log(f"[{PROG}] {count_noun(ndirs, 'dir')}, {count_noun(len(_pf), 'file')}" + (f" under {count_noun(nfiles, 'name')}" if nfiles != len(_pf) else "")
+    _eprint("count", "", f"[{PROG}] {count_noun(ndirs, 'dir')}, {count_noun(len(_pf), 'file')}" + (f" under {count_noun(nfiles, 'name')}" if nfiles != len(_pf) else "")
         + f" ({residency_counts_text(_rc)})"
         + (" -- counted over the metadata that could be read" if _metadata_incomplete() else ""))     # C1-9 (d)
     # Special-file categories — SAME predicates as `specials` (A3 consistency), so the counts always agree.
@@ -33615,7 +36290,7 @@ def main():
     def _on(name):
         o, n, _d = _objects_and_names([r for r in results if _SPECIALS_BY_NAME[name][2](r)])
         return count_noun(o, "object") + (" (%s)" % count_noun(n, "name") if n != o else "")       # N596
-    log(f"[{PROG}] hard-linked: {count_noun(_hlg, 'file')} sharing {_spc['hardlink']} names · ADS: {_on('ads')}"
+    _eprint("count", "", f"[{PROG}] hard-linked: {count_noun(_hlg, 'file')} sharing {_spc['hardlink']} names · ADS: {_on('ads')}"
         f" · reparse: {_on('reparse')} · WSL: {_on('wsl')} · sparse: {_on('sparse')}"
         f" · encrypted: {_on('encrypted')} · compressed: {_on('compressed')}"
         f" · integrity: {_on('integrity')} · EA: {_on('ea')} · snapshots: {_on('snapshot')}")
@@ -33628,7 +36303,7 @@ def main():
         _rows, _lines = cow_compare(f, ps, cs, results, _complete, args.cow_before, args.cow_partition_start,
                                     args.depth, chkp_lcns)
         for _l in _lines:
-            print(f"[{PROG}] {_l}", file=sys.stderr)
+            _eprint("note", "volume structures", f"[{PROG}] {_l}")
         fmt, dest = _native_fmt_dest(args)
         _emit_records(_rows, COW_COLUMNS, fmt, dest or "-", "differing objects")
         f.close()
@@ -33639,7 +36314,7 @@ def main():
     if args.filter:
         _pred = FILE_FILTERS[args.filter]
         results = [r for r in results if _pred(r)]
-        log(f"[{PROG}] --filter {args.filter}: {count_noun(len(results), 'matching entry', 'matching entries')}")
+        _eprint("count", "", f"[{PROG}] --filter {args.filter}: {count_noun(len(results), 'matching entry', 'matching entries')}")
 
     # Output — --csv/--json/--jsonl [FILE] (bare=stdout), --body, or -o; resolved uniformly.
     fmt, dest = _native_fmt_dest(args)
@@ -33673,14 +36348,18 @@ def main():
         if not results and _walk_damage_count():
             # Lead with the failure: a line that OPENS with a count reads as a successful empty result
             # no matter what follows it.
-            print(f"LISTING FAILED — 0 entries written to {dest}: {_walk_damage_pages()} metadata "
-                  f"page(s)/table(s) could not be read, so this is NOT an empty volume. See the warnings "
-                  f"below for what was unreadable.")
+            print(_say("count", "",        # (the destination's line; the document carries the walk's own statement)
+                       f"LISTING FAILED — 0 entries written to {dest}: {_walk_damage_pages()} metadata "
+                       f"page(s)/table(s) could not be read, so this is NOT an empty volume. See the warnings "
+                       f"below for what was unreadable."))
         elif _walk_damage_count():
-            print(f"Wrote {count_noun(len(results), 'entry', 'entries')} to {dest} — INCOMPLETE: {_walk_damage_pages()} metadata "
-                  f"page(s)/table(s) could not be read, so entries may be missing.")
+            print(_say("count", "",
+                       f"Wrote {count_noun(len(results), 'entry', 'entries')} to {dest} — INCOMPLETE: "
+                       f"{_walk_damage_pages()} metadata page(s)/table(s) could not be read, so entries may be missing."))
         else:
-            print(f"Wrote {count_noun(len(results), 'entry', 'entries')} to {dest}")
+            _line = _say("count", "", f"Wrote {count_noun(len(results), 'entry', 'entries')} to {dest}")
+            if not _QUIET:
+                print(_line)
     log(f"[{PROG}] Done. {count_noun(len(results), 'entry', 'entries')} -> {fmt.upper()} {dest or '(stdout)'}")
 
 def _escalation_registers():
@@ -33896,6 +36575,9 @@ def _exit_flushed(code, prog):
         sys.exit(1)
     sys.exit(rc_escalate(code))     # THE exit rule (A11); the callers' code is escalated already: a second pass is a no-op
 
+
+
+_registers_at_import()          # 1.15.0: the state a command starts from (`_new_run`)
 
 if __name__ == "__main__":
     _install_pipe_guards(sys.argv[1:])                  # N538 / decision 56

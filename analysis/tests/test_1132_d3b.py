@@ -362,13 +362,15 @@ MOVE = "win11refs8gtestmove_aftermove.raw"                # its transcript moves
 
 
 def _files(name):
+    """(exit code, the CSV's rows, stdout). 1.15.0 (the statements rule of 2026-11-12): beside an export to a FILE a
+    statement goes to stdout, so the IsMoved line is read there."""
     img = R3._img(name)
     d = tempfile.mkdtemp(prefix="d3b_files_", dir=R3.BI.SCRATCH if os.path.isdir(R3.BI.SCRATCH) else None)
     try:
         c = os.path.join(d, "f.csv")
-        rc, _o, err = R3._tool(img, "files", "--csv", c)
+        rc, said, _err = R3._tool(img, "files", "--csv", c)
         with open(c, newline="", encoding="utf-8") as fh:
-            return rc, list(csv.DictReader(fh)), err
+            return rc, list(csv.DictReader(fh)), said
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -376,7 +378,7 @@ def _files(name):
 def test_n468_d3b_image_sample_values_and_the_line_that_says_how(tmp_path):
     """The public sample (its journal whole, 9,371 records): what the journal decides, measured against the workload
     logs 539 of 539 right (fixes/D3_evidence/n468_journal2.txt); the line says how IsMoved was read."""
-    rc, rows, err = _files(R3.SAMPLE)
+    rc, rows, said = _files(R3.SAMPLE)
     got = {}
     for r in rows:
         got[r["IsMoved"]] = got.get(r["IsMoved"], 0) + 1
@@ -387,7 +389,7 @@ def test_n468_d3b_image_sample_values_and_the_line_that_says_how(tmp_path):
     # acceptance 1.14.0 (K28, R7): a count is decimal with no separators
     assert "IsMoved: read from the change journal (9371 records) where it says how a name came where it is -- a " \
            "directory in its creation directory 147, a directory outside its creation directory 52, a hard link " \
-           "made here 269, moved 97; the metadata's values elsewhere" in err, err[-2000:]
+           "made here 269, moved 97; the metadata's values elsewhere" in said, said[-2000:]
 
 
 @pytest.mark.parametrize("path,want", [
@@ -422,17 +424,17 @@ def test_n468_d3b_image_details_says_the_journals_value():
 
 def test_n468_d3b_image_a_recreated_journal_is_not_used_and_said():
     """labJjournal's journal was re-created (files carry an earlier journal's id): every row keeps the metadata's
-    value, the line says why on stderr, and the exit code is the listing's own."""
-    rc, rows, err = _files("labJjournal.raw")
-    assert rc == 0 and not any("(change journal)" in r["IsMoved"] for r in rows), err[-2000:]
+    value, the line says why (on stdout, beside the export), and the exit code is the listing's own."""
+    rc, rows, said = _files("labJjournal.raw")
+    assert rc == 0 and not any("(change journal)" in r["IsMoved"] for r in rows), said[-2000:]
     assert "IsMoved: the metadata's values; files carry an earlier change journal's id, so the history of a name " \
-           "before the current journal may be incomplete" in err, err[-2000:]           # J.2 (1.14.3): by the bytes
+           "before the current journal may be incomplete" in said, said[-2000:]           # J.2 (1.14.3): by the bytes
 
 
 def test_n468_d3b_image_a_volume_without_a_journal_keeps_the_metadata_values():
-    rc, rows, err = _files(R3.BASE)
-    assert rc == 0 and not any("(change journal)" in r["IsMoved"] for r in rows), err[-2000:]
-    assert "IsMoved: the metadata's values; no change journal was found" in err, err[-2000:]
+    rc, rows, said = _files(R3.BASE)
+    assert rc == 0 and not any("(change journal)" in r["IsMoved"] for r in rows), said[-2000:]
+    assert "IsMoved: the metadata's values; no change journal was found" in said, said[-2000:]
 
 
 # ═══ C3-1 -- on the corpus ══════════════════════════════════════════════════════════════════════════════════════

@@ -24,11 +24,12 @@ Five ideas recur on almost every page; learn them before reading any single page
 - **Metadata pages are not overwritten in place.** ReFS is [copy-on-write](copy_on_write.md): an update of a
   B+-tree page writes a new page and re-points its parent, leaving the old page intact until the allocator reuses
   it. This is why prior states survive ([Deletion Recovery](deletion_recovery.md),
-  [What Survives](what_survives.md)). The superblocks, the two checkpoint slots, the log and the change journal are
+  [What Survives](what_survives.md)). File content in clusters is overwritten where it lies, with a few
+  exceptions ([Copy-on-Write](copy_on_write.md#file-content-written-where-it-lies-with-exceptions)). The superblocks, the two checkpoint slots, the log and the change journal are
   rewritten in place.
 - **Layouts are versioned.** Structure sizes and `$SI` layout change by ReFS version, checksum mode, and
   cluster size, so you must establish the version *first* ([Version Detection](version_detection.md)).
-- **Identity is monotonic.** each new OID is above every live one, and none below the highest one in use is reused, so a
+- **Identity is monotonic.** Each new OID is above every live one, and none below the highest one in use is reused, so a
   gap in the sequence shows a directory that was deleted, or a creation that failed; files draw no OID
   ([OID Allocation](oid_allocation.md), [Object IDs](object_ids.md)).
 
@@ -56,7 +57,7 @@ A path that matches an actual investigation rather than the alphabet:
    → [Architecture](architecture.md). Know the version and how to reach any table before parsing.
 2. **Fix the addressing.** [Cluster and Page Size](cluster_page_size.md) and
    [Virtual Addressing](virtual_addressing.md) — so every later cluster number resolves correctly.
-3. **Read the metadata.** [Attributes](attributes.md), [Object IDs](object_ids.md), [File IDs](file_ids.md),
+3. **Read the metadata.** [Attributes](attributes.md), [Object IDs](object_ids.md), [File references](file_ids.md),
    [Record placement and data residency](placement_and_residency.md) — what a file's record holds and where its
    content is.
 4. **Build the timeline.** [Artifact Timeline](artifact_timeline.md) and
@@ -123,7 +124,7 @@ cares.
 |------|------------------------------|
 | [Attributes](attributes.md) | The two-layer attribute model: row types and the embedded sub-record chain |
 | [Object IDs](object_ids.md) | The volume-wide 64-bit directory identity — the reliable cross-table join key |
-| [File IDs](file_ids.md) | How a file is identified: the FileRef = creation-directory OID + per-directory ordinal |
+| [File references](file_ids.md) | How a file is identified: the FileRef = creation-directory OID + per-directory ordinal |
 | [OID Allocation](oid_allocation.md) | The monotonic counter; why a gap shows a deleted directory or a failed creation |
 
 ### Copy-on-write, recovery & survivability
@@ -146,7 +147,7 @@ cares.
 ### Special features
 | Page | What it is / why it matters |
 |------|------------------------------|
-| [Hard Links](hard_links.md) | Multi-name files: the shared FileId, and where `$SI+0x70` holds the count (the backing, not the name row) |
+| [Hard Links](hard_links.md) | Multi-name files: the shared FileRef, and where `$SI+0x70` holds the count (the backing, not the name row) |
 | [Record placement and data residency](placement_and_residency.md) | Where a file's record is stored (embedded in its name row, or split into a backing record) and where its bytes are (inline in the record, or in extents): the rules, seven measured examples and the byte-level detail |
 | [Compression](compression.md) | Per-container volume compression (not the NTFS per-file model) |
 | [Tiered Storage](tiering.md) | Fast/slow tier relocation and the heat engine |

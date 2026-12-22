@@ -8,6 +8,10 @@ A few fixed structures are the exception: the superblock copies and the two chec
 and are rewritten there (each checkpoint write goes to the older of the two slots), and the log's data area is reused
 as a ring.
 
+**The rule is about tables, not about every file's content.** The content of an ordinary file kept in clusters is
+overwritten where it lies; a write goes to new clusters only for a file with a stream snapshot, an integrity stream or
+clusters shared with a clone, and when a file is saved again whole. See [File content](#file-content-written-where-it-lies-with-exceptions) below.
+
 For a forensic analyst, almost every single-image recovery path on ReFS depends on this:
 
 - superseded pages;
@@ -18,6 +22,57 @@ It is also why the ReFS log needs no undo records, unlike the NTFS `$LogFile`.
 
 This page explains the update mechanism, why it produces the artifacts it does, and what each artifact can recover in
 practice.
+
+## File content: written where it lies, with exceptions
+
+Copy-on-write protects the tables. Whether a write over a file's existing content goes to new clusters depends on
+where the content is kept, and on the file:
+
+| Where the content is | A write over existing bytes | The bytes from before the write |
+|---|---|---|
+| In the file's row (a small file, data kept inline) | The row changes, so its table page is written to a new location, like any table page. | Can survive in the superseded page, until its clusters are allocated again. |
+| In clusters, an ordinary file | Written to the **same clusters**. | Not kept by the file system. A volume shadow copy taken before the write keeps them (its storage is on the same volume); otherwise only a backup. |
+| In clusters, a file with a stream snapshot | The block is copied to new clusters first. | Kept, and named by the snapshot's own map: [Stream Snapshots and File Versioning](snapshots_versioning.md). |
+| In clusters shared with a clone | The range written goes to new clusters; the other file keeps the shared clusters. | Kept while the other file names them. |
+| In clusters, a file with an integrity stream | Exactly the clusters written go to new clusters: one cluster for a write inside it, again at each later write; an append into a partly filled last cluster moves that cluster. | At the old clusters, which no map of the file names any more, until they are allocated again. |
+| A file saved again whole (truncated, then written) | The new content goes to new clusters, with or without an integrity stream. | At the old clusters, as above; an older row of the file can still name them. |
+
+Integrity streams are off for file data unless they are turned on (for a file, or for a folder whose new files
+inherit them), so on most volumes most files are ordinary files in this sense. They can be turned off or on for a
+file that already holds data; from then on its writes follow the new setting.
+
+What each line rests on:
+
+- **The ordinary file: measured.** In a test on Windows 11 24H2, a 1 MiB file without an integrity stream was
+  overwritten at two places, one cluster each. After the writes, each overwritten cluster is still in sequence with
+  its neighbours in the file's map. The earlier content of the two clusters was found in one place only: the storage
+  of the volume shadow copies taken before each write, where Windows saves a block before it is overwritten.
+- **The driver decides per stream** (Windows 11 24H2): `CmsStream::DoesStreamUseCow` tests the stream's checksum
+  algorithm (not 0: the writes go to new clusters), and `CmsStream::ReallocateContiguousRangeForCow` gives a range
+  new clusters. Turning a file's integrity streams on or off changed what its writes did, as that test predicts.
+- **The inline file: measured.** In two tests, the content a small file had before it was overwritten was recovered
+  from a remnant of its row; in one of them the overwrite was a wiping tool's.
+- **The snapshot: measured**, on the page linked in the table.
+- **The clone, the integrity stream, the whole save and the switch: measured** on Windows 11 24H2, each write's
+  clusters compared before and after it, and the old clusters read on the next image: they still held the bytes
+  from before the write. A clone written while its source still shared the clusters moved the written range. A clone
+  written seconds after its source was deleted moved it too; the reason was not read in the driver. Microsoft documents the same for the
+  clone and the integrity stream
+  ([Block cloning on ReFS](https://learn.microsoft.com/en-us/windows-server/storage/refs/block-cloning),
+  [ReFS integrity streams](https://learn.microsoft.com/en-us/windows-server/storage/refs/integrity-streams)).
+
+What follows for an examination:
+
+- **An overwritten ordinary file does not keep its earlier content.** There is no superseded copy to look for, and a
+  tool that wipes a file by writing over it reaches the file's own clusters. The change journal, when it is active,
+  records that the file was overwritten (`usn`, "Data overwrite"), not what it held.
+- **A small file kept in its row is the opposite case**: its earlier content can survive in a superseded page.
+- **A file saved again whole, or a file with an integrity stream, leaves its earlier content in clusters no file
+  names**, until they are allocated again. An older row of the file can still name them: `deleted --with-live`
+  lists such a row and says where its clusters are now, without carving it (the file is live).
+- **A carve of a deleted file returns what its clusters hold now.** When the file was overwritten before it was
+  deleted, that is the overwriting content. The map of a deleted file tells where its content was, not that the
+  bytes there are unchanged; `deleted` labels carved content best-effort.
 
 ## How a CoW update propagates
 
@@ -185,7 +240,7 @@ images' checkpoint clocks (`fastsummary --json`, `CheckpointVirtualClock`) befor
 
 | Aspect | NTFS | ReFS |
 |--------|------|------|
-| Update model | In-place write | Copy-on-write |
+| Update model | In-place write | Copy-on-write for the tables; file content in clusters is written in place, with [exceptions](#file-content-written-where-it-lies-with-exceptions) |
 | Recovery journal | Redo + undo | Redo only |
 | Previous states | Read backward from `$LogFile` | Stream snapshots; superseded pages found by an MSB+ scan; the older checkpoint when it differs; the values earlier MLog records wrote, while the log keeps them |
 | Slack space | Fixed-size MFT record tail | Stale rows in B+-tree pages |
@@ -236,4 +291,4 @@ off these pages, in the project's records: `analysis/site_values.md` in the repo
 
 See [how this was verified](../methodology.md) for the method.
 
-<!-- findings: AP_LGFL_005, GN_ARCH_002, GN_FOPS_SA_002 -->
+<!-- findings: AP_LGFL_005, GN_ARCH_002, GN_FOPS_SA_002, MD_DATA_RA_032 -->

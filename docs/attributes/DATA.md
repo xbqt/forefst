@@ -94,8 +94,8 @@ The two u16 fields at `value+0x38` and `+0x3A` hold the stream's checksum settin
   checksum).
 - `+0x3A`, the stream's integrity algorithm: 0 without integrity. With integrity on, the driver takes it from the
   volume (Windows 11 24H2): on a CRC64 volume, 1 (CRC-32C) with 4 KiB clusters and 2 (CRC64) with larger ones. Read as one u32 with
-  `+0x38`, an integrity stream on a 4 KiB-cluster CRC64 volume gives 0x10002; no corpus volume holds an integrity stream on 64 KiB
-  clusters, so the CRC64 case is the driver's alone.
+  `+0x38`, an integrity stream on a 4 KiB-cluster CRC64 volume gives 0x10002. On a 64 KiB-cluster volume the value was not read
+  (the rows of an integrity stream there carry four checksums per cluster: [Extent records](../structures/extent_descriptors.md)).
 - Written by the driver's `RefsCreateDataAttribute`; `RefsSetIntegrity` sets the integrity algorithm.
 - Measured over every inline file of the test volumes: `+0x38` is 4 on every one of a SHA-256
   volume and 2 on every other; `+0x3A` is 1 on every inline file that has the integrity attribute (3) and 0 on every
@@ -119,7 +119,7 @@ stream's sizes and its extent map; snapshots add one record per version.
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | Node offset | 0x88 (136) — all versions: where the extent map starts |
-| 0x0C | 4 | Schema id | the data stream's table: 0x200 on 3.14; 0x1A0 on 3.4 to 3.10 |
+| 0x0C | 4 | Schema id | the data stream's table: 0x1A0 below format 3.11, 0x200 from 3.11, by the format the stream's table was created under (an upgraded volume can hold both) |
 | 0x2C | 2 | Flags offset | 0x28: the stream flags are at 0x28 + this value (0x50) |
 | 0x30 | 8 | Total allocated | |
 | 0x38 | 8 | Stream size | the stream size in this form (not the stream-flags field of the inline form) |
@@ -129,8 +129,9 @@ stream's sizes and its extent map; snapshots add one record per version.
 | 0x54 | 4 | (not decoded) | 0 on every record measured |
 | 0x88 | var | Extent map | a B+-tree node holding the extent records (below) |
 
-The extent map at `0x88` (the inner header size) is a B+-tree node: level at `+0x0C` (0 = leaf), row count at
-`+0x14`, and on a leaf the rows are the extent records (24 bytes, or 24 + 4 × run with per-cluster checksums),
+The extent map at `0x88` (the node offset) is a B+-tree node: level at `+0x0C` (0 = leaf), row count at
+`+0x14`, and on a leaf the rows are the extent records (24 bytes, or 24 + run × the checksum bytes per cluster when the run carries
+checksums: 4 on a 4 KiB-cluster volume, 32 or 128 on a 64 KiB-cluster one),
 reached through the node's key index.
 
 See [Where the extent records live](../structures/extent_descriptors.md#where-the-extent-records-live--a-b-tree-node).
@@ -200,4 +201,4 @@ The measurements behind the text:
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
-<!-- findings: MD_ATTR_RA_009, MD_DATA_RA_008, MD_DATA_RA_009, MD_DATA_RA_010, MD_DATA_RA_011, MD_DATA_RA_022, MD_DATA_RA_024, MD_DATA_RA_025, MD_DATA_RA_029, MD_SI_RA_002, MD_SI_RA_016 -->
+<!-- findings: CT_DRNT_002, MD_ATTR_RA_009, MD_DATA_RA_001, MD_DATA_RA_008, MD_DATA_RA_009, MD_DATA_RA_010, MD_DATA_RA_011, MD_DATA_RA_022, MD_DATA_RA_024, MD_DATA_RA_025, MD_DATA_RA_029, MD_SI_RA_002, MD_SI_RA_016 -->

@@ -27,7 +27,7 @@ row that holds them (Windows 11 24H2; see below).
 Three parts cooperate to make this work:
 
 1. **The MLog** — a circular buffer of LogCore data records, each carrying one or more merged redo
-   blocks (on the volumes measured, one transaction per block). Its on-disk format nests four layers; the
+   blocks (one transaction per block; a transaction too large for its payload continues in the next one). Its on-disk format nests four layers; the
    byte layout lives in the [Metadata Log (MLog)](../structures/mlog.md) page. A separate control area
    holds the log start and the log end, each as of its last write; replay does not begin at the log
    start but at the checkpoint's log position (below).
@@ -45,7 +45,7 @@ Three parts cooperate to make this work:
 
 Each MLog data page is one LogCore record. Past the LogCore record header (Layer 1, 0x78 bytes) and the
 entry header (Layer 2), the payload holds a **chain of merged redo blocks** (`_SmsRedoHeader`, Layer 3) —
-up to 15 of them, walked by `CmsRestarter::ForEachBlockInMergedBlock` — whose inner **`_SmsRedoRecord`**
+several, with no fixed count, walked by `CmsRestarter::ForEachBlockInMergedBlock` — whose inner **`_SmsRedoRecord`**
 entries (Layer 4, ≥ 0x38 bytes each) are the actual operations. Reading only the first block of a payload
 loses most of the log: the chain, not the single block, is the unit to walk. The full byte
 layout is on the [MLog](../structures/mlog.md) page; the offsets that carry an analyst through a record
@@ -61,9 +61,9 @@ _SmsRedoRecord + 0x2C   flags (u32)             bit0 = txn start, bit1 = commit
 ```
 
 The opcode is read at **record+0x04** (a fixed field, not a scanned position) and dispatched by
-`CmsLogRedoQueue::PerformRedo`. On the volumes measured each redo block held the records of one transaction: a start
-record (flags bit0) → operations → a commit record (flags bit1); the driver can continue a transaction in a
-following block.
+`CmsLogRedoQueue::PerformRedo`. A redo block holds the records of one transaction: a start record (flags bit0) →
+operations → a commit record (flags bit1); a transaction too large for its payload continues in the next payload's
+first block.
 
 What matters is *what* the checkpoint commits: the **on-disk tree changes at the checkpoint flush, not at the log
 write**. At mount the restart redoes the log one record at a time (`CmsLogRedoQueue::PerformRedo`, called by
@@ -82,7 +82,7 @@ mount:
   for each LogCore record from start_lsn forward (LSN at record+0x28):
     if entry type (record+0x78+0x30) == 2 (data record):
       payload = record + le32(record,0x54) + le32(record+le32(record,0x54),0x28)
-      for each merged redo block in the payload:   # ForEachBlockInMergedBlock, up to 15
+      for each merged redo block in the payload:   # ForEachBlockInMergedBlock (no count)
         for each _SmsRedoRecord in the block:      # ForEachRedoInBlock, budget = the block's total_size
           PerformRedo(opcode @ +0x04)              # re-apply the operation
   FlushAndCheckpoint()                             # new consistent commit point (also from the redo work routine)
@@ -125,8 +125,8 @@ documents why the self-checksum width tracks the cluster size.
 - **A small inline file's bytes can be in the log.** An inline write is logged as the row update that carries the
   file's bytes (read on Windows 11 24H2), and that record outlives the file's deletion until the log reuses its space. On a lab volume, three
   deleted inline files were recovered from the log byte for byte; of the files deleted right after being written,
-  almost none left such a record. Whether an earlier version of a modified inline file stays in the log was not
-  measured: no log window of the corpus holds an inline file written twice.
+  almost none left such a record. One lab file kept inline and written twice, less than a second apart, left only
+  its second version in the log: an observation on one file, not a rule.
 
   See [Copy-on-Write](copy_on_write.md) and [Deletion Recovery](deletion_recovery.md).
 
@@ -143,19 +143,37 @@ documents why the self-checksum width tracks the cluster size.
   new session's log records start at the checkpoint's log position and overwrite the replayed ones from there; the last
   replayed records can stay in the ring past the new end, with the crashed session's times.
 
+- **How far the disk lags behind what happened.** A checkpoint is due ten seconds after the last one, and sooner
+  under load (read in the driver, Windows 11 24H2). In our tests a lone deletion's log records were on disk as soon
+  as the volume could be frozen; the change journal's record of it followed within five seconds; the checkpointed
+  tree still listed the file five seconds after the deletion and no longer thirty seconds after. After a power-off,
+  whether a file written shortly before came back whole after the replay depended on whether the log already held
+  the records that attach its data, not on a fixed number of seconds: in one test files closed four seconds or more
+  before came back whole and files closed two seconds before, without a flush, came back with their size and times
+  and zero bytes as content (a flushed file written at the same moment came back whole); in another, files closed
+  nine seconds before came back as zeros. Each time, the content of the files read as zeros was still whole on the
+  disk, at clusters the log did not name, until the first writable mount reused them: image the volume before
+  any mount. So on a volume that was not dismounted the listing can be some tens of seconds
+  behind the log, and a file written in its last seconds can be listed without its data.
+
+- **A deletion leaves no time in the log, and its directory's times can lag.** A deletion's records remove rows and
+  write no timestamp. The driver stamps the directory's modification, change and access times in memory and writes
+  them later: at a handle's cleanup, a flush, a volume flush (read on Windows 11 24H2). In our tests a directory
+  carried its last deletion's time after a clean dismount, and another still carried the time of its last creation
+  after three deletions and a power-off. The change journal holds the deletion's own time.
+
 - **The checkpoint clock is a tamper signal, but not a dirty-volume signal.** The virtual clock at CHKP+0x60
   counts checkpoints (one per flush, not one per operation) and the lower-clock slot is the immediately-prior
   consistent state, so a divergence between the clock and the page-header clock at `+0x10` is a possible-tampering
   indication. A **clock gap does not indicate a dirty volume**: the gap is 1 (or 0) on the volumes measured,
   clean and unclean alike.
 
-  What does carry the signal is the **log position**: on a clean dismount the checkpoint is written last,
-  so the highest per-object log position equals the checkpoint's own at `+0x70`; a volume torn away
-  mid-work carries objects past it. `forefst summary` reports this and exits 2.
-
-  Its measured scope is narrow: over the corpus images **exactly one** (a lab volume captured
-  before a reboot, after an unclean detach) is ahead. So ReFS does not reliably mark a dirty volume anywhere in the
-  checkpoint: a negative result means "no evidence of an unclean dismount", never "this volume was cleanly
+  What does carry the signal is the **log**: on a clean dismount the checkpoint is written last, so no log
+  payload lies after the checkpoint's log reference. On a volume that was not dismounted, payloads lie after it
+  (Windows would replay them at the next mount): the commands that read the directory tree say how many, and `mlog`
+  marks those rows `AfterCheckpoint`. Objects can also carry log positions past the checkpoint's own at `+0x70`;
+  `forefst summary` reports this and exits 2, a sign seen only on a lab volume captured before a reboot, after an
+  unclean detach. So ReFS does not mark a dirty volume in the checkpoint itself: a negative result means "no evidence of an unclean dismount", never "this volume was cleanly
   dismounted".
 
 ## Version and state differences
@@ -190,9 +208,9 @@ on every block measured on v3.4 and v3.14 volumes, and `mlog` reads the logs of 
 v3.14 and Insider volumes:
 
 ```sh
-forefst.py <image> mlog --parse        # one row per log payload: action, path, time
+forefst.py <image> mlog --parse        # one row per operation: action, path, time
 forefst.py <image> mlog --stats        # opcode histogram (correctly named per version)
-forefst.py <image> mlog --csv out.csv  # the same rows as CSV (those with a time are also in `timeline`)
+forefst.py <image> mlog --csv out.csv  # the same rows as CSV (every row is also in `timeline`)
 ```
 
 For the previous-state side — checkpoint differential (where the copies differ) or CoW version recovery — use the
@@ -238,11 +256,4 @@ off these pages, in the project's records: `analysis/site_values.md` in the repo
 
 See [how this was verified](../methodology.md) for the method.
 
-<!-- findings: AP_LGFL_RA_012, AP_LGFL_001, AP_LGFL_002, AP_LGFL_005, AP_LGFL_RA_004, AP_LGFL_RA_007, AP_LGFL_RA_008,
-               AP_LGFL_RA_009, AP_REDO_001, AP_REDO_002, AP_REDO_003, AP_REDO_004, AP_REDO_005, AP_REDO_006,
-               AP_REDO_007, AP_REDO_008, AP_REDO_009, AP_REDO_010, AP_REDO_011, AP_REDO_012, AP_REDO_013,
-               AP_REDO_014, AP_REDO_015, AP_REDO_016, AP_REDO_017, AP_REDO_018, AP_REDO_019, AP_REDO_020,
-               AP_REDO_021, AP_REDO_022, AP_REDO_023, AP_REDO_024, AP_REDO_025, AP_REDO_026, AP_REDO_027,
-               AP_REDO_028, AP_REDO_029, AP_REDO_030, AP_REDO_031, AP_REDO_032, AP_REDO_033, AP_REDO_034,
-               AP_REDO_035, AP_REDO_036, AP_REDO_037, AP_REDO_038, AP_REDO_039, FS_CHKP_RA_017, FS_DEL_RA_001,
-               FS_SUPB_RA_006 -->
+<!-- findings: AP_LGFL_001, AP_LGFL_002, AP_LGFL_005, AP_LGFL_RA_004, AP_LGFL_RA_007, AP_LGFL_RA_008, AP_LGFL_RA_009, AP_LGFL_RA_012, AP_LGFL_RA_018, AP_LGFL_RA_019, AP_REDO_001, AP_REDO_002, AP_REDO_003, AP_REDO_004, AP_REDO_005, AP_REDO_006, AP_REDO_007, AP_REDO_008, AP_REDO_009, AP_REDO_010, AP_REDO_011, AP_REDO_012, AP_REDO_013, AP_REDO_014, AP_REDO_015, AP_REDO_016, AP_REDO_017, AP_REDO_018, AP_REDO_019, AP_REDO_020, AP_REDO_021, AP_REDO_022, AP_REDO_023, AP_REDO_024, AP_REDO_025, AP_REDO_026, AP_REDO_027, AP_REDO_028, AP_REDO_029, AP_REDO_030, AP_REDO_031, AP_REDO_032, AP_REDO_033, AP_REDO_034, AP_REDO_035, AP_REDO_036, AP_REDO_037, AP_REDO_038, AP_REDO_039, FS_CHKP_RA_017, FS_CHKP_SA_001, FS_DEL_RA_001, FS_SUPB_RA_006, MD_DEL_SA_001 -->

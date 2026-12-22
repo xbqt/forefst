@@ -1,4 +1,4 @@
-# forefst win11refs2g_sha256checksums.raw structure chkp -vv   (forefst.py 1.14.3; gen_corpus_samples.sh)
+# forefst win11refs2g_sha256checksums.raw structure chkp -vv   (forefst.py 1.15.0; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ==============================================================================
@@ -83,7 +83,7 @@ Container Table
 ==============================================================================
 13 Global Root Tables
 ==============================================================================
-  Idx Table Name                  TableID     Root LCN Physical LCN    Sig Translation
+  Idx Table Name                  TableId     Root LCN Physical LCN    Sig Translation
   ----------------------------------------------------------------------------
   0   Object ID Table                 0x2      0x12600       0x2600   MSB+ translated
   1   Medium Allocator               0x21      0x5a204      0x22204   MSB+ translated

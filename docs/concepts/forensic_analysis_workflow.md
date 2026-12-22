@@ -48,7 +48,7 @@ python3 forefst.py <image> structure boot -vv   # field-by-field VBR decode + ch
 ### Step 2 — Classify version + native/upgraded state
 
 The version must be **known before parsing** — the [`$SI`](../attributes/STANDARD_INFORMATION.md)
-layout, the [page-reference](../structures/page_references.md) size, and the
+layout, the size of the checkpoint's root [page references](../structures/page_references.md), and the
 [Container Table](../structures/container_table.md) row size all change with it, so getting this wrong
 silently corrupts every later step.
 
@@ -144,8 +144,7 @@ a file is read:
   inside the `$DATA` value whose leaf rows are the 24-byte [extent entries](../structures/extent_descriptors.md)
   (VCN→VLCN→PLCN).
 
-See [Placement and residency](placement_and_residency.md) and
-[Record placement and data residency](placement_and_residency.md) for the byte layouts.
+See [Record placement and data residency](placement_and_residency.md) for the byte layouts.
 
 User objects start at OID 0x701; system OIDs occupy 0x00–0x6FF (0x700 seeds the counter and is never assigned; the
 allocation rule is on [Object IDs](object_ids.md)).
@@ -213,13 +212,14 @@ one `$SI`; each NTFS link has its own `$FILE_NAME`, with its own times):
   [Hard Links](hard_links.md)).
 
 A super-timeline merges three event sources, which are not independent of each other: **$SI MACB**, the
-**[USN change journal](../structures/usn_journal.md)** (the `$J` stream, under OID 0x520), and **MLog** durable-log
-payloads.
+**[USN change journal](../structures/usn_journal.md)** (the `$J` stream, under OID 0x520), and the **MLog**'s log
+rows.
 
-- USN and $SI carry exact FILETIMEs; an MLog row is one log payload, whose time is the latest time its records
-  carry (a payload can merge several redo blocks).
-- The rows are merged by time, not joined across sources: a file is listed under its home directory's OID in $SI
-  and USN, and MLog names the table it changes.
+- USN and $SI carry exact FILETIMEs; an MLog row is one operation (the log's transactions that belong together, a
+  derived grouping), and its time is a time its own records carry. A row without a time, or whose time is behind or
+  ahead of the log's order of times, is placed by the log's order and gives the two times around it.
+- The rows are merged by time, not joined across sources: a `$SI` or USN row gives the file's FileRef; an MLog row
+  gives the FileRef its records carry, when they carry one, and the table it changes.
 - The [MLog](../structures/mlog.md) redo dispatch is version-aware, all through `CmsLogRedoQueue::PerformRedo`: the
   v3.4 driver (Windows 10 1803) dispatches a 29-value opcode range (0x00–0x1C), the Windows 11 24H2 drivers a 44-value range
   (0x00–0x2B), the first and second Insider builds up to 0x2C and the third and fourth up to 0x2D — so the parser must pick the table by version before
@@ -229,7 +229,7 @@ payloads.
 python3 forefst.py <image> timeline --csv > timeline.csv  # merged $SI + USN + MLog
 python3 forefst.py <image> timeline --fast              # USN + MLog only (skips the $SI walk), large vols
 python3 forefst.py <image> usn --stats                  # USN reason-code distribution
-python3 forefst.py <image> mlog --parse                 # MLog log payloads, with the action each reads as
+python3 forefst.py <image> mlog --parse                 # MLog rows, one per operation, with the action each reads as
 python3 forefst.py <image> files --body timeline.body   # body file for mactime
 ```
 
@@ -256,8 +256,8 @@ python3 forefst.py <image> integrity --fullchecksums  # whole-tree tamper/corrup
 
 ## Forensic implications
 
-- **Skipping steps 1–2 corrupts every later step.** Page-reference size (104/48/72 B) is gated on version
-  *and* checksum mode, Container Table row size (160/224 B) on checksum mode *and* cluster size, and the `$SI` layout
+- **Skipping steps 1–2 corrupts every later step.** A page reference is 48 or 72 B by checksum mode on
+  every version, except the checkpoint's root references (104 B on volumes formatted at 3.4-3.9), Container Table row size (160/224 B) on checksum mode *and* cluster size, and the `$SI` layout
   on version. Parsing a v3.14 SHA-256 volume with v3.4 assumptions silently yields wrong values, not an error.
 - **Native vs upgraded decides what the volume can hold.** Hard-link support is the boot-sector
   flags' format-time bit 0x20, which an upgrade does not set, so a volume upgraded from 3.4 cannot carry hard

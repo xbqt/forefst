@@ -161,7 +161,7 @@ def test_n474_a_page_whose_tuple_names_no_place_is_not_read(tmp_path, capsys, mo
 
 
 # ═══ RW-1 -- a row of ANOTHER object with a live file's name and creation time ══════════════════════════════════
-# RW-1   A remnant copy whose identity is READ (row or journal) and is not the ObjectRef of any live row of its name and
+# RW-1   A remnant copy whose identity is READ (row or journal) and is not the FileRef of any live row of its name and
 #        creation time is another object's row (a file deleted and a new one made with the same name and times:
 #        `robocopy /MOV`, a tree copy that keeps times, a safe-save): it is its own entry, decided by that identity
 #        (DELETED when live nowhere, RENAMED when live under another name), and says that the live file of that name
@@ -196,12 +196,12 @@ def test_rw1_another_objects_row_with_a_live_files_name_and_time_is_deleted(tmp_
     path = _rw1_volume(tmp_path, [_other_object_row()])
     rc, out, err = D._syn(path, "deleted", "-v")
     lines = [l.strip() for l in out.splitlines()]
-    assert "Identity: ObjectRef 0x761:0x9, read from the row, live nowhere" in lines, out[-3000:]
-    assert any(l.startswith("A live file has this name and creation time but is another object: ObjectRef 0x761:0x5 "
+    assert "Identity: FileRef 0x761:0x9, read from the row, live nowhere" in lines, out[-3000:]
+    assert any(l.startswith("A live file has this name and creation time but is another object: FileRef 0x761:0x5 "
                             "(d/a.bin)") for l in lines), out[-3000:]                 # K22 (1.14.0)
     rc2, out2, err2, rows = D._syn_csv(path, "deleted")
     r = [x for x in rows if x["FileName"] == "a.bin"]
-    assert r and r[0]["Status"] == "deleted" and r[0]["ObjectRef"] == "0x761:0x9", (r, err2[-1500:])
+    assert r and r[0]["Status"] == "deleted" and r[0]["FileRef"] == "0x761:0x9", (r, err2[-1500:])
 
 
 def test_rw1_another_objects_row_live_under_another_name_is_renamed(tmp_path):
@@ -209,8 +209,8 @@ def test_rw1_another_objects_row_live_under_another_name_is_renamed(tmp_path):
                        extra_files=[D._row(D._name_key("b.bin"), D._file_value(9, 0x761, D._T + D._S))])
     rc, out, err = D._syn(path, "deleted", "-v")
     lines = [l.strip() for l in out.splitlines()]
-    assert any(l.startswith("Now: d/b.bin") and "ObjectRef 0x761:0x9" in l for l in lines), out[-3000:]
-    assert any(l.startswith("A live file has this name and creation time but is another object: ObjectRef 0x761:0x5")
+    assert any(l.startswith("Now: d/b.bin") and "FileRef 0x761:0x9" in l for l in lines), out[-3000:]
+    assert any(l.startswith("A live file has this name and creation time but is another object: FileRef 0x761:0x5")
                for l in lines), out[-3000:]
 
 
@@ -226,7 +226,7 @@ def test_rw1_control_the_live_files_own_row_stays_still_present(tmp_path):
 
 
 def test_rw1_unit_a_plain_name_time_map_splits_nothing():
-    # without ObjectRef evidence (a plain {(name, ctime): dirs} map) no copy can be shown to be another object's
+    # without FileRef evidence (a plain {(name, ctime): dirs} map) no copy can be shown to be another object's
     raw = [{"name": "a.bin", "create_time": 5, "is_dir": False, "confidence": "high", "owning_table_oid": 0x761,
             "vd": D._file_value(9, 0x761, 5), "plcn": 1, "page_off": 0x200, "tag": F._TAG_LIVE_PAGE_SLACK}]
     got = F._classify_remnants(raw, {("a.bin", 5): {0x761}}, {0x761: "/d"}, {0x600: [1], 0x761: [2]})
@@ -245,15 +245,15 @@ def test_rw1_image_lab314_main_t20_the_moved_away_file_is_deleted(tmp_path):
     r = _sp.run([_sys.executable, "-B", D.FOREFST, img, "deleted", "--full", "--search", "t20_src", "-v"],
                 capture_output=True, text=True, timeout=1800)
     lines = [l.strip() for l in r.stdout.splitlines()]
-    assert "Identity: ObjectRef 0x706:0x8, read from the change journal, live nowhere" in lines, r.stdout[-4000:]
-    assert any(l.startswith("A live file has this name and creation time but is another object: ObjectRef 0x707:0x3")
+    assert "Identity: FileRef 0x706:0x8, read from the change journal, live nowhere" in lines, r.stdout[-4000:]
+    assert any(l.startswith("A live file has this name and creation time but is another object: FileRef 0x707:0x3")
                for l in lines), r.stdout[-4000:]
     dest = str(tmp_path / "t20.csv")
     _sp.run([_sys.executable, "-B", D.FOREFST, img, "deleted", "--full", "--search", "t20_src", "--csv", dest],
             capture_output=True, text=True, timeout=1800)
     with open(dest, newline="", encoding="utf-8") as fh:
         rows = list(_csv.DictReader(fh))
-    assert any(x["FileName"] == "t20_src.bin" and x["Status"] == "deleted" and x["ObjectRef"] == "0x706:0x8"
+    assert any(x["FileName"] == "t20_src.bin" and x["Status"] == "deleted" and x["FileRef"] == "0x706:0x8"
                for x in rows), rows
 
 

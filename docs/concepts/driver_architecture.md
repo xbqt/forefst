@@ -88,7 +88,7 @@ gone on Windows 11 24H2, where `CmsChecksum` does their work, and `CmsAllocator`
 and `CmsAllocatorBase` (85 on Windows 10 1803). So the counts show where named code is, not how much an on-disk structure
 changed. Two of the additions have on-disk artifacts, which appear only on volumes written by the builds that carry the code:
 EFS (the [$EFS](../attributes/EFS.md) attribute) and the heat engine (the
-[heat engine table](../structures/system_oids.md#heat-engine-table-oid-0x30)).
+[heat engine table](../structures/heat_engine_table.md)).
 
 ## How requests enter: the IRP handler set
 

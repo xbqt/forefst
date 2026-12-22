@@ -33,6 +33,10 @@ above it is re-pointed, atomically. Microsoft calls this *allocate-on-write* and
 of shadow paging: a power cut during the write cannot tear the metadata already on disk. The mechanism,
 and what it leaves behind, is on the [Copy-on-Write](copy_on_write.md) page.
 
+File content is not covered by that rule. The content of an ordinary file kept in clusters is overwritten where
+it lies; only a file with an integrity stream, a stream snapshot or clusters shared with a clone, or a file saved
+again whole, has its writes sent to new clusters ([Copy-on-Write](copy_on_write.md#file-content-written-where-it-lies-with-exceptions)).
+
 **What is read is checked.** Every metadata (B+-tree) page has a checksum, kept apart from the page in the
 reference that points to it, so a lost or misdirected write is caught as well as a flipped bit; the
 superblock and the checkpoint carry their own. Every metadata page reference of every volume of the test corpus

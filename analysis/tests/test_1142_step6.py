@@ -160,7 +160,8 @@ def test_r8a_directory_row_is_oid_colon_0(monkeypatch):
     entries, err, (used, bad) = forefst._parse_reparse_index(None, 0, 4096, None, {0x540: [1], 0x541: [2]})
     assert err is None and used == 0x540 and not bad
     d, f = entries
-    assert (d["object_ref"], d["home_oid"], d["file_id"]) == ("0x64e3:0x0", None, None)      # as `files` gives it
+    # as `files` gives it; 1.15.0: a directory's file ordinal is 0 (the cell was empty), its HomeOID stays empty
+    assert (d["object_ref"], d["home_oid"], d["file_id"]) == ("0x64e3:0x0", None, 0)
     assert (f["object_ref"], f["home_oid"], f["file_id"]) == ("0x9408:0x2", 0x9408, 2)
 
 

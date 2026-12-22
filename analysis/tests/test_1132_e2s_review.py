@@ -76,7 +76,7 @@ def test_m1_every_index_json_record_has_every_csv_column(tmp_path):
     with open(os.path.join(d, "deleted_files.json"), encoding="utf-8") as fh:
         recs = json.load(fh)
     _fx(len(recs) == len(rows) and rows, "premise: %d records, %d rows" % (len(recs), len(rows)))
-    kinds = {r.get("RecoverySource") for r in recs}
+    kinds = {r.get("FoundIn") for r in recs}                 # 1.15.0: `RecoverySource` until 1.14.3
     _fx("checkpoint comparison" in kinds, "premise: no checkpoint-comparison row on labFbeforereboot: %r" % kinds)
     bad = [(i, sorted(set(head) - set(r)), sorted(set(r) - set(head))) for i, r in enumerate(recs) if set(r) != set(head)]
     assert not bad, "%d of %d records with another key set: %r" % (len(bad), len(recs), bad[:3])
@@ -146,7 +146,7 @@ def test_s3_security_control_and_ace_words_are_names_and_hex():
             assert ace["Flags"] == _names(int(ace["FlagsHex"], 16), F._ACE_FLAGS), ace
             if "MaskHex" in ace or "Mask" in ace:
                 assert "MaskText" not in ace, ace
-                assert ace["Mask"] == F._format_access_mask(int(ace["MaskHex"], 16), int(ace["TypeID"], 16)), ace
+                assert ace["Mask"] == F._format_access_mask(int(ace["MaskHex"], 16), int(ace["TypeId"], 16)), ace
 
 
 def test_s3_usn_source_info_is_names_and_hex():

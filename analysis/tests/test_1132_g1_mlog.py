@@ -184,7 +184,12 @@ def test_n554_every_mlog_mode_prints_the_0x2d_note_once_on_stderr(monkeypatch, t
     n = _note(err)
     assert n is not None, err[-3000:]
     assert err.count("redo opcode 0x2d") == 1, err[-3000:]
-    assert "redo opcode 0x2d" not in out, "the note went to stdout"
+    if "--json" in mode:
+        # 1.15.0 (the statements): the document carries the note once, in its `Statements`, and nowhere else
+        said = [s for s in json.loads(out)["Statements"] if "redo opcode 0x2d" in s["Text"]]
+        assert len(said) == 1 and said[0]["Kind"] == "note" and out.count("redo opcode 0x2d") == 1, said
+    else:
+        assert "redo opcode 0x2d" not in out, "the note went to stdout"
     flat = " ".join(n.split())
     assert flat.startswith("NOTE: 1 record carries redo opcode 0x2d, RedoDeleteTable"), flat
     # the maintainer, 2026-11-12: the short form
@@ -372,7 +377,7 @@ def test_n533_a_path_less_name_row_takes_the_previous_records_table_not_another_
 def test_n533_the_current_table_is_empty_after_a_deletion_a_commit_merge_or_a_tableless_record(monkeypatch,
                                                                                               tmp_path, op):
     rc, out, err = run(monkeypatch, _rename_log(tmp_path, between=op), "mlog", "--parse", "-v")
-    m = re.search(r"0x1\s+RedoInsertRow\s+target_oid=(\S+)", out)
+    m = re.search(r"0x1\s+RedoInsertRow\s+table_oid=(\S+)", out)
     assert m and m.group(1) == "(none)", out[-3000:]
     assert "RENAME" not in [a for a, _ in parse_rows(out)], out[-3000:]
 
@@ -381,7 +386,7 @@ def test_n533_a_block_that_starts_a_transaction_leaves_the_table_undetermined(mo
     """Review F2: a block whose first record starts a transaction goes to a queue the driver picks by object id
     (`RedoOneRecordBlock`); that queue's table is not known from the log: '(none)', not determined."""
     rc, out, err = run(monkeypatch, _rename_log(tmp_path, block_break=True), "mlog", "--parse", "-v")
-    m = re.search(r"0x1\s+RedoInsertRow\s+target_oid=(\S+)", out)
+    m = re.search(r"0x1\s+RedoInsertRow\s+table_oid=(\S+)", out)
     assert m and m.group(1) == "(none)", out[-3000:]
 
 
@@ -389,7 +394,7 @@ def test_n533_a_block_that_continues_a_transaction_carries_the_table(monkeypatch
     """Review F2: a block whose first record does not start a transaction stays on the previous block's queue, whose
     current table carries into it (`CmsLogRedoQueue`+0xf0 is zeroed only by the queue's constructor)."""
     rc, out, err = run(monkeypatch, _rename_log(tmp_path, block_break=True, cont=True), "mlog", "--parse", "-v")
-    assert re.search(r"0x1\s+RedoInsertRow\s+target_oid=0x700 \(inherited\)", out), out[-3000:]
+    assert re.search(r"0x1\s+RedoInsertRow\s+table_oid=0x700 \(inherited\)", out), out[-3000:]
     assert [a for a, _ in parse_rows(out)] == ["RENAME"], out[-3000:]
 
 
@@ -397,36 +402,41 @@ def test_n533_a_block_that_continues_a_transaction_carries_the_table(monkeypatch
 def test_n533_an_unnamed_value_the_driver_resolves_keeps_the_table(monkeypatch, tmp_path, vmin, op):
     """Review F3: 17134 keeps a table after a value above 0x1c, the Insider builds after 0x2c (no handler)."""
     rc, out, err = run(monkeypatch, _rename_log(tmp_path, unknown=op), "mlog", "--parse", "-v", vmin=vmin)
-    assert re.search(r"0x1\s+RedoInsertRow\s+target_oid=0x700 \(inherited\)", out), out[-3000:]
+    assert re.search(r"0x1\s+RedoInsertRow\s+table_oid=0x700 \(inherited\)", out), out[-3000:]
 
 
 def test_n533_a_value_no_build_dispatches_empties_the_table(monkeypatch, tmp_path):
     rc, out, err = run(monkeypatch, _rename_log(tmp_path, unknown=0x3C), "mlog", "--parse", "-v")
-    m = re.search(r"0x1\s+RedoInsertRow\s+target_oid=(\S+)", out)
+    m = re.search(r"0x1\s+RedoInsertRow\s+table_oid=(\S+)", out)
     assert m and m.group(1) == "(none)", out[-3000:]
 
 
 def test_n533_the_parse_v_legend_names_no_handle(monkeypatch, tmp_path):
-    """Review F1: the legend says what target_oid is -- the key's table, '(inherited)' or '(none)' -- and no longer
+    """Review F1: the legend says what table_oid is (1.15.0: the label's name; `target_oid` until 1.14.3) -- the key's table, '(inherited)' or '(none)' -- and no longer
     N218's withdrawn "the table its handle (+0x20) was opened on"."""
     rc, out, err = run(monkeypatch, _rename_log(tmp_path), "mlog", "--parse", "-v")
-    legend = out[out.index("(-v: each redo record"):][:600]
+    start = out.index("(-v: each redo record")
+    legend = out[start:out.index("not determined.)", start) + len("not determined.)")]     # the legend, no record line
     assert "handle" not in legend and "(inherited)" in legend and "not determined" in legend, legend
+    assert "table_oid = the OID of the table" in legend and "target_oid" not in legend, legend
 
 
 def test_n533_a_rename_row_shows_its_name_in_the_name_rows_directory(monkeypatch, tmp_path):
     """Review F4: a row that shows a name shows it in that name row's own directory, not in the payload's first user
     table (here the unrelated update of DIR_C). F1210B PATHTODAY (1.14.3): the row shows the old name, which names
-    nothing after the rename: no PathToday / ParentPathToday (they read `dirA/old.txt`, `dirA`); the row's directory is
-    its OID and the text label."""
+    nothing after the rename: no PathToday (it read `dirA/old.txt`). 1.15.0 (one row per operation): PathToday is
+    gone; the row gives the old name's directory (ParentOID, and its path today: the directory is there, the old name
+    is not), and no new name, since no record pairs the two names here."""
     rc, out, err = run(monkeypatch, _rename_log(tmp_path), "mlog", "--csv",
                        paths={DIR_A: "/dirA", DIR_C: "/dirC"})
     rows = csv_rows(out)
     assert len(rows) == 1 and rows[0]["DerivedAction"] == "RENAME", rows
-    assert rows[0]["PathToday"] == "" and rows[0]["ParentPathToday"] == "" and rows[0]["Name"] == "old.txt" \
-        and rows[0]["OID"] == "0x700", rows[0]
+    assert "PathToday" not in rows[0] and rows[0]["FileName"] == "old.txt" and rows[0]["ParentOID"] == "0x700" \
+        and rows[0]["ParentPathToday"] == "dirA" and rows[0]["NewFileName"] == "" and rows[0]["TableOID"] == "0x700", rows[0]
     rc, out, err = run(monkeypatch, _rename_log(tmp_path), "mlog", "--parse", paths={DIR_A: "/dirA", DIR_C: "/dirC"})
-    assert [l for a, l in parse_rows(out)] == ["dirA → old.txt  (names not paired; same parent 0x700; also added new.txt (0x700))"], out[-1500:]
+    labels = [l for a, l in parse_rows(out)]
+    assert len(labels) == 1 and labels[0].startswith(
+        "dirA → old.txt  (names not paired; same parent 0x700; also added new.txt (0x700))"), out[-1500:]
 
 
 def test_n533_a_one_character_rename_is_a_rename(monkeypatch, tmp_path):
@@ -444,9 +454,9 @@ def test_n533_a_name_row_of_an_embedded_table_is_not_a_directory_entry(monkeypat
 
 def test_n533_parse_v_marks_an_inherited_table(monkeypatch, tmp_path):
     rc, out, err = run(monkeypatch, _rename_log(tmp_path), "mlog", "--parse", "-v")
-    m = re.search(r"0x1\s+RedoInsertRow\s+target_oid=0x700 \(inherited\)", out)
+    m = re.search(r"0x1\s+RedoInsertRow\s+table_oid=0x700 \(inherited\)", out)
     assert m, out[-3000:]
-    assert re.search(r"0x2\s+RedoDeleteRow\s+target_oid=0x700\s", out), out[-3000:]
+    assert re.search(r"0x2\s+RedoDeleteRow\s+table_oid=0x700\s", out), out[-3000:]
 
 
 def test_n533_mlog_v_names_the_allocator_clock_in_decimal(monkeypatch, tmp_path):
@@ -463,10 +473,10 @@ def test_n533_mlog_json_record_carries_the_allocator_clock_and_the_inherited_tab
     assert all("TableHandle" not in r for r in recs), recs[0]
     new = [r for r in recs if r["Opcode"] == "0x1"][0]
     assert new["AllocatorClock"] == 5, new
-    assert new["TargetOID"] is None, new                          # READ: the record's own key names no table
+    assert new["TableOID"] is None, new                          # READ: the record's own key names no table
     assert new["InheritedTableOID"] == "0x700", new               # DERIVED: PerformRedo's current table
     old = [r for r in recs if r["Opcode"] == "0x2"][0]
-    assert old["TargetOID"] == "0x700" and old["InheritedTableOID"] is None, old
+    assert old["TableOID"] == "0x700" and old["InheritedTableOID"] is None, old
 
 
 # ═══ decision 53: MOVE_OR_RENAME ═════════════════════════════════════════════════════════════════════════
@@ -494,7 +504,7 @@ def test_n537_a_path_less_directory_key_row_keeps_its_whole_name(monkeypatch, tm
     blk = [rec(0x03, [comp_table(0x600)], [b"\0" * 8], flags=1),
            rec(0x01, [], [dir_key("System Volume Information")], flags=2)]
     rc, out, err = run(monkeypatch, log_of(tmp_path, [[blk]]), "mlog", "--csv")
-    names = [r["Name"] for r in csv_rows(out)]
+    names = [r["FileName"] for r in csv_rows(out)]
     assert names == ["System Volume Information"], (names, out[-1500:])
 
 

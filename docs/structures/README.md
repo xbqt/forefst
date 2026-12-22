@@ -83,6 +83,7 @@ Reached by reserved OID through the Object Table rather than by a checkpoint roo
 | [Reparse Points](reparse_points.md) | 0x540 / 0x541 | 0x160 | Global reparse-point index (by tag + file reference) |
 | [Upcase Table](upcase_table.md) | 0x07 / 0x08 | 0xe090 | Unicode uppercase map for case-insensitive compare |
 | [Trash Table](trash_table.md) | 0x0D | 0xe0d0 | Asynchronous (deferred) deletion queue |
+| [Heat Engine Table](heat_engine_table.md) | 0x30 | 0xe130 | The heat engine's I/O metrics by 10-minute generation (format 3.10 and later) |
 
 The reserved OIDs below 0x700 — including the **FS Metadata directory (OID 0x520)**, the host of the
 Change Journal — are cataloged in [System OIDs](system_oids.md). The Logfile Info table (OIDs 0x09/0x0A,
@@ -91,7 +92,7 @@ schema 0xe090, MLog metadata) is covered by [MLog](mlog.md).
 The forensic relevance of each table is developed in the concept pages:
 
 - allocation in [Space Allocation](../concepts/allocation_space_mgmt.md);
-- identity in [Object IDs](../concepts/object_ids.md), [File IDs](../concepts/file_ids.md) and
+- identity in [Object IDs](../concepts/object_ids.md), [File references](../concepts/file_ids.md) and
   [OID Allocation](../concepts/oid_allocation.md);
 - block sharing in [Deduplication](../concepts/deduplication.md);
 - per-file checksums in [Integrity Streams](../concepts/integrity_streams.md).
@@ -114,7 +115,7 @@ The page/row formats every table is built from — not system tables themselves,
 |-----------|-----------|
 | [B+-Tree Node (MSB+ page)](btree_node.md) | The "MSB+" metadata page: header + index header + data area + key index |
 | [Directory Entries](directory_entries.md) | Type-0x30 rows — resident / non-resident / directory layouts and the sub-record chain |
-| [Reverse Index (Type 0x20)](reverse_index.md) | The per-object FileId-resolution index (FileId → name, or where the record is) |
+| [Reverse Index (Type 0x20)](reverse_index.md) | The per-object reverse index (file ordinal → name, or where the record is) |
 | [Extent Records](extent_descriptors.md) | The 24-byte extent entries (VCN → VLCN): the leaf rows of the extent-map node inside a file's `$DATA` value |
 
 **Journals and the system-OID hub**
@@ -135,7 +136,7 @@ analyst who skips this misaligns every field that follows.
 |-----------|-----------------|--------|
 | [Page reference](page_references.md) | where it is stored + checksum | 48 B (CRC64) · 72 B (SHA-256) · 104 B (checkpoint roots, v3.4–3.9) |
 | [Container-Table row](container_table.md) | checksum + cluster size | 160 B (default) · 224 B (64 KiB clusters or SHA-256) |
-| [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) | version | 116 B (v3.4) · 124 B (v3.7+): the extension from 0x56 differs, and +0x50's meaning changes at v3.10 |
+| [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) | version | 124 B (v3.7+, which adds NextStreamSetId at +0x74) · 116 B (v3.4); +0x50's meaning depends on the driver that wrote the row |
 | [Directory entry](directory_entries.md), index-entry form | the driver and format it was written under | 72 B · 84 B |
 | SUPB/CHKP **self**-checksum | cluster size | CRC32-C / 4 B (4 KiB) · CRC64 / 8 B (64 KiB) · SHA-256 / 32 B — read the cktype byte ([Checksum Architecture](../concepts/checksum_architecture.md)) |
 | Metadata **page** size | cluster size | 16 KiB (4 KiB clusters) · 64 KiB (64 KiB clusters) — not version-dependent ([Cluster and Page Size](../concepts/cluster_page_size.md)) |

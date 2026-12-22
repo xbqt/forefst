@@ -21,7 +21,7 @@ copies   one entry per (name, creation time, kind) says how many copies it stand
 rows     C45: an index node's separator rows are set aside and counted, its free space's leaf rows are read; N273:
          --no-system drops the system churn from --csv and the recovery log too; N274: the roll-up names the sections
          it adds up and the partial STILL PRESENT rows it counts are listed.
-diff     N146: the checkpoint differential reports a rename by its ObjectRef.
+diff     N146: the checkpoint differential reports a rename by its FileRef.
 images   the measured rename on win11refs8gtestmove_aftermove is read from the change journal; on the public sample no
          status contradicts the sample's own workload log (the answer key, `provenance/fsactivity/*_log.csv`).
 
@@ -68,15 +68,15 @@ def _entry(out, name):
 # ═══ status ══════════════════════════════════════════════════════════════════════════════════════════════════
 
 def test_d1_directory_row_whose_oid_is_live_under_another_name_is_renamed(tmp_path):
-    """A slack directory row 'olddir' carrying OID 0x762, which is live as /newdir: RENAMED, now /newdir, ObjectRef
-    0x762:0x0 read from the row -- in the text and in the CSV's Status/LiveFile/ObjectRef."""
+    """A slack directory row 'olddir' carrying OID 0x762, which is live as /newdir: RENAMED, now /newdir, FileRef
+    0x762:0x0 read from the row -- in the text and in the CSV's Status/LiveFile/FileRef."""
     path = _vol(tmp_path, {0x600: {"name": "", "slack": [_row(_name_key("olddir"), _dir_value(0x762, _T + 9 * _S))]},
                            0x762: {"parent": 0x600, "name": "newdir"}})
     rc, out, err, rows = _syn_csv(path, "deleted", "-v")
     blk = " ".join(m[0] + "\n" + m[2] for m in _entry(out, "olddir"))
-    assert rc == 0 and "RENAMED" in blk and "Now: newdir" in blk and "0x762:0x0" in blk, blk
+    assert rc == 0 and "LIVE UNDER ANOTHER NAME OR PLACE" in blk and "Now: newdir" in blk and "0x762:0x0" in blk, blk
     r = [x for x in rows if x["FileName"] == "olddir"]
-    assert r and r[0]["Status"] == "renamed" and r[0]["LiveFile"] == "newdir" and r[0]["ObjectRef"] == "0x762:0x0" \
+    assert r and r[0]["Status"] == "live under another name or place" and r[0]["LiveFile"] == "newdir" and r[0]["FileRef"] == "0x762:0x0" \
         and r[0]["IdentitySource"] == "row", r
 
 
@@ -88,7 +88,7 @@ def test_d1_directory_row_whose_oid_is_live_nowhere_is_deleted(tmp_path):
     rc, out, err, rows = _syn_csv(path, "deleted", "-v")
     ms = _entry(out, "gonedir")
     assert all(m[0].startswith("DELETED --") for m in ms), ms
-    assert "Identity: ObjectRef 0x750:0x0, read from the row, live nowhere" in ms[0][2], ms[0][2]
+    assert "Identity: FileRef 0x750:0x0, read from the row, live nowhere" in ms[0][2], ms[0][2]
     assert [x["Status"] for x in rows if x["FileName"] == "gonedir"] == ["deleted"], rows
 
 
@@ -119,9 +119,9 @@ def test_d1_embedded_row_in_another_directorys_page_is_not_a_false_rename(tmp_pa
                                                   _resident_value(_T + 7 * _S, 6, 0x762, "zzzzz12.txtx"))]}})
     rc, out, err, rows = _syn_csv(path, "deleted", "-v")
     ms = _entry(out, "zzz.txt")
-    assert all(m[0].startswith("DELETED, OR RENAMED") for m in ms), ms
+    assert all(m[0].startswith("DELETED OR RENAMED") for m in ms), ms
     assert not any("other.txt" in m[2] for m in ms), ms
-    assert [x["Status"] for x in rows if x["FileName"] == "zzz.txt"] == ["deleted, or renamed"], rows
+    assert [x["Status"] for x in rows if x["FileName"] == "zzz.txt"] == ["deleted or renamed"], rows
 
 
 def test_d1_control_embedded_row_with_the_same_creation_time_is_renamed(tmp_path):
@@ -135,10 +135,10 @@ def test_d1_control_embedded_row_with_the_same_creation_time_is_renamed(tmp_path
                                                   _resident_value(_T + 50 * _S, 6, 0x762, "zzzzz12.txtx"))]}})
     rc, out, err, rows = _syn_csv(path, "deleted", "-v")
     ms = _entry(out, "zzz.txt")
-    assert ms[0][0].startswith("RENAMED") and "Now: B/other.txt" in ms[0][2], ms
+    assert ms[0][0].startswith("LIVE UNDER ANOTHER NAME OR PLACE") and "Now: B/other.txt" in ms[0][2], ms
     assert "page owner + ordinal, same creation time" in ms[0][2], ms[0][2]
     r = [x for x in rows if x["FileName"] == "zzz.txt"]
-    assert r and r[0]["Status"] == "renamed" and r[0]["IdentitySource"] == "page", r
+    assert r and r[0]["Status"] == "live under another name or place" and r[0]["IdentitySource"] == "page", r
 
 
 def test_d1_row_with_both_timestamps_implausible_gives_no_identity(tmp_path):
@@ -151,9 +151,9 @@ def test_d1_row_with_both_timestamps_implausible_gives_no_identity(tmp_path):
                                                   _file_value(4, 0x761, D._ft(2005, 6, 1), D._ft(2005, 6, 2)))]}})
     rc, out, err, rows = _syn_csv(path, "deleted", "-v")
     ms = _entry(out, "old2005.txt")
-    assert all(m[0].startswith("DELETED, OR RENAMED") for m in ms), ms
+    assert all(m[0].startswith("DELETED OR RENAMED") for m in ms), ms
     r = [x for x in rows if x["FileName"] == "old2005.txt"]
-    assert r and r[0]["Status"] == "deleted, or renamed" and r[0]["ObjectRef"] == "" \
+    assert r and r[0]["Status"] == "deleted or renamed" and r[0]["FileRef"] == "" \
         and r[0]["PlausibleTimes"] == "neither", r
 
 
@@ -185,15 +185,19 @@ def test_d1_location_says_found_in_a_page_not_deleted_from(tmp_path):
 
 
 def test_d1_still_present_note_and_dates_words(tmp_path):
-    """Decision 49 points 2-3: a STILL PRESENT row in a page of another directory says so in P2's words; a copy whose
-    four times equal the live row's is 'copy of the current entry (same dates)'."""
+    """Decision 49 point 3: a copy whose four times equal the live row's is 'copy of the current entry (same dates)'.
+    1.15.0 (the words for rows of files that still exist): a row of a live file found in a page of a directory the file
+    is NOT in is no longer STILL PRESENT with a note: it is LIVE UNDER ANOTHER NAME OR PLACE, an entry of its own that
+    says where it was found and where the file is now."""
     path = _b8_like(tmp_path)
     rc, out, err = _syn(path, "deleted", "-v")
-    sp = _section(out, SLACK).split("STILL PRESENT", 1)[1]
-    l2 = next(l for l in sp.splitlines() if l.strip().startswith("live2.txt"))
+    sp = _section(out, SLACK).split("STILL PRESENT --", 1)[1]
     l1 = next(l for l in sp.splitlines() if l.strip().startswith("live.txt"))
-    assert "[found in a page of a directory the live file is not in]" in l2, l2
     assert "copy of the current entry (same dates)" in l1 and "found in a page of" not in l1, l1
+    assert not any(l.strip().startswith("live2.txt") for l in sp.splitlines()), sp
+    ms = _entry(out, "live2.txt")
+    assert ms and ms[0][0].startswith("LIVE UNDER ANOTHER NAME OR PLACE"), ms
+    assert "Found in a page of: testmove1" in ms[0][2] and "Now: other/live2.txt" in ms[0][2], ms[0][2]
     assert "former location" not in out and "CoW remnants" not in out, out
 
 
@@ -233,23 +237,23 @@ def test_d1_directory_row_is_a_directory_entry(tmp_path):
     rc, out, err = _syn(path, "deleted", "-v")
     blk = _entry(out, "gonedir")[0][2]
     assert "(directory, slack of a live page @ cluster" in blk, blk
-    assert "Recoverable: directory entry (a directory holds no file data)" in blk, blk
+    assert "Content: not-applicable -- a directory holds no file data" in blk, blk       # 1.15.0: `Content`
     assert "resident" not in blk, blk
 
 
 @pytest.mark.parametrize("label", ["empty", "empty_symlink"])
 def test_d1_empty_verdict_is_not_inline_content(label):
-    """N270: a 0-byte inline row is 'empty', Reliability NONE -- not 'content inline', not EXACT, not counted as a file
-    that decodes (unit level: the verdict and its reliability)."""
+    """N270: a 0-byte inline row is 'empty', `Content` not-applicable (1.15.0; `Reliability` NONE until 1.14.3) -- not
+    bytes in the row, not `exact`, not counted as a file that decodes (unit level: the verdict and its content word)."""
     e = {"name": "x", "vd": b"\0" * 0x100, "resident": True, "file_attrs": 0x400 if label == "empty_symlink" else 0x20}
     real = F.get_resident_data_content
-    F.get_resident_data_content = lambda vd, salvage=False: b""
+    F.get_resident_data_content = lambda vd, salvage=False, _place=None: b""
     try:
         enum, text, dec = F._deleted_recoverability(e)
     finally:
         F.get_resident_data_content = real
-    assert enum == label and dec is None and F._RELIABILITY[enum] == "NONE", (enum, text)
-    assert text.startswith("empty: the row declares 0 B inline") and "FULL FILE" not in text, text
+    assert enum == label and dec is None and F._CONTENT_OF[enum] == "not-applicable", (enum, text)
+    assert text.startswith("the row declares 0 B: ") and "FULL FILE" not in text, text
     assert ("symbolic link" in text) == (label == "empty_symlink"), text
 
 
@@ -349,9 +353,9 @@ def test_d1_rollup_names_its_sections_and_lists_partial_still_present_rows(tmp_p
                                              _row(_name_key("x.txt"), _file_value(0, 0, _T + 4 * _S))]}})
     rc, out, err = _syn(path, "deleted")
     heads = {m.group(1): int(m.group(2)) for m in
-             re.finditer(r"^  ── (DELETED, OR RENAMED|DELETED|RENAMED|SAME FILE, OTHER CREATION TIME|STILL PRESENT): "
+             re.finditer(r"^  ── (DELETED OR RENAMED|DELETED|LIVE UNDER ANOTHER NAME OR PLACE|SAME FILE, OTHER CREATION TIME|STILL PRESENT): "
                          r"(\d+) \(", out, re.M)}
-    tab = {m.group(1): int(m.group(2).split()[-1]) for m in re.finditer(r"^    (DELETED, OR RENAMED|DELETED|RENAMED|SAME FILE, OTHER CREATION TIME|STILL PRESENT)[^\d\n]*?((?:\s+\d+\*?){6})\s*$", out, re.M)}
+    tab = {m.group(1): int(m.group(2).split()[-1]) for m in re.finditer(r"^    (DELETED OR RENAMED|DELETED|LIVE UNDER ANOTHER NAME OR PLACE|SAME FILE, OTHER CREATION TIME|STILL PRESENT)[^\d\n]*?((?:\s+\d+\*?){6})\s*$", out, re.M)}
     assert len(tab) == 5 and all(tab[k] == heads.get(k, 0) for k in tab) and sum(heads.values()) == 3, \
         (tab, heads, out[-3000:])
     sp = _section(out, SLACK).split("── STILL PRESENT", 1)[1]
@@ -362,7 +366,7 @@ def test_d1_rollup_names_its_sections_and_lists_partial_still_present_rows(tmp_p
 
 def test_d1_checkpoint_differential_reports_a_rename_by_objectref(tmp_path):
     """N146: between the two checkpoints A/old.txt (0x761:0x2) became A/new.txt: one 'renamed, moved ...' line with
-    both paths and the ObjectRef, not a removal plus an addition."""
+    both paths and the FileRef, not a removal plus an addition."""
     v = D.DirVol()
     dirs = {0x600: {"name": ""}, 0x761: {"parent": 0x600, "name": "A",
                                          "files": [_row(_name_key("old.txt"), _file_value(2, 0x761, _T))]}}
@@ -373,7 +377,7 @@ def test_d1_checkpoint_differential_reports_a_rename_by_objectref(tmp_path):
     path = v.write(str(tmp_path / "target.raw"))
     rc, out, err = _syn(path, "deleted")
     sec = _section(out, CHKP)
-    assert "~ A/old.txt -> A/new.txt  (ObjectRef 0x761:0x2)" in sec, sec
+    assert "~ A/old.txt -> A/new.txt  (FileRef 0x761:0x2)" in sec, sec
     assert "- /A/old.txt" not in sec and "+ /A/new.txt" not in sec, sec
 
 
@@ -384,9 +388,9 @@ def test_d1_image_aftermove_rename_is_read_from_the_change_journal():
     the FileRef 0x761:0x4, live as /testmove1/movedsamedir.txt."""
     rc, out, err, rows = D._image_deleted("win11refs8gtestmove_aftermove.raw")
     ms = _mentions(_report(out), "movesamedir.txt")
-    assert any(m[0].startswith("RENAMED") and "Now: testmove1/movedsamedir.txt  (ObjectRef 0x761:0x4, read from the "
+    assert any(m[0].startswith("LIVE UNDER ANOTHER NAME OR PLACE") and "Now: testmove1/movedsamedir.txt  (FileRef 0x761:0x4, read from the "
                "change journal)" in m[2] for m in ms), ms
-    assert [r["Status"] for r in rows if r["FileName"] == "movesamedir.txt"] == ["renamed"], rows
+    assert [r["Status"] for r in rows if r["FileName"] == "movesamedir.txt"] == ["live under another name or place"], rows
 
 
 _LOGS = os.path.join(REPO, "analysis", "samples", "disks", "win11refstestmftecmd", "provenance", "fsactivity")
@@ -456,7 +460,7 @@ def test_d1_image_mftecmd_statuses_never_contradict_the_workload_log():
     bad, decided = [], 0
     for r in rows:
         ct = r["Created"]
-        if not ct or r["Status"] not in ("deleted", "renamed", "same file, other creation time"):
+        if not ct or r["Status"] not in ("deleted", "live under another name or place", "same file, other creation time"):
             continue
         import datetime
         dt = datetime.datetime.strptime(ct[:19], "%Y-%m-%dT%H:%M:%S")       # K5 (acceptance 1.14.0): ft_iso's form

@@ -95,8 +95,8 @@ On every corpus volume whose checkpoint carries the cursor, no record of the cur
   (seen in our tests).
 - A record carries every reason since the file was opened, so the record with CLOSE sums up the whole open; a file's
   newest record without CLOSE means the file was still open when the journal stopped.
-- In our tests a shutdown or taking the disk offline kept the journal position in the checkpoint; after a crash or a
-  power loss the checkpoint has none, and the next writable mount restamps the journal.
+- In our tests a shutdown, and usually taking the disk offline, kept the journal position in the checkpoint; after a
+  crash or a power loss the checkpoint has none, and the next writable mount restamps the journal.
 - When the checkpoint copy carries no cursor (in our tests, volumes captured while mounted or rebuilt), `usn --info`
   says so.
 

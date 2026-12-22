@@ -14,7 +14,7 @@ The field at [`$SI`](../attributes/STANDARD_INFORMATION.md) offset 0x70, which t
   several names does not keep its count here.
 * In a **type-0x40 backing** — the split-out record that carries the file's own `$SI` — it **is** the
   count. Over the backings measured it reads greater than 1 on **most of them**, and it equals
-  the number of size-matched names for that `(home, file_id, size)` on **nearly every one**.
+  the number of size-matched names for that `(home, ordinal, size)` on **nearly every one**.
   On a lab volume where this project holds `fsutil hardlink` ground truth of **4 / 2 / 1**, the three backings
   read **4 / 2 / 1**.
 
@@ -102,21 +102,21 @@ record and raises the count at `$SI+0x70`, both described on this page):
 
 3. **It stamps every name with the same file identity** in the index-entry value. Two fields in the
    [index-entry value](../structures/directory_entries.md) carry that identity:
-   - `value+0x00` is the **per-directory child ordinal** — the `NextFileId` ordinal the home directory
-     assigned (the directory keeps that counter in its object record, and on format 3.10 and earlier also in its
+   - `value+0x00` is the **per-directory child ordinal** — the ordinal the home directory's `NextFileOrdinal` counter
+     gave it (the directory keeps that counter in its object record, and on format 3.10 and earlier also in its
      own `$SI+0x58`). Every name of the one file shares it. It is **not** unique on its own: each directory
      numbers its own children, so the same ordinal recurs in other directories (it is never reused within one).
      Qualified by the home OID it is: `(home OID, ordinal)` — the FileRef — names exactly one object.
-   - `value+0x08` is the **home-dir backref** — the OID of the directory the file was *first created in*
+   - `value+0x08` is the **HomeOID** — the OID of the directory the file was *first created in*
      (it is identical for every name of the file, and shared with other files created in that same home directory,
      e.g. `0x600` for root-created files). This is provenance: the same OID is also the upper half of the
-     file's 128-bit File ID in the change journal, and the key of its backing record, which stays in the home
+     file's FileRef in the change journal, and the key of its backing record, which stays in the home
      directory.
 
 The driver routine `RefsLinkFileToSelf` prepares a file for a second name, once per file. It moves the file's
 record out of the name row that embeds it into a row of its own in the same directory, keyed `0x80000040` (the
 type-0x40 key prefix) + the file reference, and writes the file's existing name back as an index entry carrying
-the (home backref, ordinal) pair; the file id, the directory and the name do not change, and no change-journal
+the (HomeOID, ordinal) pair; the FileRef, the directory and the name do not change, and no change-journal
 record is written for it. Each further name is added by `RefsAddLink`.
 
 It allocates **no new stream** — the record is moved, not copied — which is why a link must be resolved back to an
@@ -129,8 +129,8 @@ The count can be read from the backing (`$SI+0x70`); the names that make it up a
 its object, or from the backing's back-pointers.
 
 A split file's record — its `$SI`, its name back-pointers and its `$DATA` (inline bytes or an extent map) — is a
-type-0x40 row in its home directory, keyed by **`(owner-directory OID, file_id)`**: the driver's own object
-identity. The complication is that `file_id` is the per-directory child ordinal (`value+0x00`), which is **not
+type-0x40 row in its home directory, keyed by **`(owner-directory OID, file ordinal)`**: the driver's own object
+identity. The complication is that the file ordinal is the per-directory child ordinal (`value+0x00`), which is **not
 unique** on its own: a directory can hold the backing of a *different* file that was home'd there under the same
 ordinal. So a lookup by `(current parent, ordinal)` can land on a different file, and grouping by it produces a
 wrong count; a lookup by `(home OID, ordinal)` — the FileRef — cannot.
@@ -139,16 +139,16 @@ A hard-link name reaches its record in one of two on-disk forms, and the correct
 both:
 
 - **No local record** (the `fsutil hardlink` links of the ground-truth volume): the link's directory entry has
-  no type-0x40 at all. Its record is the home backing `(home backref, file_id)`.
+  no type-0x40 at all. Its record is the home backing `(HomeOID, file ordinal)`.
 - **An `alloc=0` stub** (seen on the synthetic generator volumes): the link's own directory holds a placeholder
   type-0x40 at the same ordinal with `alloc_size=0` and `file_size=0`; the file's data is only in its home
   backing.
 
 Which tool or API produces which form is not established.
 
-The join resolves each name to the candidate backing — local `(parent, file_id)` or home `(home, file_id)` — whose
+The join resolves each name to the candidate backing — local `(parent, ordinal)` or home `(home, ordinal)` — whose
 size **equals the name's own size** (type-0x30 `value+0x38`), then groups the names that share that backing's
-`(owner, file_id)`:
+`(owner, ordinal)`:
 
 - a stub's size is 0, so for a file with content it never matches and resolution follows the home backing;
 - a name whose size matches no candidate is checked against the home backing's type-0x39 back-pointers, and joins
@@ -167,7 +167,7 @@ file2, name 2  →  value+0x00 = 4  value+0x08 = 0x600  ┘  (ordinal 4)
 ```
 
 The names sit in the root (OID 0x600) and in two subdirectories (0x705 and 0x706): what they share is the ordinal
-and the home backref, not the parent.
+and the HomeOID, not the parent.
 
 The metadata cannot be used for the join: a name's cached size and times are per-name copies that go stale: two names of one
 object can carry different sizes, so a `(home, ordinal, size, ctime, mtime)` tuple splits one file in two. And
@@ -185,8 +185,8 @@ itself the driver keeps in the file's FCB and writes to `$SI+0x70` when a name i
 They matter because a name's cached size (`value+0x38`) is a *per-name* copy that ReFS does **not** keep in
 lockstep across the names: one name can carry a stale size — 0, or an older size in either direction. A stale
 size is the one situation where a size match alone under-groups; the name is still one of the object's, and its
-0x39 back-pointers still list every name. All of a file's names share the single FileRef `(HomeOID, FileID)`
-(see [File IDs](file_ids.md)); the back-pointers enumerate the names behind that one shared identity.
+0x39 back-pointers still list every name. All of a file's names share the single FileRef `(HomeOID, FileOrdinal)`
+(see [File references](file_ids.md)); the back-pointers enumerate the names behind that one shared identity.
 
 ### Which size is the file's real size
 
@@ -222,11 +222,11 @@ This cannot arise on **ReFS 3.4**, which has no type-0x40 backings and no index-
   resolve each to its backing through `(home OID, ordinal)`, confirm it by the name's own size (`value+0x38`) or by
   the back-pointers, and group the names of each backing.
 
-  Grouping by the home backref alone merges every file created in that directory; `(parent, ordinal)` collides across
+  Grouping by the HomeOID alone merges every file created in that directory; `(parent, ordinal)` collides across
   directories, while `(home, ordinal)` — the FileRef — never joins two distinct files. The backing holds the file's
   `$DATA`: inline bytes, or an extent map (see [Extent Records](../structures/extent_descriptors.md)).
 
-- **The home-dir backref shows where the file was created.** `value+0x08` records the directory a file was *originally
+- **The HomeOID shows where the file was created.** `value+0x08` records the directory a file was *originally
   created in*, and it survives even after the file has been hard-linked into other directories —
   invisible to a live `dir` listing. Because it is an OID, it resolves through the
   [Object Table](../structures/object_table.md) to a concrete directory, so it can place a file's origin
@@ -277,7 +277,7 @@ This cannot arise on **ReFS 3.4**, which has no type-0x40 backings and no index-
   lack bit 0x20 (a v3.4 volume, or one upgraded from 3.4) is anomalous (see below).
 
 - **Do not confuse hard links with block-clones.** A block-clone is a copy-on-write share: two
-  *distinct* file objects, with different `(owner, file_id)` records, that happen to point at the same
+  *distinct* file objects, with different `(owner, ordinal)` records, that happen to point at the same
   physical clusters. The join keeps them separate, which is correct — they are not the same object. They are
   also distinct from [reparse points](../structures/reparse_points.md) (symlinks and junctions), which are
   separate objects that point at another path rather than sharing an object.
@@ -306,28 +306,28 @@ and leaves the hard links made before it in the metadata.
 listing — a CSV/JSON field, not a subcommand. The grouping runs automatically during the standard
 directory walk (`walk_directory_tree`):
 
-- it resolves each split name through its home key `(home, file_id)` and takes that type-0x40 backing when its
+- it resolves each split name through its home key `(home, ordinal)` and takes that type-0x40 backing when its
   size matches the name's own size (`value+0x38`);
 - when the name's cached size is stale, it accepts the home backing if that backing's type-0x39 back-pointers list
   the name;
-- it groups the names that share that backing's `(owner, file_id)`.
+- it groups the names that share that backing's `(owner, ordinal)`.
 
 It reproduces `fsutil hardlink list` (a 4-link group, a 2-link group, and a 1-name survivor), keeps block-clones
 separate, and `summary` (`HardLinkExtraNames` in its JSON) uses the same resolver. Use the computed field for the names; the backing's `$SI+0x70` is an independent check of the count.
 
 ## Cross-references
 
-- [File IDs](file_ids.md) — the FileRef `(HomeOID, FileID)` every name of a hard-linked file shares, and
+- [File references](file_ids.md) — the FileRef `(HomeOID, FileOrdinal)` every name of a hard-linked file shares, and
   why `HomeOID != current parent` marks a relocated *or* hard-linked-elsewhere name
 - [Directory Entries](../structures/directory_entries.md) — the type-0x30 key/value layout; the
-  index-entry value carries the child ordinal (`+0x00`) and home backref (`+0x08`) the join depends on
+  index-entry value carries the child ordinal (`+0x00`) and HomeOID (`+0x08`) the join depends on
 - [Standard Information](../attributes/STANDARD_INFORMATION.md) — `$SI+0x70` HardLinkCount (1 in a name row, the
-  count in the backing) and the `$SI+0x58` NextFileId ordinal that seeds the child ordinal
+  count in the backing) and the `$SI+0x58` field (`NextFileOrdinal`) that seeds the child ordinal
 - [Record placement and data residency](placement_and_residency.md) — why hard-linking splits the record out of the
   name row, and why that leaves the data where it was
 - [Extent Records](../structures/extent_descriptors.md) — the extent map inside a backing's `$DATA`, for files
   whose data is not inline
-- [Object Table](../structures/object_table.md) — resolves the home-dir backref OID (`+0x08`) to a
+- [Object Table](../structures/object_table.md) — resolves the HomeOID (`+0x08`) to a
   concrete directory
 - [Reparse Points](../structures/reparse_points.md) — symlinks and junctions, separate objects that point at
   another path, distinct from hard links
@@ -347,13 +347,13 @@ names (called by `RefsSetLinkInfo` after `RefsAddLink`, by `RefsPosixDeleteLink`
 `RefsRemoveOrphanedHardlinkBackPointer`, and by `RefsSetRenameInfo`; read in Windows 11 24H2, the writer present in
 the first to fourth Insider builds too and absent from Windows 10 1803). `RefsComputeStandardInformationFromFcb` builds a
 record's `$SI` from its FCB: `$SI+0x70 <- FCB+0xB4`, and `$SI+0x58` is the file's own ordinal (for a directory on
-format 3.10 and earlier, its NextFileId counter `SCB+0x1B8`): the count is the file's own, kept in its FCB. Raw-disk: the mechanism was decoded on the image with `fsutil hardlink list`
+format 3.10 and earlier, its `NextFileOrdinal` counter `SCB+0x1B8`): the count is the file's own, kept in its FCB. Raw-disk: the mechanism was decoded on the image with `fsutil hardlink list`
 ground truth (hard links occur on many corpus volumes), where one file's four names all share ordinal 3 / home
 `0x600` and another's two names share ordinal 4 / home `0x600`, and their backings read 4 and 2 at `$SI+0x70`, as
-`fsutil` counts them. In name rows `$SI+0x70` is never above 1; in backings it is above 1
+`fsutil` counts them. In name rows `$SI+0x70` was never above 1 on the volumes measured; in backings it is above 1
 on most rows. The size-matched resolution was validated by an independent oracle reading each name's
 own `value+0x38`: zero over-merge across the image corpus, the `fsutil` control reproduced, and genuine
-multi-name groups preserved. The mechanism, the home-directory back-reference, `$SI+0x70` reading 1 in a name row
+multi-name groups preserved. The mechanism, the HomeOID, `$SI+0x70` reading 1 in a name row
 and the count in a backing, the type-0x40 backing key and the `alloc=0` stub form are registered findings.
 
 Per-name MACB divergence was observed on disk against a two-name file whose names carried different Created times.

@@ -18,7 +18,7 @@ It began as a master thesis, and combines:
 > - **[How this was verified](methodology.md)** — the dual-evidence methodology, evidence levels, and how to trace
 >   any claim to its provenance.
 
-**Known issues in 1.14.3:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [Known issues in 1.14.3](tools/known_issues.md).
+**Known issues in 1.15.0:** the known limits that can change what an examiner reports (what the tools do not read or do not check), each with what to do — see [Known issues in 1.15.0](tools/known_issues.md).
 
 **New to ReFS forensics?** Start with:
 
@@ -42,7 +42,7 @@ It began as a master thesis, and combines:
 | [Bootstrap Chain](concepts/bootstrap_chain.md) | GPT → VBR → SUPB → CHKP → Container Table → target |
 | [Virtual Addressing](concepts/virtual_addressing.md) | VLCN-to-PLCN translation via Container Table |
 | [Cluster and Page Size](concepts/cluster_page_size.md) | 4 KiB vs 64 KiB clusters, page size derivation |
-| [Copy-on-Write](concepts/copy_on_write.md) | Fundamental update model and forensic implications |
+| [Copy-on-Write](concepts/copy_on_write.md) | The update model: tables copied on write, file content written in place with exceptions |
 | [Checksum Architecture](concepts/checksum_architecture.md) | CRC64/SHA-256 Merkle tree, page reference sizes |
 | [Record placement and data residency](concepts/placement_and_residency.md) | Where a file's record is stored (embedded or split) and where its bytes are (inline or in extents), with the byte-level detail |
 | [$STANDARD_INFORMATION](attributes/STANDARD_INFORMATION.md) | Timestamp fields and version-dependent layout |
@@ -62,7 +62,7 @@ It began as a master thesis, and combines:
 | [Transactions / Crash Consistency](concepts/transactions_crash_consistency.md) | Redo-only MLog + checkpoint atomicity |
 | [Redundancy](concepts/redundancy.md) | Boot-sector, superblock, checkpoint copies |
 | [Object IDs](concepts/object_ids.md) | The volume-wide 64-bit directory identity — the reliable cross-table join key |
-| [File IDs](concepts/file_ids.md) | How a file (which has no OID) is identified: the FileRef = creation directory + ordinal |
+| [File references](concepts/file_ids.md) | How a file (which has no OID) is identified: the FileRef = creation directory + ordinal |
 | [OID Allocation](concepts/oid_allocation.md) | Monotonic counter, gaps as evidence of a deletion or a failed creation |
 | [Space Allocation](concepts/allocation_space_mgmt.md) | Three-tier bitmap allocator (Medium / Container / Small) |
 | [Compression](concepts/compression.md) | Per-container 24H2 volume compression |
@@ -91,7 +91,7 @@ It began as a master thesis, and combines:
 | Page | Structure |
 |------|-----------|
 | [Page Header](structures/page_header.md) | 80-byte common metadata header |
-| [Page References](structures/page_references.md) | Three formats: 104B, 48B, 72B |
+| [Page References](structures/page_references.md) | 48 B (CRC64) or 72 B (SHA-256); 104 B for the checkpoint's root references on volumes formatted at 3.4-3.9 |
 | [B+-Tree Node](structures/btree_node.md) | MSB+ page format, inner/leaf nodes |
 
 ### System Tables (13 Roots)
@@ -99,7 +99,7 @@ It began as a master thesis, and combines:
 | Page | Structure |
 |------|-----------|
 | [Object Table](structures/object_table.md) | OID-to-LCN mapping (roots 0/5) |
-| [Schema Table](structures/schema_table.md) | Key-comparison rules (roots 3/9); object-table schemas: 12 on v3.4, 16 on v3.14 (18 distinct across all versions) |
+| [Schema Table](structures/schema_table.md) | Key-comparison rules (roots 3/9); object-table schemas: 16 on v3.14, 12 on v3.4 (18 distinct across all versions) |
 | [Container Table](structures/container_table.md) | VLCN-to-PLCN translation (roots 7/8) |
 | [Parent-Child Table](structures/parent_child_table.md) | Directory hierarchy (root 4) |
 | [Allocators](structures/allocators.md) | Three-tier allocation: Medium (1), Container (2), Small (12) |
@@ -113,20 +113,21 @@ It began as a master thesis, and combines:
 | Page | Structure |
 |------|-----------|
 | [Directory Entries](structures/directory_entries.md) | Type 0x30 rows, embedded and split (index-entry) layouts |
-| [Reverse Index (Type 0x20)](structures/reverse_index.md) | Per-object FileId-resolution index (name ↔ FileId ↔ home dir) |
+| [Reverse Index (Type 0x20)](structures/reverse_index.md) | The per-object reverse index (name ↔ file ordinal ↔ home directory) |
 | [Extent Records](structures/extent_descriptors.md) | Extent records (the rows of the extent map inside `$DATA`), VCN-to-VLCN mapping |
 | [Reparse Points](structures/reparse_points.md) | Global reparse-point index table (24-byte key, OID 0x540/0x541) |
 | [Security Descriptors](structures/security_descriptors.md) | OID 0x530 single-table model (SecurityId → descriptor) |
 | [Upcase Table](structures/upcase_table.md) | Unicode case-folding |
 | [Volume Info](structures/volume_info.md) | OIDs 0x500 / 0x501 (label, creation and last-mount times, version, flags) |
 | [Trash Table](structures/trash_table.md) | Async deletion queue (OID 0x0D) |
+| [Heat Engine Table](structures/heat_engine_table.md) | The heat engine's I/O metrics by generation (OID 0x30, format 3.10 and later) |
 
 ### Recovery Structures
 
 | Page | Structure |
 |------|-----------|
 | [MLog](structures/mlog.md) | Metadata log (redo-only journaling) |
-| [MLog redo records](structures/mlog_redo.md) | What the log's records do: the redo opcodes, the actions a payload groups, a row's time |
+| [MLog redo records](structures/mlog_redo.md) | What the log's records do: the redo opcodes, the rows the log's transactions make (one per operation), a row's action and time |
 | [USN Journal](structures/usn_journal.md) | V3 format with 128-bit file IDs |
 
 ## Attributes
@@ -168,7 +169,7 @@ Byte-level detail pages: [$DATA](attributes/DATA.md) · [$STANDARD_INFORMATION](
 | [Find a deleted file](examples/find_a_deleted_file.md) | Run the `deleted` command's recovery methods on one image, and read which method finds what |
 | [Track a file across a rename and a move](examples/track_a_file_across_moves.md) | Follow one file by its FileRef through the change journal, and find it on disk after the move |
 | [Detect timestomping](examples/detect_timestomping.md) | Cross `$SI` change-time vs USN journal vs volume-creation bound to flag a tampered timestamp |
-| [Read a hard-link group](examples/read_a_hard_link_group.md) | Resolve every name of one physical object via home-backref + child-ordinal, confirmed by size (or the backing's back-pointers) |
+| [Read a hard-link group](examples/read_a_hard_link_group.md) | Resolve every name of one physical object via HomeOID + child ordinal, confirmed by size (or the backing's back-pointers) |
 | [Recover credentials and prior versions](examples/recover_credentials_and_prior_versions.md) | Credentials, alternate data streams and earlier versions of a file, on one volume |
 | [Identify native vs upgraded](examples/identify_native_vs_upgraded.md) | Classify volume state from CHKP flags (0x002 / 0x602 / 0x682) and the VBR fields an upgrade leaves unchanged |
 

@@ -3,7 +3,7 @@
 Every persistent ReFS **directory and system object** draws its 64-bit Object ID (OID) from a single per-volume
 counter: the Windows 11 24H2 drivers and the first three Insider builds keep it on the volume, the Windows 10 1803 driver re-derives it at
 each mount ([At mount](#at-mount)). **Files are not allocated an OID** — a new file instead takes the next
-per-directory child ordinal (NextFileId) from its parent directory.
+per-directory child ordinal (NextFileOrdinal) from its parent directory.
 
 The driver hardcodes a boundary at **0x700**, hands out **0x701** as the first user OID, and on deletion frees the
 object's B+-tree row but **never rewinds the counter**.
@@ -146,9 +146,9 @@ unlike NTFS, where MFT-record reuse can place a newer file in an older record nu
 
 **Pitfalls.**
 
-1. The OID is a *volume-wide* identity; do not confuse it with the per-directory child ordinal (`NextFileId`, the
-   lower half of the 128-bit FileId), which is counted per directory: never reused within its directory, but the
-   same value occurs in every directory — see [File IDs](file_ids.md).
+1. The OID is a *volume-wide* identity; do not confuse it with the per-directory child ordinal (`NextFileOrdinal`, the
+   second half of the FileRef), which is counted per directory: never reused within its directory, but the
+   same value occurs in every directory — see [File references](file_ids.md).
 2. `deleted_est` counts deleted *directories*, not deleted files or names: only directories (and system objects)
    draw OIDs, so a deleted file leaves no gap, and a rename consumes no new OID.
 3. OID 0x600 (root) and all OIDs `<= 0x6FF` are system objects — exclude them from the density math by starting
@@ -173,8 +173,8 @@ record numbers cannot — see [NTFS comparison](ntfs_comparison.md) for the broa
 
 ## Cross-references
 
-- [Object IDs](object_ids.md) — the volume-wide OID, and [File IDs](file_ids.md) — the per-directory
-  `NextFileId` ordinal; the distinction that pitfall (1) turns on
+- [Object IDs](object_ids.md) — the volume-wide OID, and [File references](file_ids.md) — the per-directory
+  file ordinal; the distinction that pitfall (1) turns on
 - [Deletion and recovery](deletion_recovery.md) — what survives a delete; OID-density estimation is the
   one deletion signal that needs no surviving record
 - [System OIDs](../structures/system_oids.md) — the reserved `0x00–0x6FF` range the density math excludes

@@ -107,8 +107,9 @@ def test_g1_each_command_help_says_what_its_output_is(cmd, want):
 
 def test_g1_mlog_help_says_parse_is_inferred():
     flat = " ".join(_help("help", "mlog").split())
-    assert "Output: read from the volume; the actions of --parse are inferred -- corroborate before relying on them." \
-        in flat
+    assert ("Output: the records are read from the volume; the log rows of --parse / --csv / --json (which transactions "
+            "belong together, a row's action, its time and the order of times) are derived -- corroborate before relying "
+            "on them.") in flat
 
 
 @pytest.mark.parametrize("cmd", ["extract", "export", "verify-bundle"])
@@ -215,14 +216,14 @@ def test_a10_summary_ends_with_a_closing_rule():
 
 
 def _read_after_change(rel):
-    """The count by an independent reading: `files --csv`, one row per file (ObjectRef), Accessed > max(Modified,
+    """The count by an independent reading: `files --csv`, one row per file (FileRef), Accessed > max(Modified,
     Changed) + 1 s."""
     r = _run([FOREFST, _img(rel), "files", "--csv"])
     seen, n = set(), 0
     for row in csv.DictReader(io.StringIO(r.stdout)):
-        if row["IsDirectory"] == "true" or row["ObjectRef"] in seen:
+        if row["IsDirectory"] == "true" or row["FileRef"] in seen:
             continue
-        seen.add(row["ObjectRef"])
+        seen.add(row["FileRef"])
         t = [datetime.datetime.strptime(row[k][:26], "%Y-%m-%dT%H:%M:%S.%f") if row[k] else None
              for k in ("Accessed", "Modified", "Changed")]
         if all(t) and (t[0] - max(t[1], t[2])).total_seconds() > 1:
@@ -323,8 +324,8 @@ def test_a3_unit_the_hanging_indent_is_under_the_label():
 
 def test_b2_ads_has_a_legend():
     out = _run([FOREFST, _img(SAMPLE), "ads"]).stdout.splitlines()
-    i = next(k for k, ln in enumerate(out) if ln.lstrip().startswith("OBJECTREF ") and "HOST FILE" in ln)
-    assert out[i - 1] == ("  OBJECTREF = the host file's reference (HomeOID:FileID); RESIDENCY = where the stream's "
+    i = next(k for k, ln in enumerate(out) if ln.lstrip().startswith("FILEREF ") and "HOST FILE" in ln)
+    assert out[i - 1] == ("  FILEREF = the host file's reference (HomeOID:FileOrdinal); RESIDENCY = where the stream's "
                           "bytes are"), out[i - 2:i + 1]
 
 
@@ -422,7 +423,8 @@ def _starts(out, heads):
 @pytest.fixture(scope="module")
 def sample_deleted():
     img = _img(SAMPLE)
-    return {k: _run([FOREFST, img, "deleted"] + a) for k, a in (("full", ["--full"]), ("v", ["-v"]),
+    # 1.15.0: `-v` with `--with-live`, for the heads of the statuses the default leaves out
+    return {k: _run([FOREFST, img, "deleted"] + a) for k, a in (("full", ["--full"]), ("v", ["-v", "--with-live"]),
                                                                 ("pages", ["--scan-pages"]))}
 
 
@@ -433,7 +435,8 @@ def test_a3_deleted_full_closing_line_is_wrapped(sample_deleted):
 
 
 def test_a3_deleted_status_heads_mode_and_scan_lines_are_wrapped(sample_deleted):
-    heads = [_starts(sample_deleted["v"].stdout, [h]) for h in ("DELETED --", "RENAMED --", "STILL PRESENT --")]
+    heads = [_starts(sample_deleted["v"].stdout, [h])
+             for h in ("DELETED --", "LIVE UNDER ANOTHER NAME OR PLACE --", "STILL PRESENT --")]
     assert all(heads) and all(len(ln) <= F._WRAP_TOLERANCE for h in heads for ln, _ in h), heads
     out = sample_deleted["pages"].stdout
     for h in ("Mode:", "Orphan-page scan: scanned"):

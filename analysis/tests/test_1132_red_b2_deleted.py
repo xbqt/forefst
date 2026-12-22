@@ -319,9 +319,19 @@ class DirVol:
 
 # ─── running the tool ─────────────────────────────────────────────────────────────────────────────────────────
 
+def with_live(args):
+    """1.15.0: `deleted` and `export deleted` leave the rows of files that still exist out of every output unless
+    `--with-live` is given. The tests written before it are about how a row is read and worded, whatever its status,
+    so their runs ask for every row: what `deleted` listed until 1.14.3 is `deleted --with-live` now."""
+    args = list(args)
+    if (args[:1] == ["deleted"] or args[:2] == ["export", "deleted"]) and "--with-live" not in args:
+        args.append("--with-live")
+    return args
+
+
 def _run(image, *args, cli=(), cwd=None):
     """(rc, stdout, stderr). A traceback or a timeout is a fixture error, never the defect under test."""
-    cmd = [sys.executable, "-B", FOREFST, image] + list(args) + list(cli)
+    cmd = [sys.executable, "-B", FOREFST, image] + with_live(args) + list(cli)
     try:
         r = UW.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, cwd=cwd or os.path.dirname(image))
     except subprocess.TimeoutExpired:
@@ -336,13 +346,17 @@ def _syn(path, *args):
 
 
 def _syn_csv(path, *args):
-    """`deleted --csv FILE` on a synthetic volume: (rc, stdout, stderr, csv rows)."""
+    """`deleted` on a synthetic volume: (rc, the text report, stderr, the rows of `--csv FILE`). 1.15.0 (the
+    statements): beside an export `deleted` says its statements only, so the report is read from the text view and
+    the rows from a second run (until 1.15.0 one run printed the report on stdout beside the FILE)."""
     dest = path + ".deleted.csv"
-    rc, out, err = _syn(path, *args, "--csv", dest)
-    _fx(os.path.exists(dest), "deleted --csv wrote no file:\n" + err[-2000:])
+    rc_csv, _said, err_csv = _syn(path, *args, "--csv", dest)
+    _fx(os.path.exists(dest), "deleted --csv wrote no file:\n" + err_csv[-2000:])
     with open(dest, newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     os.unlink(dest)
+    rc, out, err = _syn(path, *args)
+    _fx(rc == rc_csv, "the text view exits %s, the export %s" % (rc, rc_csv))
     return rc, out, err, rows
 
 
@@ -384,7 +398,8 @@ def _mentions(section, name):
     sub-header a '+ N partial remnants (...)' line at indent 4, the block the entry line with its deeper lines."""
     lines, rx, out = section.splitlines(), _name_rx(name), []
     header = sub = ""
-    for i, ln in enumerate(lines):
+    inside = -1                       # the last line of the block already taken: its lines are that entry's own
+    for i, ln in enumerate(lines):    # (1.15.0: under -v an entry prints its row's columns, `FileName: <name>` too)
         s, ind = ln.strip(), _indent(ln)
         if not s:
             continue
@@ -393,25 +408,28 @@ def _mentions(section, name):
             continue
         if ind == 4:
             sub = s if s.startswith("+") else ""
-        if rx.search(ln):
+        if i > inside and rx.search(ln):
             blk = [ln]
             for nx in lines[i + 1:]:
                 if not nx.strip() or _indent(nx) <= ind:
                     break
                 blk.append(nx)
+            inside = i + len(blk) - 1
             out.append((header, sub, "\n".join(blk)))
     return out
 
 
 _DELETED_H = re.compile(r"\bdeleted\b", re.I)
 _PRIOR_H = re.compile(r"old version|still present|existing file|prior version", re.I)
-_HEDGE = re.compile(r"renamed|former name", re.I)
+# 1.15.0: RENAMED is LIVE UNDER ANOTHER NAME OR PLACE (its head says "not deleted: the same file is live ...")
+_HEDGE = re.compile(r"renamed|former name|live under another name", re.I)
+_LIVE_H = re.compile(r"^\s*(RENAMED|LIVE UNDER ANOTHER NAME|SAME FILE)\b")
 _OR_RENAMED = re.compile(r"deleted,?\s+or\s+renamed", re.I)
 _FILEREF = re.compile(r"0x[0-9a-f]+:0x[0-9a-f]+", re.I)
 
 
 def _is_deleted_list(header):
-    return bool(_DELETED_H.search(header)) and not _PRIOR_H.search(header)
+    return bool(_DELETED_H.search(header)) and not _PRIOR_H.search(header) and not _LIVE_H.match(header)
 
 
 def _deleted_alone(m):
@@ -557,9 +575,9 @@ def _b8(tmp_path_factory):
                             0x761: {"parent": 0x600, "name": "testmove1", "files": files, "slack": slack}})
         path = v.write(str(tmp_path_factory.mktemp("b8") / "target.raw"))
         rc, out, err = _syn(path, "files", "-q")
-        _fx(rc == 0 and re.search(r"^0x761:0x4,testmove1/movedsamedir\.txt,", out, re.M)
-            and re.search(r"^0x761:0x6,testmove1/res_new1\.txt,", out, re.M)
-            and re.search(r"^0x761:0x5,testmove1/same\.txt,", out, re.M)
+        _fx(rc == 0 and re.search(r"^0x761:0x4,0x00000000000007610000000000000004,testmove1/movedsamedir\.txt,", out, re.M)
+            and re.search(r"^0x761:0x6,0x00000000000007610000000000000006,testmove1/res_new1\.txt,", out, re.M)
+            and re.search(r"^0x761:0x5,0x00000000000007610000000000000005,testmove1/same\.txt,", out, re.M)
             and not re.search(r"movesamedir\.txt|res_old1\.txt|gone\.txt|oldname\.txt", out),
             "the live tree is not 0x761:0x4 movedsamedir.txt, 0x761:0x6 res_new1.txt, 0x761:0x5 same.txt"
             + _ctx(rc, out, err))
@@ -653,10 +671,13 @@ def _image_deleted(name, *args):
         try:
             dest = os.path.join(d, "deleted.csv")
             # group 2 (1.14.0): the entry blocks these readers parse are printed under -v (PLAN 10.2 E)
-            rc, out, err = _run(img, "deleted", "-v", *args, "--csv", dest, cwd=d)
-            _fx(os.path.exists(dest), "deleted --csv wrote no file:\n" + err[-2000:])
+            # 1.15.0 (the statements): the rows from the export, the report from the text view (two runs)
+            rc_csv, _said, err_csv = _run(img, "deleted", *args, "--csv", dest, cwd=d)
+            _fx(os.path.exists(dest), "deleted --csv wrote no file:\n" + err_csv[-2000:])
             with open(dest, newline="", encoding="utf-8") as fh:
                 rows = list(csv.DictReader(fh))
+            rc, out, err = _run(img, "deleted", "-v", *args, cwd=d)
+            _fx(rc == rc_csv, "the text view exits %s, the export %s" % (rc, rc_csv))
         finally:
             shutil.rmtree(d, ignore_errors=True)
         _IMAGE_RUNS[key] = (rc, out, err, rows)
@@ -705,7 +726,7 @@ _RENAME_OLD, _FILE_DELETE = 0x1000, 0x200
 
 def _windows_journal():
     """Windows' own `fsutil usn readjournal` export, parsed: [{usn, name, reason, ref, parent}] bounded to the
-    records the image holds. ref = HomeOID:FileID as `files` prints ObjectRef; parent = the parent's home OID."""
+    records the image holds. ref = HomeOID:FileID as `files` prints FileRef; parent = the parent's home OID."""
     if not os.path.exists(_EXPORT):
         pytest.skip("the win11refstestmftecmd sample's journal export is not in this tree")
     with open(_EXPORT, encoding="utf-8", errors="replace") as fh:
@@ -1061,7 +1082,8 @@ def test_n145_image_mftecmd_journal_attested_name_is_not_called_a_fragment():
     for ln in partial_lines:
         nm = re.match(r"^      (['\"])(.*)\1  \(", ln).group(2)
         if nm in names:
-            whole.extend(m for m in _mentions(sec, nm) if m[2].strip() == ln.strip())
+            # (1.15.0: under -v the row's columns follow its line, so the entry is known by its first line)
+            whole.extend(m for m in _mentions(sec, nm) if m[2].splitlines()[0].strip() == ln.strip())
     _fx(whole, "no partial row carries a name Windows' journal attests" + _ctx(rc, out, err))
     claims = [_mention_ctx(m) for m in whole if _claims_fragment(_mention_ctx(m))]
     assert not claims, "complete names called fragments:\n  " + "\n  ".join(claims[:6])

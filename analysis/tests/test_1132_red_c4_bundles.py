@@ -217,21 +217,34 @@ def base_bundle():
         yield img, b, s
 
 
+def _bundle_says_only_that_it_is_a_bundle(a, d):
+    """1.15.0 (the statements): the bundle's document says what the image's says, and its own notes that it is a bundle
+    (what it carries, what it does not); no finding more."""
+    key = "Statements" if "Statements" in d else "statements"
+    img_st = [(x["Kind"], x["Text"]) for x in a[key]]
+    more = [x for x in d[key] if (x["Kind"], x["Text"]) not in img_st]
+    assert [x for x in d[key] if (x["Kind"], x["Text"]) in img_st] == [x for x in a[key]], (a[key], d[key])
+    assert more and all(x["Kind"] == "note" and x["Topic"] == "bundle" for x in more), more
+
+
 def test_n350_summary_json_of_a_bundle_is_the_images_but_its_name(base_bundle):
     img, b, s = base_bundle
     _rc, a, _e = _json(_run(FOREFST, img, "summary", "--json", cwd=s))
     _rc, d, _e = _json(_run(FOREFST, b, "summary", "--json", cwd=s))
     assert jint(d["partition_start"]) == jint(a["partition_start"]) == 0x1000000          # K10: hex in JSON
     assert d["image"] == os.path.basename(b)
-    assert [k for k in _json_diff(a, d) if not k.startswith("/ImageTail")] == ["/Image"], _json_diff(a, d)
+    assert [k for k in _json_diff(a, d) if not k.startswith(("/ImageTail", "/Statements"))] == ["/Image"], _json_diff(a, d)
     assert d["ImageTail"] is None                       # a bundle does not record the source image's tail
+    _bundle_says_only_that_it_is_a_bundle(a, d)
 
 
 def test_n350_integrity_json_of_a_bundle_is_the_images_but_its_name(base_bundle):
     img, b, s = base_bundle
     _rc, a, _e = _json(_run(FOREFST, img, "integrity", "--json", cwd=s))
     _rc, d, _e = _json(_run(FOREFST, b, "integrity", "--json", cwd=s))
-    assert _json_diff(a, d) == ["/Image"] and d["image"] == os.path.basename(b), _json_diff(a, d)
+    assert [k for k in _json_diff(a, d) if not k.startswith("/Statements")] == ["/Image"], _json_diff(a, d)
+    assert d["image"] == os.path.basename(b)
+    _bundle_says_only_that_it_is_a_bundle(a, d)
 
 
 def test_n350_a_bundle_named_with_a_trailing_separator_still_names_the_bundle(base_bundle):

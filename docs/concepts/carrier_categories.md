@@ -67,8 +67,8 @@ always 0) and the `MSB+` signature at offset 0x00 are what a scan for metadata p
 - [compression parameters](compression.md);
 - the [Block Refcount Table](../structures/block_refcount.md) (per-cluster counts of the references beyond the
   first);
-- the [Integrity State Table](../structures/integrity_state.md), and the per-cluster CRC32-C checksums stored in the
-  extent map of each integrity-stream file.
+- the [Integrity State Table](../structures/integrity_state.md), and the per-cluster checksums stored in the extent map
+  of each integrity-stream file (one CRC32-C per cluster on a 4 KiB-cluster volume).
 
 An analyst uses this category to carve and reconstruct file bytes. The residency decision matters here because it
 determines whether a small file's content sits inline in its record or out in extents:
@@ -233,7 +233,7 @@ Use NTFS expectations as questions to check, not as a model for the parser. The
   128 KiB); from 3.11 a stream is inline below 2 KiB (0x800). The Block Refcount Table schema (0xe0b0) exists since
   v3.4; its counts come from block cloning, deduplication and a few other paths — snapshots and hard links add none.
 - **Metadata:** `$SI` grows from 116 to 124 bytes at format 3.7, and the field at 0x50 changes meaning at 3.10; the
-  NextFileId own-row population is gated at version < 0x30b.
+  NextFileOrdinal own-row population is gated at version < 0x30b.
 - **File Name:** hard links need the boot-sector flags' bit 0x20, set on volumes formatted at 3.7 or later and
   clear on 3.4 volumes; an upgrade does not set it, so a volume upgraded from 3.4 has none. Case-sensitive
   directories are not supported by the v3.4 driver (Windows 10 1803 has no `RefsSetCaseSensitiveInfo`); they are observed on
@@ -280,7 +280,7 @@ The category-to-structure mapping is grounded in the same evidence as the struct
   `RefsIsSystemObjectId`.
 - On disk, across the corpus: the offsets, the checkpoint copies' root lists after a clean unmount (the volumes named
   above), the node-slack name survival and the hard-link grouping.
-- Registered findings: freed clusters surviving until reallocation, redo-only logging, the NextFileId version gate,
+- Registered findings: freed clusters surviving until reallocation, redo-only logging, the NextFileOrdinal version gate,
   `$SI+0x70` as the link count, node-slack deleted-name recovery and the redo-opcode counts by version.
 
 The three-state recovery taxonomy is a model, not a corpus measurement.

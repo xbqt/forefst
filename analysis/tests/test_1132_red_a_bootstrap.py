@@ -1002,4 +1002,4 @@ self_desc_known_size   OK      0x30"""
         assert not _says_no_checkpoint_passed(one, both), one
     assert not _says_no_checkpoint_passed("[forefst] ReFS 3.14 | 24 objects | cluster_size=4096\n"
                                           "[forefst] Done. 20 entries (0 deleted) -> CSV (stdout)\n"
-                                          "ObjectRef,FullPath,FileName,Extension,FileSize,Created,Modified")
+                                          "FileRef,FullPath,FileName,Extension,FileSize,Created,Modified")

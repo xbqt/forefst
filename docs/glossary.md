@@ -82,6 +82,10 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 : ReFS's fundamental update model. No B+-tree page is modified in place: a new copy is written and the pointers above
   it are updated up to the checkpoint. Also called write-to-new or allocate-on-write.
 
+  The rule covers the tables. The content of an ordinary file kept in clusters is overwritten where it lies; a write
+  goes to new clusters only for a file with a stream snapshot, an integrity stream or clusters shared with a clone, and
+  when a file is saved again whole.
+
   A few fixed structures are the exception: the superblock copies and the two checkpoint slots are rewritten at
   their fixed addresses, and the log's data area is reused as a ring.
 
@@ -189,12 +193,12 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 : Per-file driver state in kernel memory. Not an on-disk structure.
 
 **FileRef** (the 128-bit identity of a file or a directory)
-: The identity of an object in the directory tree, written `HomeOID:FileID`:
+: The identity of an object in the directory tree, written `HomeOID:FileOrdinal`:
 
   - for a **file**, the upper 64 bits are the **HomeOID**, the [OID](concepts/object_ids.md) of the directory the file
-    was *created in*, and the lower 64 bits its **FileID**, the ordinal that directory gave it at birth. A file has no
+    was *created in*, and the lower 64 bits its **file ordinal**, the ordinal that directory gave it at birth. A file has no
     OID of its own, and neither half alone identifies it;
-  - for a **directory**, the FileRef is its own OID with FileID 0: `OID:0x0`.
+  - for a **directory**, the FileRef is its own OID with file ordinal 0: `OID:0x0`.
 
   FileRef is the name forefst and these pages give to a value that is Windows' own: the 128-bit file ID Windows
   reports (`fsutil file queryfileid`) and the change journal's `FileReferenceNumber` (the 16-byte reference of a USN V3
@@ -203,11 +207,11 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
   hard-link support the moved record carries it at `$SI+0x68` / `+0x60`). Every name of a hard-linked file carries the
   same FileRef; a copy is a new object with a new one.
 
-  `forefst.py` prints it in the `ObjectRef` column, with a file's halves in the `HomeOID` / `FileID` columns, and takes
-  it with `--id`. An OID printed beside a row (`ParentOID`, or the directory a timeline or log row is filed under) names
+  `forefst.py` prints it in the `FileRef` column, with a file's halves in the `HomeOID` / `FileOrdinal` columns and
+  Windows' long form (32 hexadecimal digits) in `WindowsFileId128`, and takes either form with `--id`. The archived `refsanalysis.py` prints it in a column named `ObjectRef`. An OID printed beside a row (`ParentOID`, or the directory a timeline or log row is filed under) names
   a container of the row, not the object.
 
-  See [File IDs](concepts/file_ids.md).
+  See [File references](concepts/file_ids.md).
 
 **Format version vs driver build**
 : The **format version** is a property of the volume (3.4, 3.7, 3.9, 3.10, 3.14 …), recorded in its boot sector,
@@ -239,6 +243,8 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
   - Contrast **`ParentOID`**, where the name lives *now*. The two differ for a file that sits outside its creation
     directory — after a move, or for a hard-link name in another directory (`IsMoved` tells the two apart where it
     can); a file moved back home shows them equal.
+  - A directory has none: its row leaves `HomeOID` and `CreationDir` empty. A directory is pointed to by its own
+    OID, and its FileRef is `OID:0x0`.
 
 **Image tail**
 : The part of an image file after the volume's last cluster: the rest of the volume's partition and anything after
@@ -269,7 +275,8 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 : A file whose data ReFS checksums per cluster and verifies on read, self-healing on a mirrored/parity volume. Marked
   by file-attribute bit `0x8000`.
 
-  - The checksum follows the volume: CRC32-C on 4 KiB-cluster CRC64 volumes.
+  - The checksum follows the volume: one CRC32-C per cluster on 4 KiB-cluster CRC64 volumes; four CRC64 values or
+    four SHA-256 digests per cluster (one per 16 KiB) on 64 KiB-cluster volumes.
   - Not every run carries one: an integrity file often has its first cluster checksummed and the rest in a run
     without checksums.
   - Only data in extents is checksummed: a file created with integrity on is extent-backed from its creation, while one
@@ -289,6 +296,15 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 : Generic term for a cluster address. In ReFS it may be virtual (VLCN) or physical (PLCN) depending on the structure:
   the Container Table, the Small Allocator and the MLog's data area use real physical LCNs, most other structures
   virtual LCNs.
+
+**Log row**
+: One row of `forefst.py mlog --parse` (and of its CSV and JSON, and one MLog row of `timeline`): **one operation**,
+  made of the log's transactions that belong together, read in the log's own order. The records are read from the
+  volume; the grouping is derived, by a rule the tool page states (a transaction that changes a name starts a row; one
+  that changes none joins the row before it by its time and its directories; a row ends where the log is not
+  continuous). A log row's time is a time its own records carry.
+
+  See [forefst: `mlog`](tools/forefst.md#mlog--mlog-durable-transaction-log).
 
 **MACB**
 : The four `$SI` timestamps used to build forensic timelines — **M**odified (content), **A**ccessed, **C**hanged
@@ -314,7 +330,7 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
   The driver reads its place from the Logfile Information Table (OID 0x9 / 0xA), never from a fixed address; its
   data area is in physical clusters (no container translation).
 
-  `forefst.py` decodes it into create / write / rename / move / delete events.
+  `forefst.py` decodes it into create / write / rename / move / delete events, one **log row** per operation.
 
   See [MLog](structures/mlog.md).
 
@@ -351,15 +367,6 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
   ReFS's closest equivalent to NTFS's `$MFT`. Kept as a failover pair.
 
   See [Object Table](structures/object_table.md).
-
-**ObjectRef** (the identity column)
-: The column that prints an object's [FileRef](concepts/file_ids.md):
-
-  - a **file** shows `HomeOID:FileID` (it has no OID of its own);
-  - a **directory** shows `OID:0x0`, its [OID](concepts/object_ids.md) with FileID 0, which is how Windows and the
-    change journal name a directory.
-
-  Both address the object through `details --id`.
 
 **OID** (Object Identifier)
 : A 64-bit, monotonically increasing, never-reused identifier for every directory and system object on the volume
@@ -470,7 +477,7 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 : The type marker on a B+-tree key/row:
 
   - **0x10** — an object's own row (carries `$SI`);
-  - **0x20** — the reverse index (FileId → name, or where the record is);
+  - **0x20** — the reverse index (file ordinal → name, or where the record is);
   - **0x30** — a name row (a directory entry), which also holds the whole record of a file whose record is embedded;
   - **0x40** — a backing record: the record of a file split out of its name row, kept in its home directory.
 
@@ -530,8 +537,8 @@ Key terms used throughout the ReFS documentation, listed alphabetically.
 
 **Super-timeline / body file**
 : forefst's timeline outputs. A **body file** (`files --body`) is the mactime-compatible per-file MACB dump; the
-  **super-timeline** (`timeline`) merges `$SI` timestamps, the USN journal, and the MLog into one time-ordered event
-  stream.
+  **super-timeline** (`timeline`) merges `$SI` timestamps, the USN journal, and the MLog into one list in time order
+  (an MLog row with no time, or behind or ahead of the log's order, is placed by the log's order).
 
   See [Artifact Timeline](concepts/artifact_timeline.md).
 

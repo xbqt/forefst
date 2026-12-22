@@ -57,7 +57,7 @@ tables (below 0xe000). Any single volume has fewer, since schemas are added and 
 | v3.10 | 15 | 15 | 30 |
 | v3.14 | 13 | 16 | 29 |
 | Insider | 14 | 16 | 30 |
-| Upgraded (union) | up to 18 | up to 18 | up to 36 |
+| Upgraded (union) | up to at least 18 | up to at least 18 | up to at least 36 |
 
 Totals are the on-disk schema-table leaf-row count (system ID ≥ 0xe000, object-table ID < 0xe000).
 
@@ -76,7 +76,7 @@ Totals are the on-disk schema-table leaf-row count (system ID ≥ 0xe000, object
 | 0xe050 | Object Data Table | Vestigial (legacy) | v3.4-v3.9 |
 | 0xe060 | Schema Table | Self-describing schemas (roots 3, 9) | v3.4-Insider |
 | 0xe070 | Reserved / Placeholder | Vestigial (legacy) | v3.4-v3.10 |
-| 0xe080 | Integrity State | Per-extent integrity tracking (root 11) | v3.4-Insider |
+| 0xe080 | Integrity State | A bit per cluster, kept as an allocator (root 11) | v3.4-Insider |
 | 0xe090 | Upcase / Logfile Info | Unicode case mapping + MLog metadata | v3.4-Insider |
 | 0xe0b0 | Block Refcount | Shared block reference counts (root 6) | v3.4-Insider |
 | 0xe0c0 | Container Table | Virtual-to-physical mapping (roots 7, 8) | v3.4-Insider |
@@ -128,8 +128,9 @@ The driver picks the file, directory and data-stream ids when it mounts the volu
 - A new object gets the ids of the volume's format.
 - An object created under an older format keeps its old id until **a mount that is not write-protected** opens it on a
   volume of format 3.6 or later. The driver then moves its table to the current id: it rewrites the id, or re-keys the
-  table's rows when the key format changed, and it writes no time (read on the Windows 11 24H2 driver; in our tests the converted directories kept their times and their rows'
-  values byte for byte, and listing a directory converted that directory but not the directories listed in it). Only the new
+  table's rows when the key format changed. The re-key writes no time (read on the Windows 11 24H2 driver; in our tests the converted directories kept their times and their rows'
+  values byte for byte, and listing a directory converted that directory but not the directories listed in it); the
+  id rewrite was not read for times. Only the new
   root page's checkpoint clock and, while the log holds it, the conversion's log record date it. In the driver's code
   (read on Windows 11 24H2 and the first Insider build; not tested on a write-protected device), a mount of a device
   that answers "write-protected" (a write blocker that does so, for example) converts nothing; by that reading a
@@ -189,8 +190,9 @@ Root #3 (table ID 0x01) and root #9 (table ID 0x06) form a failover pair.
 The Schema Table identity (roots #3/#9, table IDs 0x01/0x06, schema 0xe060, virtual addressing) is read in the
 `CmsSchemaTable` class of the driver and parsed on every analysed image. The key/value layout and the `u32[7]`
 key-comparison-rules selector are read in `RegisterSchema` / `GetKeyRulesInternal`; the rows on disk are the entries of the driver's
-own schema set (a data block, `RefsSchemaSet`), except words 15 / 16 of every row and the key type and a flag bit of
-the stream-set schemas 0x120 / 0x1A0 (why they differ is not read). `u32[7]` is a key-comparison-rules enum
+own schema set (a data block, `RefsSchemaSet`), except the words `RegisterSchema` computes when it registers a schema:
+words 15 / 16 of every row (the page size and, on most schemas, a quarter of it) and the key type and a flag bit of
+the stream-set schemas 0x120 / 0x1A0 (flag 0x4 forces key rules 0xB and adds flag 0x2). `u32[7]` is a key-comparison-rules enum
 (disk-observed 1..0x11), bounds-checked `< 0x15` and used to index the key-rules dispatch table.
 
 The measurements and readings behind the text:

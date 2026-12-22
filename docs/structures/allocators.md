@@ -2,8 +2,9 @@
 
 ReFS tracks free and allocated clusters with a three-tier allocator hierarchy.
 
-All three tiers share schema 0xe010 and one on-disk row format (only the format byte at +0x15 differs: the Medium
-tier writes 2 on v3.7 and later); they differ in which region of the volume they manage and how their addresses are
+All three tiers share schema 0xe010 and one on-disk row format (only two fields differ: the Medium tier writes 2 in
+the format byte at +0x15 on v3.7 and later, and the Windows 11 24H2 driver writes the hint at +0x16 only on Medium
+rows); they differ in which region of the volume they manage and how their addresses are
 resolved.
 
 ## Bitmap Row — variable length
@@ -80,10 +81,11 @@ seen on disk follow from it:
 
 Each allocator table keeps a **416-byte summary in its root page**, which ReFS maintains as it allocates and frees.
 It sits at the offset named in the table's index-root descriptor (`page + 0x50 + the u16 at page + 0x54`, in practice
-`page + 0x78`) and reads as a list of 64-bit values, of which two are decoded:
+`page + 0x78`) and reads as a list of 64-bit values; these slots are decoded:
 
 | Slot | Field |
 |------|-------|
+| 0 | A flags word: on the Medium allocator 2 from v3.7 and 1 on v3.4 (bit 0 set by the Windows 10 driver, bit 1 when the zone entries are written: the Windows 11 24H2 driver, one reading); 0 on the Container and Small tiers |
 | 1 | Clusters covered |
 | 2 | Clusters not allocated |
 | 7-51 | The Medium allocator's zone entries (below) |
@@ -97,7 +99,7 @@ What follows from slot 1 − slot 2 is exactly Windows' **used** (total − free
 by both counts. That used figure counts everything the Medium tier does not hold as unallocated — on ReFS 3.4 that
 includes the ranges the other two tiers span.
 
-Slots 7-51 of the Medium allocator's summary hold up to 20 entries {start, length, packed word}: the volume's
+Slots 7-51 of the Medium allocator's summary hold up to 20 entries {start, length, packed word} (the area is 360 bytes, an entry 18): the volume's
 allocation zones as the driver stores them; the packed word holds the zone's allocation type, how it shares its range
 with another zone, and a third field the driver recomputes when it reads them back.
 
@@ -134,7 +136,8 @@ The way the tiers divide up the volume changed between versions, while the row f
 
 ### v3.4 — strict separation
 
-Each tier manages separate containers with zero overlap:
+Each tier manages separate containers with zero overlap (CID n here is the n-th container-sized slice of the volume's
+physical clusters, from physical cluster n × CPC: the rows' range starts are physical, not Container-Table ids):
 
 - CID 0: Medium only
 - CID 1: Small only
@@ -189,8 +192,8 @@ number.
 
 The on-disk row format is unchanged across versions despite a driver refactoring. The v3.4 driver split allocator
 logic across the `CmsAllocatorBase` and `CmsGlobalAllocator` classes; v3.14 merged these into a single
-`CmsAllocator` class; an earlier static reading counted 9 and 13 allocation zones there -- another count than the zone
-entries the summary stores (at most 20): what the 9 and 13 count was not re-read.
+`CmsAllocator` class; one static reading counts 9 allocation zones in the v3.4 driver and 13 in v3.14's -- another
+count than the zone entries the summary stores (at most 20): what the 9 and 13 count is not read.
 
 Relevant driver routine: `Allocate` (the general allocation routine that finds free page groups in the bitmap).
 `MsAllocateObjectId` is not an allocator routine: it draws a new OID from the Object Table's counter
@@ -228,7 +231,7 @@ python3 forefst.py <image> summary                   # the capacity line, from t
 The three-tier hierarchy, the bitmap/compact row layouts, and the `free_count` invariant are decoded from the disk
 across the corpus and corroborated in the driver (`CmsAllocator` / the v3.4 `CmsAllocatorBase` +
 `CmsGlobalAllocator` split). The Small Allocator's real-LCN bootstrap exception (roots 7, 8, 12) is confirmed on the
-disk and in the driver. The 9 and 13 allocation zones are an earlier static reading of the drivers, not re-read.
+disk and in the driver. The 9 and 13 allocation zones are one static reading of the drivers.
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 off these pages, in the project's records: `analysis/site_values.md` in the repository.

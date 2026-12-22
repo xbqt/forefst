@@ -53,12 +53,16 @@ for example, reads `0x8020` (integrity 0x8000 ORed with archive 0x20).
 Two distinct stores hold the actual checksum data, and neither is the per-file roster:
 
 - **Per-cluster data checksums.** With integrity enabled, the driver checksums each data cluster with the
-  volume's data-checksum algorithm — **CRC32-C** (Castagnoli, poly `0x82f63b78`, 4 bytes) on 4 KiB-cluster CRC64
-  volumes, CRC64 (8 bytes) on 64 KiB-cluster volumes, SHA-256 (32 bytes) on SHA-256 volumes.
+  volume's data-checksum algorithm — **CRC32-C** (Castagnoli, poly `0x82f63b78`, 4 bytes), one per cluster, on
+  4 KiB-cluster CRC64 volumes; on 64 KiB-cluster volumes one checksum per 16 KiB, four per cluster: CRC64 (8 bytes
+  each) on a CRC64 volume, SHA-256 (32 bytes each) on a SHA-256 volume.
   - On a 4 KiB-cluster CRC64 volume (v3.4 and v3.14 measured) the checksum is stored **inline in the file's own
     extent map**: an extent row whose size declares it (24 + 4 × run; flags bit `0x80` set) is followed by **one
     4-byte CRC32-C per cluster of its run**, and the next row starts at the 8-byte boundary (a single-cluster row
     therefore occupies 32 bytes). `forefst extract` recomputes and verifies each one.
+  - On a 64 KiB-cluster volume (a CRC64 and a SHA-256 volume measured) the row declares 24 + 32 × run (four CRC64
+    values per cluster) or 24 + 128 × run (four SHA-256 digests); the tool counts those clusters and does not verify
+    them.
   - **Not every run carries them**: beside the checksummed rows (flags 0xD0) an integrity file's map can hold rows
     flagged 0x40, 24 bytes long, with no CRC slot. On the two integrity volumes measured, most integrity files hold
     such a run (more than nine in ten on one, about four in five on the other), typically the first cluster
@@ -122,6 +126,12 @@ possible.
 A match proves less: CRC-32C, CRC64 and SHA-256 take no key, so whoever edits the data offline can recompute the
 stored values, and a run without a CRC is not checked at all.
 
+An integrity stream also changes where a write goes. A write over a file with an integrity stream moves exactly the
+clusters written to new clusters, so the content from before the write stays at the old clusters until they are
+allocated again; a file without one is written in place. Turning integrity off on a file that holds data makes its
+later writes happen in place, and turning it on makes them move (measured on Windows 11 24H2; see
+[Copy-on-Write](copy_on_write.md#file-content-written-where-it-lies-with-exceptions)).
+
 ## Version and state differences
 
 The `FILE_ATTRIBUTE_INTEGRITY_STREAM` (0x8000) marker and the Integrity State Table (root #11) are present
@@ -133,9 +143,10 @@ no signal at all on older volumes regardless of correctness. The `$SI+0x20` bit 
 version.
 
 Finally, whether a file is an integrity stream is a **per-file** choice (the 0x8000 bit), but the **algorithm**
-its data checksums use is **volume-wide** and tracks the volume's checksum type and cluster size — CRC32-C
-(4 bytes) on 4 KiB-cluster volumes, CRC64 (8 bytes) on 64 KiB, SHA-256 (32 bytes) on SHA-256 volumes — the same
-configuration set at format (VBR offset 0x2A records it where the volume flags carry 0x40, the only case in which
+its data checksums use is **volume-wide** and follows the volume's checksum type — CRC32-C on a 4 KiB-cluster
+volume with CRC64 metadata, CRC64 on a 64 KiB-cluster CRC64 volume, SHA-256 on a SHA-256 volume; each checksum
+covers 4 KiB on a 4 KiB-cluster volume and 16 KiB on a 64 KiB-cluster one, so a 64 KiB cluster carries four — the
+same configuration set at format (VBR offset 0x2A records it where the volume flags carry 0x40, the only case in which
 refs.sys reads it; see [Checksum Architecture](checksum_architecture.md)). The data checksums are a **separate store** (inline in the
 file's extent map) from the metadata page-reference checksums, not a separate algorithm independent of the
 volume's choice.
@@ -144,10 +155,11 @@ volume's choice.
 
 The integrity marker is read directly from the `$SI` attribute word surfaced by the file-enumeration path of
 `forefst.py`: `files` names it `IntegrityStream` in `FileAttributes` (bit `0x8000` of
-`FileAttributesHex`). Do not confuse this with
-`forefst.py integrity --checksums`, which exercises the page-reference *metadata* checksum machinery
-(CRC64 or SHA-256, not the per-file data CRC32-C) and verifies root-table metadata — a separate mechanism from
-per-file integrity streams. The per-file data CRCs are verified by `extract`.
+`FileAttributesHex`). `forefst.py integrity` checks the page-reference *metadata*
+checksums (CRC64 or SHA-256) of the root tables, a separate mechanism from per-file integrity streams; with
+`--checksums` it also verifies the per-file data CRC32-C of every integrity stream, cluster by cluster, and
+`extract` verifies a file's data CRCs as it reads them. Clusters whose rows carry another checksum (on a
+64 KiB-cluster volume) are counted and not verified.
 
 ## Cross-references
 
@@ -183,5 +195,4 @@ off these pages, in the project's records: `analysis/site_values.md` in the repo
 
 See [how this was verified](../methodology.md) for the method.
 
-<!-- findings: CT_DRNT_004, CT_INTS_001, CT_INTS_002, GN_PREF_002, MD_DATA_RA_010, MD_DATA_RA_013,
-               MD_INTG_RA_001, MD_SI_RA_006 -->
+<!-- findings: CT_DRNT_002, CT_DRNT_004, CT_INTS_001, CT_INTS_002, GN_PREF_002, MD_DATA_RA_001, MD_DATA_RA_010, MD_DATA_RA_013, MD_DATA_RA_032, MD_INTG_RA_001, MD_SI_RA_006 -->

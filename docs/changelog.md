@@ -1,5 +1,140 @@
 # Changelog
 
+## v1.15.0 — 2026-12-22 — one name for a file's identity
+
+**Everything here is relative to v1.14.3.**
+
+### New
+
+- `--id` takes a FileRef in Windows' long form (32 hex digits, with or without `0x`), in every command that has it.
+- `reparse --csv`, `reparse --index --csv`, `security --csv` (one row per descriptor) and `security --files --csv`:
+  the JSON's rows, under the same names.
+- `snapshots --csv` / `--jsonl`: one row per snapshot version, the rows of `--json`.
+- `-v` on `search`, `timestomp`, `ads` and `specials TYPE`: each row's columns under their names; the same block
+  joins `-v` of `dataruns`, `reparse` and `security --files`. `recyclebin` accepts `-v` (it has nothing to add).
+- `extract --later-data`: for a run the map marks never written, the bytes its clusters hold in place of the zeros.
+- `dataruns` marks a run never written, in every format.
+- `timeline --csv` / `--jsonl`: the count of journal records read is stated beside the export.
+- `usn` states a record whose directory attribute and ordinal disagree, or whose parent reference has a second half
+  other than 0, and exits 2; none was found on the images measured.
+- `deleted --with-live` (and `export deleted --with-live`): also the older rows of files that still exist.
+- `deleted -v`: under each entry, the columns of its CSV row that have a value.
+- `deleted`: bytes held in a row are `exact` only when the row passes a wholeness check, else `best-effort` with
+  the place said; an earlier version of a deleted file says so.
+- `mlog` and `timeline`: a row whose time is behind or ahead of the log's order of times says so; such a row, and a
+  row without a time, gives the two times around it (`TimeBefore`, `TimeAfter`).
+- `mlog --csv` / `--json`: a row gives its `FileRef`, its log position (`LSN`), both names and both directories of a
+  rename or move, `NameChangeTime` (for a rename or move: the object's time before the operation), and `LogStart`
+  when an earlier part of its operation may be gone. `-v` shows each record's time and marks the records that gave
+  the row's time.
+- `mlog` and `timeline` state, with exit 2, a log whose own order cannot be used (a record in a block its log
+  position does not name).
+- The tool page says of each column of `mlog`, `timeline`, `deleted` and `timestomp` whether it is read, derived,
+  recovered or the live tree's state today.
+- Every `--json` document carries `Statements`: what the command says beside its rows, each with a kind (`count`,
+  `note`, `finding`, `incomplete`), a topic, a basis (`read`, `derived`, `not known`) and the sentence.
+- When work could not be done, the last line on stderr is `[forefst] INCOMPLETE: N unit(s) of work could not be
+  done; the output does not show them.`: the two meanings of exit 2 can be told apart.
+- A volume that was not dismounted: the commands that read the directory tree say how many log payloads lie after
+  the checkpoint (a note), and `mlog` marks those rows (`AfterCheckpoint`).
+- `-q` on every command.
+- `details 0x600 --csv` / `--jsonl` give the root directory's row (they ended with exit 1); `details /` is the
+  root directory.
+- `mlog --json`: each record gives `KeyKind`, what its `Key` names (`named stream` or `name`).
+- `mlog --csv`: one statement line per class its rows use (`DerivedAction RENAME: renamed in the same directory`).
+- `mlog -v`: both tables mark a record an older log generation left past the log end.
+
+### Changed (breaking)
+
+- The identity column `ObjectRef` is named `FileRef` in every output (text headings `FILEREF`); the value is unchanged.
+- `mlog`: the table a row or a record is in is `TableOID` (`--csv` and `--json` rows: was `OID`; `--json` records: was
+  `TargetOID`; `--parse -v`: `table_oid=`, was `target_oid=`). `MLogInfo.OID` keeps its name.
+- `details` prints `FileRef: HomeOID:FileOrdinal` where it printed `ObjectRef: … (FileRef = HomeOID:FileID; …)`.
+- The second half of a FileRef is named `FileOrdinal` in every output (was `FileID`; in text, "file ordinal", also in
+  the refusals and the notes; the `MatchedBy` value of `mlog --id` and `timeline --id` reads "its FileRef"). A directory's row gives `0x0`
+  in `files`, `details` and `reparse --index`, where the cell was empty.
+- In a name, `Id` is a word and an acronym stays in capitals: `USNJournalId`, `USNJournalIds`, `JournalId`, `TypeId`,
+  `DataSubId`, `NextStreamSetId`, `NextFileOrdinal`, `ExternalFileOrdinal`, `ExternalHomeOID`; `OwnerSID`, `GroupSID`;
+  `details`' `HomeBackref` is `HomeOID`; the `structure` tables' headings are `TableId`, `TypeId`, `SelfId`, `Id`, and
+  the keys of `structure allocators --json` `TableId` and `RootPageTableId`; `usn --list` prints `SecId:`.
+- `usn --info` names the two references of its record layout `FileReferenceNumber` and `ParentFileReferenceNumber`,
+  as Windows does.
+- `files`, `details`, `usn`, `mlog` and `timeline` give `WindowsFileId128` after `FileRef`: the FileRef in the long
+  form Windows prints as a file ID. `files` has 43 columns.
+- `usn`: `FullPath` is replaced by `ParentPathToday`, the path today of `ParentOID`, never joined to the name.
+- `usn`: `ParentFileID` is gone (a parent is a directory, given by `ParentOID`); `HomeOID` is empty on a directory's
+  record; `IsDirectory` is read from the record's attributes; `--json` gains `DirectoryAttributeDisagreementCount`
+  and `ParentOrdinalNonzeroCount`.
+- `ads` and `specials TYPE`: a JSON or JSONL row has the 15 columns of the CSV (a column of another type is `null`).
+- `snapshots --json`: one row per snapshot version under `Rows`, with the file's `FileRef` (was a list `Files`, each
+  file with its versions under `Snapshots`); a version's `Name` is `SnapshotName`, its `CreationTime`
+  `SnapshotCreated`.
+- `security --json`: every descriptor row has the same 19 keys (`null` where a row has no value).
+- `reparse --index --json`: every row has `KeyLength` (was: a short key only).
+- `details --oid` / `--OID` are refused (exit 1): use `--id`.
+- `files`, `search`, `ads`, `specials`, `dataruns`, `deleted`, `recyclebin` (`--json`): the document is
+  `{"Rows": [...], "Statements": [...]}` (was a bare list); a `deleted` row's keys follow the CSV's order. `timeline --json`: each entry of `Statements` is an
+  object (was a sentence).
+- `deleted` beside an export (`--csv`, `--json`, `--jsonl`) says its statements only; its report is the text
+  view's. `usn --csv FILE` / `--json FILE` no longer prints the activity summary beside the file.
+- `-q` hides the progress lines and the counts, never a note or a finding.
+- Beside a `--csv`, `--json` or `--jsonl` export to a FILE, a note or a count goes to stdout (it went to stderr); a
+  warning, the INCOMPLETE line and the progress lines stay on stderr.
+- `dataruns` (`--csv`, `--json`, `--jsonl`): `FileRef` is the first column. `recyclebin`: `IFileRef` and `RFileRef`.
+  `details` gives each child of a directory its FileRef; `integrity` names a file with its FileRef.
+- `extract`, `export file` and `export recyclebin`: a file with runs marked never written whose clusters hold
+  other bytes ends with a statement and exit 2 (was exit 0, nothing said); the bytes written are unchanged.
+- `export deleted` and `export snapshots` refuse `--extract` (exit 1): the folder is the word after the target.
+- `deleted`, `export deleted`: the rows of files that still exist are listed only with `--with-live`, in every
+  output; a line says how many were left out.
+- `deleted`, `export deleted`: `RecoverySource` is `FoundIn`; `RecoveredFrom` is `FoundInPath` (a directory that is
+  gone has no made-up path); `Recoverability` and `Reliability` are `Content` (`exact`, `best-effort`, `none`,
+  `not-applicable`) and `ContentReason`.
+- `deleted`: the status `renamed` reads `live under another name or place`, and a live file's row found in a page
+  of another directory has it too; `deleted, or renamed` reads `deleted or renamed`.
+- `deleted`: where a deleted file's clusters are now decides `Content`: clusters live files never wrote, clusters a
+  live copy of the same size and modification time holds at the same offsets, and free clusters give `best-effort`;
+  any other row reads `none`, and `export deleted --carve` writes no carve for it.
+- `deleted`: where every cluster of a row is in live files' extents and the row stores a checksum for each, the
+  checksums decide (the view compares up to 64 MiB).
+- `export deleted`: `WhereNow` gives the counts by class (`Shared`, `NeverWritten`, `InNoLiveFile`, `Other`) in place
+  of `InOtherLiveFiles`, with `SharedForm`, `Checksums` and each holder's `Class`.
+- `mlog` and `timeline`: a row is one operation (a log row: the log's transactions that belong together, in the
+  log's order), where it was one log payload. The rows, their count and their order change on every volume.
+- `mlog --csv` has 31 columns (`Name` is `FileName`; `PathToday` is replaced by `ParentPathToday` and
+  `TablePathToday`); `mlog --json` lists the rows under `LogRows` (was `Transactions`), with `RowCounts`.
+- An MLog row's time is one its own records carry: none is taken from the next log record. `TimeSource` reads `the
+  row's own records` or `the updates that follow it`. A deletion has no time.
+- `timeline` has 12 columns: `OID` is replaced by `FileRef` and `TableOID`; `Name` is `FileName`; `PathToday` is
+  replaced by `ParentOID` and `ParentPathToday` (never joined to the name). It lists every log row, placing a row
+  without a time, or out of the log's order of times, by the log's order.
+- `timeline`: an MLog time earlier than the volume's creation is shown and marked `[time earlier than the volume's
+  creation]` (it was emptied and marked `[MLog time unreliable]`); `--json` `MLogRowsBeforeVolume`.
+- `mlog --earlier-logs --parse`: the name line of an earlier volume's directory reads `(in <earlier volume 0x600>,
+  Directory)` (was `(Directory)`).
+- `timestomp`: the legend's `CHANGE_LATE` entry says what the labs' time-setting calls did and names no API.
+
+See [migration](tools/migration.md) for each command.
+
+### Fixed
+
+- `usn --help`: the `--csv` description no longer says `SourceInfo` is 0 unless a process marked its handle; a 0 does
+  not show that no handle was marked.
+- `export deleted --extract DIR` named a date-and-time folder it never created and wrote into `DIR`.
+- `extract -o -` wrote a file named `-`; it writes to the standard output.
+- `deleted` listed old separator keys of an index node as files.
+- `dataruns` listed no extents, and said nothing, for a file with an integrity stream on a volume of 64 KiB clusters
+  (its extent rows carry four checksums per cluster, one per 16 KiB); `extract` and `integrity --checksums` say these
+  clusters are not verified, and why.
+- `usn`, `timeline`, `timestomp`: old bytes past the change journal's last record that only held a version word of 2
+  were refused as V2 records, with a warning and one unit of work said skipped.
+- `mlog --info`: ALLOCATE is a cluster allocation with no row inserted (it said "allocation or deallocation"; a row
+  that only frees clusters is MODIFY, as the classifier always counted it).
+- `mlog --help`: a row behind the log's order is one earlier than the latest time of the rows before it, rows ahead
+  left out (the words said "a time the log already carried"; the rule was this one).
+- `deleted --help`: the cost of `--full` measured again on a 60 GiB Windows system volume (about 9 min of processing
+  besides the reading); the scan also checks each directory's root page.
+
 ## v1.14.3 — 2026-12-11 — refsanalysis archived with its last views in forefst, the MLog and change-journal study's fixes, and the FileRef where an OID stood for a file
 
 **Everything here is relative to v1.14.2.**

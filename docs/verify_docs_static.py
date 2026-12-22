@@ -162,8 +162,20 @@ def check_csv_columns(root, pages):
     for rel, ptext in pages:
         if rel == "changelog.md":
             continue                      # released entries legitimately quote the count of their own release
+        if rel == "tools/migration.md":
+            # 1.15.0: the migration page is written release by release, newest first. An older release's section
+            # quotes that release's count ("42 columns" under 1.13.1 -> 1.14.0), as the changelog does; only the
+            # newest section (the text before the second release heading) must give the tool's count.
+            heads = [m.start() for m in re.finditer(r"^## .*\u2192", ptext, re.M)]
+            if len(heads) > 1:
+                ptext = ptext[:heads[1]]
         for m in COLCOUNT.finditer(ptext):
             v = int(m.group(1) or m.group(2))
+            # 1.15.0 (release close): a count on a line that names another command's CSV (`mlog --csv` has 31
+            # columns) is that command's count, not `files`' (the check flagged both pages that state mlog's)
+            _ln = ptext[ptext.rfind("\n", 0, m.start()) + 1:ptext.find("\n", m.end()) if ptext.find("\n", m.end()) >= 0 else None]
+            if re.search(r"`(mlog|deleted|usn|timeline|timestomp)\b|\bone line per log row\b", _ln, re.I):
+                continue
             if 20 <= v <= 99 and v != len(cols):     # a plausible CSV-column claim that disagrees
                 line = ptext.count("\n", 0, m.start()) + 1
                 stated.append((rel, line, v))

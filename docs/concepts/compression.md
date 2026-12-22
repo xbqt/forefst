@@ -63,7 +63,7 @@ the 40-byte descriptor, at page+0x78.
 | `0xA4` | u16 | format | ReFS 3.14 (Windows 11 24H2): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX. **Windows Insider:** the 3.14 values |
 | `0xA6` | i16 | level | signed (e.g. 9 for LZ4) |
 | `0xA8` | u32 | chunk size | bytes (e.g. `0x10000` = 64 KiB) |
-| `0xD0` | u32 | heat-engine settings word | set to 1 at a writable mount; the heat engine is started only when it is at most 1 (below) |
+| `0xD0` | u32 | heat-engine settings word | set to 1 at a writable mount when it is 0; the heat engine is started only when it is at most 1 (below) |
 | `0xD4` | u32 | compress threshold | a percentage (0-100) of the volume's compression pass, applied to containers not yet compressed (below); 70 on every compressed volume measured |
 | `0xD8` | u32 | decompress threshold | a percentage, applied to compressed containers; 30 on every compressed volume measured |
 | `0xDC` | u32 | recompress threshold | a percentage, applied to compressed containers; 40 on every compressed volume measured |
@@ -128,8 +128,8 @@ which it saw I/O) and the generation length (600 seconds). They are written at a
 the Windows 11 23H2 and 24H2 drivers (not by 22H2 or older, which write no heat-engine code), each set to its default
 when it is 0, together with the settings word at `0xD0`. The volume's I/O-metrics control code can change the three
 (within bounds: the window 3,600 to 1,814,400 seconds, 5 to 50 records, a generation of 10 to 3,600 seconds); a value
-of 0 means the default. The heat engine keeps window / generation generations of metrics in its table
-([System OIDs](../structures/system_oids.md)).
+of 0 means the default. The heat engine keeps as many generations of metrics as the window holds, the window divided
+by the generation length (720 with the defaults), in its table ([Heat Engine Table](../structures/heat_engine_table.md)).
 
 Each algorithm has its own default level and validity window:
 
@@ -190,8 +190,8 @@ The decompressor bodies, in v3.14:
 - `CmsCompressionLZ4` has no `DecompressBuffer` of its own: slot `+0x30` of its vtable points to the same function as
   `CmsCompressionLZ4QAT`'s, so formats 1 and 3 decode with one LZ4 block decoder.
 
-**None of these formats use `RtlDecompressBuffer`**: a tool cannot use the Windows decompression API; it must
-implement the block codecs itself or link a matching library.
+**The driver decodes none of these formats through `RtlDecompressBuffer`**: its own block decoders do the work, so
+a tool that reads the disk needs block codecs of its own or a matching library.
 
 ## The on-disk compressed-range header
 

@@ -2,7 +2,7 @@
 # ----------------------------------------------------------------------------
 
 ── snapshot  (5 objects, 5 names) — files with stream snapshots (CoW) ──
-  OBJECTREF        SNAPSHOTS  PATH
+  FILEREF          SNAPSHOTS  PATH
   0x73c:0x2                1  testsnapshots/arg.txt
   0x73c:0x9                2  testsnapshots/lasttest.txt
   0x73c:0x5                4  testsnapshots/test.txt

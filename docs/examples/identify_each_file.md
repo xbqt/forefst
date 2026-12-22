@@ -6,7 +6,7 @@
 make the output readable.
 
 **A file's identity is its reference, not its path.** ReFS gives every file a reference, which `forefst` prints as
-`ObjectRef` in the form `HomeOID:FileID`: the object id of the directory it was created in, and an ordinal within
+`FileRef` in the form `HomeOID:FileOrdinal`: the object id of the directory it was created in, and an ordinal within
 that directory. Ordinals are never reused, and the reference does not change when the file is renamed or moved. It
 is the value the change journal records, so it is how you follow one file through its history. Directories are
 objects of their own: the root is `0x600`, the others have ids from `0x701` up.
@@ -22,7 +22,8 @@ A hard-linked file on the special-files sample:
 ```
 $ forefst.py win11refs2tspecials.raw details --path "test/[...]/xbpt_romeo_output_531365.cfg"
 [...]
-  ObjectRef:          0x7e6:0x8   (FileRef = HomeOID:FileID; HomeOID is the directory the file was CREATED in)
+  FileRef:            0x7e6:0x8   (HomeOID:FileOrdinal; HomeOID is the directory the file was CREATED in)
+  WindowsFileId128:   0x00000000000007e60000000000000008   (the FileRef in Windows' long form)
 [...]
   Created:            2022-08-02T07:16:28.1705690Z
   Modified:           2026-05-16T16:41:30.2089469Z

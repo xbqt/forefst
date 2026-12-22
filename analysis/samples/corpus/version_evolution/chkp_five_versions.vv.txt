@@ -1,4 +1,4 @@
-# forefst <image> structure chkp -vv, run on 5 images, one section each under "=== <image> ==="   (forefst.py 1.14.3; gen_corpus_samples.sh)
+# forefst <image> structure chkp -vv, run on 5 images, one section each under "=== <image> ==="   (forefst.py 1.15.0; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 === win1121h2test ===
@@ -115,7 +115,7 @@ Container Table
 ==============================================================================
 13 Global Root Tables
 ==============================================================================
-  Idx Table Name                  TableID     Root LCN Physical LCN    Sig Translation
+  Idx Table Name                  TableId     Root LCN Physical LCN    Sig Translation
   ----------------------------------------------------------------------------
   0   Object ID Table                 0x2      0x1062c        0x62c   MSB+ translated
   1   Medium Allocator               0x21      0x50c00      0x18c00   MSB+ translated
@@ -352,7 +352,7 @@ Container Table
 ==============================================================================
 13 Global Root Tables
 ==============================================================================
-  Idx Table Name                  TableID     Root LCN Physical LCN    Sig Translation
+  Idx Table Name                  TableId     Root LCN Physical LCN    Sig Translation
   ----------------------------------------------------------------------------
   0   Object ID Table                 0x2      0x10e4c        0xe4c   MSB+ translated
   1   Medium Allocator               0x21      0x51a04      0x19a04   MSB+ translated
@@ -590,7 +590,7 @@ Container Table
 ==============================================================================
 13 Global Root Tables
 ==============================================================================
-  Idx Table Name                  TableID     Root LCN Physical LCN    Sig Translation
+  Idx Table Name                  TableId     Root LCN Physical LCN    Sig Translation
   ----------------------------------------------------------------------------
   0   Object ID Table                 0x2      0x10a0c        0xa0c   MSB+ translated
   1   Medium Allocator               0x21      0x53c04      0x1bc04   MSB+ translated
@@ -830,7 +830,7 @@ Container Table
 ==============================================================================
 13 Global Root Tables
 ==============================================================================
-  Idx Table Name                  TableID     Root LCN Physical LCN    Sig Translation
+  Idx Table Name                  TableId     Root LCN Physical LCN    Sig Translation
   ----------------------------------------------------------------------------
   0   Object ID Table                 0x2      0x13e54       0x3e54   MSB+ translated
   1   Medium Allocator               0x21      0x50000      0x18000   MSB+ translated
@@ -1135,7 +1135,7 @@ Container Table
 ==============================================================================
 13 Global Root Tables
 ==============================================================================
-  Idx Table Name                  TableID     Root LCN Physical LCN    Sig Translation
+  Idx Table Name                  TableId     Root LCN Physical LCN    Sig Translation
   ----------------------------------------------------------------------------
   0   Object ID Table                 0x2       0x102f         0x2f   MSB+ translated
   1   Medium Allocator               0x21       0x8001       0x3001   MSB+ translated

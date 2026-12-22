@@ -5,7 +5,7 @@ What each group asserts
 C8 / I2  the `timeline` help says what --oid, --file and --fileref cover (a file stays under its home directory after
          a move; --file matches an MLog row by its directory's path); --fileref's note gives no advice that does not
          work ("use --file NAME to see them").
-N256     `timeline --fileref OID:0x0` (a directory, as `files` prints its ObjectRef) keeps the directory's $SI events.
+N256     `timeline --fileref OID:0x0` (a directory, as `files` prints its FileRef) keeps the directory's $SI events.
 C2 / I5 / N320  `snapshots`: the record value is not called "Resident"; +0x28 is the valid data length, +0x30 the
          allocation; the version's time (+0x4C) is printed; no "Snapshot ID ?"; the JSON keys say the same.
 N321     `snapshots` and `files`' SnapshotCount read one record's snapshots alike.
@@ -54,7 +54,7 @@ def test_i2_fileref_note_gives_no_advice_that_does_not_work():
 def test_n256_fileref_of_a_directory_keeps_its_si_events(dvol, tmp_path):
     rc, out, err = dvol.run("files", "-q", "--csv")
     d = next(r for r in csv.DictReader(io.StringIO(out)) if r["FileName"] == "d")
-    rc, out, err = dvol.run("timeline", "--csv", "-", "--fileref", d["ObjectRef"], "--source", "SI")
+    rc, out, err = dvol.run("timeline", "--csv", "-", "--fileref", d["FileRef"], "--source", "SI")
     rows = list(csv.DictReader(io.StringIO(out)))
     assert rows and all(r["Source"] == "$SI" for r in rows), W._ctx(rc, out, err)      # K21 (acceptance 1.14.0)
 
@@ -77,10 +77,10 @@ def test_n320_snapshots_json_keys(tmp_path):
     j = json.loads(out)
     # acceptance 1.14.0 (K21): the output names of those fields
     k = F.out_key
-    s = j[k("files")][0][k("snapshots")][0]
+    s = j[k("rows")][0]                      # 1.15.0 (parity, part 2): one row per snapshot version
     assert {k("valid_data_length"), k("allocated_size"), k("data_sub_id")} <= set(s), s
     assert not {k("allocation_size"), k("snapshot_id"), "allocation_size", "snapshot_id"} & set(s) \
-        and k("resident_bytes") not in j[k("files")][0], s
+        and k("resident_bytes") not in s, s
 
 
 def test_n320_the_version_time_is_the_one_snapshot_meta_reads(tmp_path):
@@ -104,7 +104,9 @@ def test_n321_one_reader_for_snapshots_and_snapshot_count(tmp_path):
     want = {r["FullPath"]: int(r["SnapshotCount"] or 0) for r in csv.DictReader(io.StringIO(out))
             if int(r["SnapshotCount"] or 0)}
     rc, out, err = W._image_run(tmp_path, W.FOREFST, _SNAPS, "snapshots", "--json")
-    got = {f_["path"]: len(f_["snapshots"]) for f_ in jdoc(json.loads(out))["files"]}
+    got = {}
+    for r_ in json.loads(out)["Rows"]:       # 1.15.0 (parity, part 2): one row per snapshot version
+        got[r_["FullPath"]] = got.get(r_["FullPath"], 0) + 1
     assert got == want, (got, want)
 
 

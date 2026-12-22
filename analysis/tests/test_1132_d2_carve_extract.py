@@ -93,14 +93,15 @@ def _n165_volume(tmp_path):
 
 
 def test_n165_split_file_inline_in_a_slack_backing_is_graded_by_its_content(tmp_path):
-    """N165: the entry's Recoverability says the content is inline (in the backing), not 'metadata only', and the CSV
-    Reliability is not NONE."""
+    """N165: the entry's reason says the content is held in the backing, not that only the description was found, and
+    the CSV's `Content` is not `none` (1.15.0: `Content` / `ContentReason`; `Reliability` / `Recoverability` until
+    1.14.3)."""
     path = _n165_volume(tmp_path)
     rc, out, err, rows = D._syn_csv(path, "deleted")
     r = [x for x in rows if x["FileName"] == "gone.txt"]
     _fx(r, "gone.txt is not listed" + D._ctx(rc, out, err))
-    assert not r[0]["Recoverability"].startswith("metadata only"), r[0]
-    assert "inline" in r[0]["Recoverability"] and r[0]["Reliability"] != "NONE", r[0]
+    assert r[0]["Content"] == "exact", r[0]
+    assert "held in the file's type-0x40 backing" in r[0]["ContentReason"], r[0]
 
 
 def test_n165_export_writes_the_backings_inline_content(tmp_path):
@@ -156,7 +157,8 @@ def test_wc3_control_a_deleted_entry_with_the_same_map_is_not_held_back(tmp_path
     rc, out, err = D._syn(path, "export", "deleted", "--carve", out_dir)
     with open(os.path.join(out_dir, "recovery_manifest.json")) as fh:
         rec = [m for m in jdoc(json.load(fh), F._DELETED_MANIFEST_KEYS)["records"] if m["name"] == "a.bin"]            # K21 (acceptance 1.14.0)
-    _fx(rec and rec[0]["Status"] not in ("still present", "renamed", "same file, other creation time"),
+    _fx(rec and rec[0]["Status"] not in ("still present", "live under another name or place",
+                                         "same file, other creation time"),
         "the control entry is a live file's: %r" % (rec,))
     # the synthetic Container Table does not map the planted VLCN, so the plan refuses it for THAT reason: what the
     # control shows is that the live-file rule did not apply
@@ -168,15 +170,15 @@ def test_wc3_control_a_deleted_entry_with_the_same_map_is_not_held_back(tmp_path
 
 def test_b6_all_unwritten_map_is_refused_in_the_view_too(syn_c):
     """B6: a map whose every run is marked unwritten is no carve candidate in the VIEW (1.13.1 graded it 'metadata +
-    carve' and the export then refused it): the verdict says no carve is made and why; Reliability NONE."""
+    carve' and the export then refused it): `Content` is none and the reason says it held no written data and why."""
     s = syn_c
     hv = C.holder_value(2 * C.CS, 2 * C.CS, [C.ext_row(C.V(20), 0, 2, C.NW)])
     e = C.entry("unw.bin", C.long_row([(C.key80(0x1000), hv)], size=2 * C.CS, alloc=2 * C.CS))
     r = s.deleted_view([e])
     row = [x for x in r.rows if x.get("FileName") == "unw.bin"]
     _fx(row, "unw.bin is not listed" + r.ctx())
-    assert row[0]["Reliability"] == "NONE", row[0]
-    assert "no carve is made" in row[0]["Recoverability"] and "unwritten" in row[0]["Recoverability"], row[0]
+    assert row[0]["Content"] == "none", row[0]
+    assert "held no written data" in row[0]["ContentReason"] and "unwritten" in row[0]["ContentReason"], row[0]
 
 
 def test_b6_all_unwritten_refusal_still_discloses_its_runs(syn_c):
@@ -584,7 +586,8 @@ def test_n208_widening_an_unanswered_hole_query_is_said_and_recorded(tmp_path, m
 
 @pytest.fixture(scope="module")
 def sample_export():
-    """ONE `export deleted --full --carve` of the public sample, its directory removed by exact path at the end."""
+    """ONE `export deleted --full --carve --with-live` of the public sample (1.15.0: the rows of files that still exist
+    are in the outputs under --with-live), its directory removed by exact path at the end."""
     import shutil
     import tempfile
     img = D._image_or_skip("win11refstestmftecmd.raw")
@@ -592,7 +595,8 @@ def sample_export():
     d = tempfile.mkdtemp(prefix="d2_sample_", dir=C.SCRATCH)
     try:
         out = os.path.join(d, "out")
-        r = subprocess.run([sys.executable, "-B", D.FOREFST, img, "export", "deleted", "--full", "--carve", out],
+        r = subprocess.run([sys.executable, "-B", D.FOREFST, img, "export", "deleted", "--full", "--carve",
+                            "--with-live", out],
                            capture_output=True, text=True, timeout=1800, cwd=d)
         _fx("Traceback" not in r.stderr, r.stderr[-3000:])
         with open(os.path.join(out, "recovery_manifest.json")) as fh:
@@ -608,30 +612,31 @@ def _rec(sample, name):
     return got[0]
 
 
-def test_b5_image_sample_a_carve_whose_crc_matches(sample_export):
-    """B5 on real data: xbpt_papa_echo_912265.md (a deleted file) is carved from a map whose first row carries a
-    CRC-32C; the carved cluster matches it (1 of 1), and no mismatch is said."""
-    c = _rec(sample_export, "xbpt_papa_echo_912265.md")["carve"]["crc"]
-    assert c and c["clusters_with_crc"] == 1 and c["checked"] == 1 and c["match"] == 1 and c["mismatch"] == 0, c
-    assert "xbpt_papa_echo_912265.md': " not in sample_export["err"] or "differ from the CRC-32C" not in [
-        l for l in sample_export["err"].splitlines() if "xbpt_papa_echo_912265.md" in l][0]
-
-
-def test_b5_image_sample_a_carve_whose_cluster_differs_from_its_crc(sample_export):
-    """B5 on real data: xbpt_whiskey_alpha_896270.bak's one CRC-bearing cluster does NOT match the CRC-32C its map
-    stores (the cluster was written again after the map) -- counted in the manifest and said on stderr; exit code not
-    changed by it (Q5 A)."""
-    r = _rec(sample_export, "xbpt_whiskey_alpha_896270.bak")
-    c = r["carve"]["crc"]
-    assert c and c["checked"] == 1 and c["mismatch"] == 1 and c["mismatch_vcns"], c
-    assert any("xbpt_whiskey_alpha_896270.bak" in l and "differ from the CRC-32C" in l
-               for l in sample_export["err"].splitlines()), sample_export["err"][-3000:]
+def test_b5_image_sample_the_checksums_decide_for_a_row_whose_clusters_live_files_hold(sample_export):
+    """1.15.0 (Q1, the maintainer 2026-12-18): the clusters these two deleted rows name are all in live files' extents
+    today, and each row stores the checksum of its cluster: the checksums decide. xbpt_papa_echo_912265.md: it
+    matches, `best-effort`, carved; xbpt_whiskey_alpha_896270.bak: it differs, `none`, no carve, and the manifest
+    says so (`WhereNow.Checksums`). (Until 1.14.3 both were carved; group 2 gave both `none`.)"""
+    got = [r for r in sample_export["records"] if r["name"] == "xbpt_papa_echo_912265.md"]
+    _fx(got, "xbpt_papa_echo_912265.md is not in the manifest of the sample")
+    for r in got:
+        assert r["recoverable"] == "extent_backed" and r["content"] == "best-effort" and r["content_file"], r
+        assert "and it matches the bytes there now" in r["verdict"], r["verdict"]
+        w = r["carve"]["where_now"]
+        assert w["checksums"]["differ"] == 0 and w["checksums"]["compared"] == w["clusters"] >= 1, w
+    got = [r for r in sample_export["records"] if r["name"] == "xbpt_whiskey_alpha_896270.bak"]
+    _fx(got, "xbpt_whiskey_alpha_896270.bak is not in the manifest of the sample")
+    for r in got:
+        assert r["recoverable"] == "extent_in_live" and r["content"] == "none" and not r["content_file"], r
+        assert r["no_carve_reason"].startswith("not carved: the row names the clusters"), r["no_carve_reason"]
+        w = r["where_now"]
+        assert w["checksums"]["differ"] >= 1 and w["other"] == w["clusters"] >= 1 and w["holders"], w
 
 
 def test_wc3_image_sample_no_live_files_map_is_carved(sample_export):
     """WC-3 on the sample: no entry whose file is live (still present, renamed, same file with another creation time)
     has a carve; each one with an extent map says why (626 entries on the sample: 1.13.1 carved 282 of them)."""
-    live = ("still present", "renamed", "same file, other creation time")
+    live = ("still present", "live under another name or place", "same file, other creation time")
     bad = [r["name"] for r in sample_export["records"] if r["status"] in live
            and (r["content_file"] or "").find(".carved") >= 0]
     assert not bad, bad[:10]
@@ -644,14 +649,14 @@ def test_d50_image_sample_no_live_files_inline_bytes_are_written(sample_export):
     """Wave D step D3, decision 50 (on this module's export): no entry whose file is live has a content file of its
     inline bytes -- each such entry is listed `live_file_inline` with the reason (1.13.2 wrote them: on the sample and
     lab314_main 735, every one the live file's bytes again)."""
-    live = ("still present", "renamed", "same file, other creation time")
+    live = ("still present", "live under another name or place", "same file, other creation time")
     bad = [r["name"] for r in sample_export["records"] if r["status"] in live and r["content_file"]]
     assert not bad, bad[:10]
     held = [r for r in sample_export["records"] if r["recoverable"] == "live_file_inline"]
     _fx(held, "no held-back inline content on the sample")
     # acceptance 1.14.0 (decision 37, N317): the manifest no longer writes is_resident -- RecoverabilityCode says it
     assert all(r["status"] in live and "not written: the same file is live" in r["verdict"]
-               and r["reliability"] == "NONE" for r in held), held[:2]
+               and r["content"] == "none" for r in held), held[:2]
 
 
 def test_b6_image_sample_every_extent_map_gives_a_carve_or_a_reason(sample_export):

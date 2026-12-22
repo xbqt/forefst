@@ -1,5 +1,5 @@
 # Sample command manifest — wininsiderrefs8gtest2.raw
-<!-- generated-by: forefst.py=v1.14.3/f2b138495dd868df refsanalysis.py=v1.14.0 -->
+<!-- generated-by: forefst.py=v1.15.0/4673b66a096959aa refsanalysis.py=v1.14.0 -->
 
 Every file under `forefst/` and `refsanalysis/`, and the exact command that produced it.
 Regenerate with `analysis/tools/analysis_scripts/gen_samples.sh`. Image path shown as the basename.
@@ -35,12 +35,16 @@ Regenerate with `analysis/tools/analysis_scripts/gen_samples.sh`. Image path sho
 | `timestomp.txt` | `forefst wininsiderrefs8gtest2.raw timestomp` |
 | `timestomp.csv` | `forefst wininsiderrefs8gtest2.raw timestomp --csv` |
 | `usn.txt` | `forefst wininsiderrefs8gtest2.raw usn --stats` |
+| `usn.summary.txt` | `forefst wininsiderrefs8gtest2.raw usn` |
 | `mlog.txt` | `forefst wininsiderrefs8gtest2.raw mlog --stats` |
+| `mlog.summary.txt` | `forefst wininsiderrefs8gtest2.raw mlog` |
 | `mlog.parsed.txt` | `forefst wininsiderrefs8gtest2.raw mlog --parse` |
 | `mlog.csv` | `forefst wininsiderrefs8gtest2.raw mlog --csv mlog.csv` |
 | `security.txt` | `forefst wininsiderrefs8gtest2.raw security` |
+| `security.v.txt` | `forefst wininsiderrefs8gtest2.raw security -v` |
 | `security.files.txt` | `forefst wininsiderrefs8gtest2.raw security --files` |
 | `integrity.txt` | `forefst wininsiderrefs8gtest2.raw integrity` |
+| `integrity.v.txt` | `forefst wininsiderrefs8gtest2.raw integrity -v` |
 | `dataruns.txt` | `forefst wininsiderrefs8gtest2.raw dataruns` |
 | `export.reparse.txt` | `forefst wininsiderrefs8gtest2.raw export reparse` |
 | `export.reparse.json` | `forefst wininsiderrefs8gtest2.raw export reparse --json` |

@@ -25,27 +25,27 @@ The task is to reproduce that list from metadata alone.
 ### Step 1 — Ask the tool: `files --jsonl`, then read `HardLinkCount` / `HardLinkNames`
 
 The output (one JSON object per directory entry, in the order printed; the rows of the two directories are left
-out, and each file row is cut, `[...]`, to the fields used here, of its 42):
+out, and each file row is cut, `[...]`, to the fields used here, of its 43):
 
 ```text
 $ forefst.py win11refs2gtargeted.raw files --jsonl | grep -i hltest
 [...]
-{"ObjectRef": "0x600:0x3", "FullPath": "hltest_dir1/link1_to_file1.txt", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 4, "HardLinkNames": ["hltest_dir1/link1_to_file1.txt", "hltest_dir1/link3_to_file1.txt", "hltest_dir2/link2_to_file1.txt", "hltest_file1.txt"], [...]}
-{"ObjectRef": "0x600:0x3", "FullPath": "hltest_dir1/link3_to_file1.txt", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 4, "HardLinkNames": ["hltest_dir1/link1_to_file1.txt", "hltest_dir1/link3_to_file1.txt", "hltest_dir2/link2_to_file1.txt", "hltest_file1.txt"], [...]}
-{"ObjectRef": "0x600:0x5", "FullPath": "hltest_dir1/survivor.txt", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 1, "HardLinkNames": [], [...]}
+{"FileRef": "0x600:0x3", [...], "FullPath": "hltest_dir1/link1_to_file1.txt", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 4, "HardLinkNames": ["hltest_dir1/link1_to_file1.txt", "hltest_dir1/link3_to_file1.txt", "hltest_dir2/link2_to_file1.txt", "hltest_file1.txt"], [...]}
+{"FileRef": "0x600:0x3", [...], "FullPath": "hltest_dir1/link3_to_file1.txt", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 4, "HardLinkNames": ["hltest_dir1/link1_to_file1.txt", "hltest_dir1/link3_to_file1.txt", "hltest_dir2/link2_to_file1.txt", "hltest_file1.txt"], [...]}
+{"FileRef": "0x600:0x5", [...], "FullPath": "hltest_dir1/survivor.txt", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 1, "HardLinkNames": [], [...]}
 [...]
-{"ObjectRef": "0x600:0x3", "FullPath": "hltest_dir2/link2_to_file1.txt", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 4, "HardLinkNames": ["hltest_dir1/link1_to_file1.txt", "hltest_dir1/link3_to_file1.txt", "hltest_dir2/link2_to_file1.txt", "hltest_file1.txt"], [...]}
-{"ObjectRef": "0x600:0x4", "FullPath": "hltest_dir2/link_to_file2.txt", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 2, "HardLinkNames": ["hltest_dir2/link_to_file2.txt", "hltest_file2.txt"], [...]}
-{"ObjectRef": "0x600:0x3", "FullPath": "hltest_file1.txt", [...], "FileSize": 36, "Created": "2026-06-14T06:03:20.9010724Z", "Modified": "2026-06-14T06:03:20.9031113Z", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 4, "HardLinkNames": ["hltest_dir1/link1_to_file1.txt", "hltest_dir1/link3_to_file1.txt", "hltest_dir2/link2_to_file1.txt", "hltest_file1.txt"], [...]}
-{"ObjectRef": "0x600:0x4", "FullPath": "hltest_file2.txt", [...], "FileSize": 36, "Created": "2026-06-14T06:03:20.9470439Z", "Modified": "2026-06-14T06:03:20.9470439Z", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 2, "HardLinkNames": ["hltest_dir2/link_to_file2.txt", "hltest_file2.txt"], [...]}
+{"FileRef": "0x600:0x3", [...], "FullPath": "hltest_dir2/link2_to_file1.txt", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 4, "HardLinkNames": ["hltest_dir1/link1_to_file1.txt", "hltest_dir1/link3_to_file1.txt", "hltest_dir2/link2_to_file1.txt", "hltest_file1.txt"], [...]}
+{"FileRef": "0x600:0x4", [...], "FullPath": "hltest_dir2/link_to_file2.txt", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 2, "HardLinkNames": ["hltest_dir2/link_to_file2.txt", "hltest_file2.txt"], [...]}
+{"FileRef": "0x600:0x3", [...], "FullPath": "hltest_file1.txt", [...], "FileSize": 36, "Created": "2026-06-14T06:03:20.9010724Z", "Modified": "2026-06-14T06:03:20.9031113Z", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 4, "HardLinkNames": ["hltest_dir1/link1_to_file1.txt", "hltest_dir1/link3_to_file1.txt", "hltest_dir2/link2_to_file1.txt", "hltest_file1.txt"], [...]}
+{"FileRef": "0x600:0x4", [...], "FullPath": "hltest_file2.txt", [...], "FileSize": 36, "Created": "2026-06-14T06:03:20.9470439Z", "Modified": "2026-06-14T06:03:20.9470439Z", [...], "RecordPlacement": "split", "DataResidency": "inline", [...], "HardLinkCount": 2, "HardLinkNames": ["hltest_dir2/link_to_file2.txt", "hltest_file2.txt"], [...]}
 ```
 
 Every one of file1's 4 names carries the *same* `HardLinkCount` 4 and the *same* `HardLinkNames` array — the tool
 reports the whole group from any member. file2's two names both read `2`; `survivor.txt` reads `1` with an empty
 `HardLinkNames`. This reproduces `fsutil hardlink list` exactly (4 / 2 / 1).
 
-All seven rows' `ObjectRef` begins with `0x600`, their `HomeOID` — the directory they were created in. A file has no
-OID of its own: it is identified by its `ObjectRef` (`HomeOID:FileID`), `0x600:0x3` for file1's four names and
+All seven rows' `FileRef` begins with `0x600`, their `HomeOID` — the directory they were created in. A file has no
+OID of its own: it is identified by its `FileRef` (`HomeOID:FileOrdinal`), `0x600:0x3` for file1's four names and
 `0x600:0x4` for file2's two.
 
 Note what the rows' `"DataResidency": "inline"` beside `"RecordPlacement": "split"` means here.
@@ -80,7 +80,7 @@ Decoded against the index-entry value table in [Directory Entries](../structures
 
 ```text
 +0x00 child ordinal = 3
-+0x08 home-dir backref = 0x600
++0x08 HomeOID = 0x600
 +0x10 created = 0x01dcfbc380998224 (2026-06-14 06:03:20.901072)
 +0x18 modified = 0x01dcfbc38099d1c9 (2026-06-14 06:03:20.903111)
 +0x38 file size = 36
@@ -94,7 +94,7 @@ These fields match the `hltest_file1.txt` JSONL row from Step 1 (its `Created` /
 **These two fields are the file's identity.** The file's type-0x40 backing record is keyed by them, and a home
 directory holds at most one backing per ordinal, so `(home 0x600, ordinal 3)` names exactly one object.
 
-- The tool resolves each name through that home key `(home, file_id)` and checks that the backing's size equals the
+- The tool resolves each name through that home key `(home, ordinal)` and checks that the backing's size equals the
   name's own cached size (`value+0x38` = 36).
 - Where a name's cached size is stale, it accepts the backing when the backing's type-0x39 back-pointers list that
   name.
@@ -149,7 +149,7 @@ its row header):
 
 ```text
 +0x00 child ordinal = 4
-+0x08 home-dir backref = 0x600
++0x08 HomeOID = 0x600
 +0x10 created = 2026-06-14 06:03:20.947043
 +0x18 modified = 2026-06-14 06:03:20.947043
 +0x38 file size = 36
@@ -158,7 +158,7 @@ its row header):
 file2 shares `home = 0x600` with file1 — both were created in the volume root — but its **ordinal is 4, not 3**,
 and its create/modify times differ.
 
-This is exactly why the home backref *alone* is insufficient: grouping by `home=0x600` would wrongly merge file1,
+This is exactly why the HomeOID *alone* is insufficient: grouping by `home=0x600` would wrongly merge file1,
 file2 and survivor into one group of 7 names. Resolving each name through its home key keeps file1's backing
 `(0x600, 3)` and file2's `(0x600, 4)` apart. The two files have the same size (36 bytes), so here it is the
 ordinal, under the shared home, that separates them; the size only confirms each match. See
@@ -188,13 +188,13 @@ copy reports "no hard links" on a volume that has them.
  reproduces `fsutil hardlink list` (4 / 2 / 1); checked against each name's own size over the corpus, the
  grouping shows **0 over-merge across 110+ images**.
 - **The tool's count is a join on the file's backing record**, not a read of the backing's own counter
- (`$SI+0x70`) and not a metadata tuple: the tool resolves each name through its home key `(home, file_id)`,
+ (`$SI+0x70`) and not a metadata tuple: the tool resolves each name through its home key `(home, ordinal)`,
  accepts the backing when its size equals the name's (`value+0x38`), or when its back-pointers list a name whose
  cached size is stale, and groups the names of each backing.
 - **The decoded bytes match the tool output exactly** — ordinal 3 / home 0x600 / size 36 /
  the two FILETIMEs for file1 — so every step of the reconstruction can be
  checked.
-- **`value+0x08` (home-dir backref = 0x600) records where the file was created:** it records the directory the
+- **`value+0x08` (HomeOID = 0x600) records where the file was created:** it records the directory the
  file was *first created in* (here the volume root), and survives even after the file is
  hard-linked into `hltest_dir1` / `hltest_dir2` — a fact a live `dir` listing never shows.
 - **Read `$SI+0x70` from the backing, not the name row.** In an embedded record it reads 1; a
@@ -210,7 +210,6 @@ copy reports "no hard links" on a volume that has them.
 - [Hard Links](../concepts/hard_links.md) — how a file's names are joined to one object, where `$SI+0x70` holds the
   count, and the hard-link flag
 - [Directory Entries](../structures/directory_entries.md) — the type-0x30 key and the index-entry value layout decoded in Step 2
-- [Standard Information](../attributes/STANDARD_INFORMATION.md) — the `$SI+0x70` "HardLinkCount" field and the `$SI+0x58` NextFileId ordinal source
+- [Standard Information](../attributes/STANDARD_INFORMATION.md) — the `$SI+0x70` "HardLinkCount" field and the `$SI+0x58` field (`NextFileOrdinal`), the ordinal's source
 - [Record placement and data residency](../concepts/placement_and_residency.md) — why hard-linking splits the record out of the name row, and why the data does not move
-- [Object Table](../structures/object_table.md) — resolving the `value+0x08` home backref OID
-- Master reference: `structure_reference.md` §J (Hard Links), §C.3 (index-entry value), §C.7 (`$SI+0x70`)
+- [Object Table](../structures/object_table.md) — resolving the `value+0x08` HomeOID

@@ -32819,7 +32819,7 @@ Container Table
 ==============================================================================
 13 Global Root Tables
 ==============================================================================
-  Idx Table Name                  TableID     Root LCN Physical LCN    Sig Translation
+  Idx Table Name                  TableId     Root LCN Physical LCN    Sig Translation
   ----------------------------------------------------------------------------
   0   Object ID Table                 0x2      0x11610       0x1610   MSB+ translated
   1   Medium Allocator               0x21      0xe8404      0x60404   MSB+ translated

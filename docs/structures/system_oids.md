@@ -63,70 +63,15 @@ The two copies of every pair hold the same rows.
 
 ## Heat engine table (OID 0x30)
 
-Present from v3.10 onwards. The driver creates it at mount when it is absent, so an upgraded volume gets it at its
-first mount by a Windows 11 24H2 driver or one of the first three Insider builds (the Windows 11 23H2 driver was not read for it). It is the table in which the driver's heat engine (`CmsVolumeHeatEngine`) keeps
-its I/O metrics, one generation at a time: a generation is opened every 600 seconds by default and kept when the volume
-had I/O in it, and a dismount closes one more. At most 720 generations are kept (five days of 10-minute generations);
-the oldest are trimmed. The window, the generation length and the number of metric records each container keeps (20)
-are the volume's heat-engine settings, kept in the Container Table's root data
-([Container Table](container_table.md#compression-policy-root-page-extended-header)); the volume's I/O-metrics control
-code can change them, so the engine keeps window / generation generations.
-
-The table holds two kinds of rows: two generation-totals rows per generation, and one container-metrics row per
-container and direction that had I/O in it. Each row's key is its value's first 16 bytes.
-
-**Key** (16 bytes; format 3.10 and later):
-
-| Offset | Size | Field | Description |
-|--------|------|-------|-------------|
-| 0x00 | 8 | Generation | the generation's time, a FILETIME |
-| 0x08 | 8 | Row selector | 0 or 1 on a generation-totals row; the container number × 2 plus the read/write bit on a container-metrics row |
-
-**Generation totals** (80 bytes; format 3.10 and later):
-
-| Offset | Size | Field | Description |
-|--------|------|-------|-------------|
-| 0x00 | 8 | Generation | the key's generation time |
-| 0x08 | 8 | Read/write type | 0 or 1 (which value is read and which write: not decoded) |
-| 0x10 | 56 | Totals | seven u64 totals (what each counts: not decoded) |
-| 0x48 | 8 | (not decoded) | 0 |
-
-**Container metrics** (44 bytes; format 3.10 and later):
-
-| Offset | Size | Field | Description |
-|--------|------|-------|-------------|
-| 0x00 | 8 | Generation | the key's generation time |
-| 0x08 | 8 | Container and direction | the container number × 2 plus the read/write bit |
-| 0x10 | 8 | First counter | what it counts: not decoded |
-| 0x18 | 8 | Second counter | what it counts: not decoded |
-| 0x20 | 1 | Map offset | 0x28 |
-| 0x21 | 1 | Map size | in 32-bit units |
-| 0x28 | 4 | Map | a 32-bit map (what it marks: not decoded) |
-
-**Root data** (512 bytes; format 3.10 and later):
-
-| Offset | Size | Field | Description |
-|--------|------|-------|-------------|
-| 0x04 | 4 | Generation count | the number of generations the table holds |
-
-**What it tells.** The generation times record when the volume had I/O: on a volume mounted for hours they step by
-600 seconds, and a mount of a few minutes leaves about one generation. Each container row says which
-part of the volume had I/O in that generation. The one volume measured that was formatted with heat gathering
-disabled holds generations too (3). The table can be empty: it holds no generation on some volumes of 3.10 and later. Not
-decoded: what the counters and the map count, and which read/write value is which.
+Present from v3.10 onwards: the table in which the driver's heat engine keeps its I/O metrics, one generation at a
+time. Its rows, its root data and what it tells are on its own page: [Heat Engine Table](heat_engine_table.md).
 
 ## Security Descriptor Table (OID 0x530)
 
 OID 0x530 is the single, centralized store for security descriptors, indexed by Security ID. Each file or directory
 carries a compound Security ID in its `$SI`; that value resolves directly into this table.
 
-### Key format — 16 bytes
-
-| Offset | Size | Field | Description |
-|--------|------|-------|-------------|
-| 0x00 | 8 | Value length (u64) | — |
-| 0x08 | 4 | Security ID high (u32) | — |
-| 0x0C | 4 | Security ID low (u32) | — |
+Each row's key is 16 bytes: the value's length and the two halves of the Security ID.
 
 Security descriptors themselves are standard Windows self-relative `SECURITY_DESCRIPTOR` structures containing Owner
 SID, Group SID, DACL with ACEs, and SACL (when present).
@@ -185,7 +130,7 @@ wrappers for standalone system OIDs, not independent data stores.
 | Field | Value |
 |-------|-------|
 | Key | type 0x0030, key_flags 0x0001, "Reparse Index" (UTF-16LE) |
-| File id (val+0x80 = $SI+0x58) | 0x400 |
+| File ordinal (val+0x80 = $SI+0x58) | 0x400 |
 | Relationship | File entry wrapper for standalone OID 0x540/0x541 (schema 0x160) |
 | Driver function | `InitializeReparseIndexTable` creates OID 0x540/0x541 first, then creates this entry via `OpenFileSystemFile` |
 | Sub-records | None on v3.4; 1 multi-instance on v3.7 |
@@ -195,7 +140,7 @@ wrappers for standalone system OIDs, not independent data stores.
 | Field | Value |
 |-------|-------|
 | Key | type 0x0030, key_flags 0x0001, "Security Descriptor Stream" (UTF-16LE) |
-| File id (val+0x80 = $SI+0x58) | 0x200 |
+| File ordinal (val+0x80 = $SI+0x58) | 0x200 |
 | Relationship | File entry wrapper for standalone OID 0x530 |
 | Driver function | `OpenSecurityFile` |
 | SecurityId | Always 0 (this file entry itself has no security descriptor) |
@@ -206,7 +151,7 @@ wrappers for standalone system OIDs, not independent data stores.
 | Field | Value |
 |-------|-------|
 | Key | type 0x0030, key_flags 0x0001, "Volume Direct IO File" (UTF-16LE) |
-| File id (val+0x80 = $SI+0x58) | 0x100 |
+| File ordinal (val+0x80 = $SI+0x58) | 0x100 |
 | Purpose | DASD (Direct Access Storage Device) file representing the raw volume for direct I/O |
 | Driver function | `InitializeDasdFile` |
 | Sub-records | None on any version |
@@ -220,7 +165,7 @@ by `ConditionallyCreateOrOpenFileSystemFile` wrapping `OpenFileSystemFile`. Remo
 | Field | Value |
 |-------|-------|
 | Key | type 0x0030, key_flags 0x0001, "Change Journal" (UTF-16LE) |
-| File id (val+0x80 = $SI+0x58) | 0x501 on every volume measured with a journal |
+| File ordinal (val+0x80 = $SI+0x58) | 0x501 on every volume measured with a journal |
 | Stream count (val+0x20) | 3 |
 | Sub-records | 2 multi-instance (data stream extents for $J and $Max) + 1 single-instance (journal metadata) |
 
@@ -245,6 +190,7 @@ Object Table on disk; it appears to be an in-memory-only construct used during m
 - [Object Table](object_table.md) — all system OIDs are entries in the Object Table
 - [Schema Table](schema_table.md) — each system table has a schema defining its key comparison
 - [Security Descriptors](security_descriptors.md) — the OID 0x530 store and Security ID resolution
+- [Heat Engine Table](heat_engine_table.md) — OID 0x30, its rows and its root data
 - [Checkpoint (CHKP)](chkp.md) — the root table pointers include several system table pairs
 
 ## Evidence
@@ -258,10 +204,7 @@ security map), the per-version child contents, and the degenerate-child layouts 
 corpus and corroborated by the named driver functions: `CreateDownlevelDegenerateMetadataObjects`,
 `OpenFileSystemFile`, `InitializeReparseIndexTable`, `OpenSecurityFile`, `InitializeDasdFile`.
 
-The heat engine table (OID 0x30) is read in the driver's heat engine (`CmsVolumeHeatEngine::Initialize`, `Persist`,
-`TrimPersistedEntries`, in Windows 11 24H2 and the first three Insider builds) and measured on every test volume of 3.10 and
-later: schema 0xe130 at its root, two total rows per generation, the generation count in its root data, and 600-second
-steps on the volumes mounted for hours.
+The heat engine table (OID 0x30): see [Heat Engine Table](heat_engine_table.md).
 
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 off these pages, in the project's records: `analysis/site_values.md` in the repository.

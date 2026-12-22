@@ -9,7 +9,7 @@ ReFS Deleted File Finder
   Checkpoints:  2 (VC: 265 in use; 264 superseded)
   Objects:      47
   What this is: rows RECOVERED from metadata pages (best effort), not the volume's current content;
-                each entry says what it is (DELETED, RENAMED, ...) and what decided it.
+                each entry says what it is (DELETED, DELETED OR RENAMED, ...) and what decided it.
 
 ── Trash Table (OID 0xd) ──
   Empty (0 rows)

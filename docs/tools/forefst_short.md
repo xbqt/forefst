@@ -20,7 +20,7 @@ with every option and what each command prints, is [forefst.py in long](forefst.
 forefst.py disk.raw                                   # volume summary (the default view)
 forefst.py disk.raw files                             # CSV file listing to stdout
 forefst.py disk.raw files --csv listing.csv          # … to a file
-forefst.py disk.raw files --json                      # JSON array
+forefst.py disk.raw files --json                      # JSON: Rows, Statements
 forefst.py disk.raw files --body timeline.body       # body file for mactime
 forefst.py disk.raw files --filter ea                 # only EA-bearing files
 forefst.py disk.raw deleted                           # list deleted files and whether each is recoverable
@@ -41,7 +41,7 @@ Each command in one line, as `forefst.py --list` prints it; the name leads to it
 | Command | What it does |
 |---|---|
 | **core** | |
-| [`files`](forefst.md#files--list-files-and-directories) | List files and directories. Identity is one `ObjectRef` column (a directory's `OID:0x0`, or a file's FileRef `HomeOID:FileID`); `HomeOID` is the directory the file was CREATED in, which a move does not change |
+| [`files`](forefst.md#files--list-files-and-directories) | List files and directories. Identity is one `FileRef` column (a directory's `OID:0x0`, or a file's FileRef `HomeOID:FileOrdinal`); `HomeOID` is the directory the file was CREATED in, which a move does not change |
 | [`summary`](forefst.md#summary--full-volume-triage-report) | Extended volume summary — full directory walk + all metrics |
 | [`search`](forefst.md#search--find-filesdirectories-by-name--alias-find) | Search files/directories by name (PATTERN; add --regex)  [alias: find] |
 | [`details`](forefst.md#details--all-attributes-for-one-object) | All attributes for one object — by path, or by id: a file's FileRef, a directory's or system object's OID (PATH \| ID \| --path \| --id) |
@@ -49,13 +49,13 @@ Each command in one line, as `forefst.py --list` prints it; the name leads to it
 | [`usn`](forefst.md#usn--usn-change-journal) | USN (Change) Journal parser — file change records (-v/--list/--stats/--id/--json/--info/--csv FILE) |
 | [`mlog`](forefst.md#mlog--mlog-durable-transaction-log) | MLog (durable log) parser — redo records and transactions (-v/--parse/--stats/--id/--json/--raw-scan/--info) |
 | [`extract`](forefst.md#extract--extract-a-files-content-or-one-ads) | Extract a file's content to stdout — by full path (direct, any depth) or bare name (first match; --oid/--depth scope the name search) |
-| [`security`](forefst.md#security--security-descriptors--acls) | Security descriptors / ACLs per object (-v/--files/--json/--audit/--sid/--file) |
+| [`security`](forefst.md#security--security-descriptors--acls) | Security descriptors / ACLs per object (-v/--files/--json/--csv/--audit/--sid/--file) |
 | [`specials`](forefst.md#specials--special-attribute-files-one-discoverable-home) | Special-attribute files — ads/reparse/wsl/hardlink/sparse/encrypted/compressed/integrity/ea/snapshot (specials [type\|all]; --csv/--json/--jsonl) |
 | [`ads`](forefst.md#specials--special-attribute-files-one-discoverable-home) | Named data streams (ADS) across the volume — shortcut for `specials ads` (--csv/--json/--jsonl; extract via export ads) |
-| [`reparse`](forefst.md#reparse--reparse-points-symlinks--junctions--wsl) | Reparse points — symlinks/junctions/WSL + the reparse index (-v/--index/--json/--tag/--file) |
-| [`deleted`](forefst.md#deleted--the-deleted-file-view-list--recoverability) | Deleted-file VIEW + recoverability verdict — `recovery` mode by default; `--full` for the complete scan (write with `export deleted`) |
+| [`reparse`](forefst.md#reparse--reparse-points-symlinks--junctions--wsl) | Reparse points — symlinks/junctions/WSL + the reparse index (-v/--index/--json/--csv/--tag/--file) |
+| [`deleted`](forefst.md#deleted--the-deleted-file-view-list--recoverability) | Deleted-file VIEW: what each row is and what content can be had back — `recovery` mode by default; `--full` for the complete scan (write with `export deleted`) |
 | [`recyclebin`](forefst.md#recyclebin--decode-recyclebin-i-metadata) | Decode $RECYCLE.BIN $I metadata — original path, deletion time, size, $R payload (--json) |
-| [`snapshots`](forefst.md#snapshots--stream-snapshots-cow-versions) | Stream snapshots (CoW versions) — list / preview / extract (-v/--json/--show/--extract) |
+| [`snapshots`](forefst.md#snapshots--stream-snapshots-cow-versions) | Stream snapshots (CoW versions) — list / preview / extract (-v/--csv/--json/--jsonl/--show/--extract) |
 | [`integrity`](forefst.md#integrity--verify-metadata-page-checksums) | Verify metadata-page checksums (-v/--checksums/--fullchecksums) |
 | [`export`](forefst.md#export--get-data-out-one-home-for-every-extraction-path) | Get data out — export file\|ads\|reparse\|resident-all\|snapshots\|deleted\|recyclebin\|metadata (screen or -o/auto-dir) |
 | [`dataruns`](forefst.md#dataruns--file-data-extents--data-runs) | File data extents / data-runs per object (-v/--oid/--depth) |

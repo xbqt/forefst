@@ -38,7 +38,7 @@ Container Table Entries
   Total capacity: 536854528 clusters (2047.9 GiB), the sum of the rows' capacities
   By state: 32767 translated, 0 not translated
 
-  ID       Phys LCN       Flags      Row Type
+  Id       Phys LCN       Flags      Row Type
   -------- -------------- -------- ----- --------------------
   0x2      0x0            0x1        160 -
   0x3      0x51c000       0x1        160 -

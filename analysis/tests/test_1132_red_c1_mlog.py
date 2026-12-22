@@ -620,7 +620,9 @@ SAMPLE = "step5/win11refstestmftecmd.raw"
 # RC1D/evidence/measures/g1b_hval_sample.json)
 # (so on the sample these nodes no longer see a directory-set row: that output -- both sets printed, never a pick, and
 # "names not paired" -- is pinned by test_1132_g1_mlog test_d53_* and test_1132_g1b_mlog r8 / r14 / review_5)
-MOVES, MOVE_SINGLE, MOVE_OVERLAP, MOVE_MULTI_DISJOINT = 295, 295, 0, 0
+# 1.15.0 (one row per operation): every move or rename is a row of its own -- the pairs that sat in another row's
+# "also ..." sentence are rows now: 314 moves and 384 renames on the sample (295 and 323 rows until then)
+MOVES, MOVE_SINGLE, MOVE_OVERLAP, MOVE_MULTI_DISJOINT = 314, 314, 0, 0
 MOVE_OR_RENAME_ROWS = 0
 _OIDS = re.compile(r"0x[0-9a-f]+")
 
@@ -704,7 +706,7 @@ def test_n431_a_single_pair_is_printed_only_where_each_side_names_one_parent_on_
 # Group 1 (1.14.0): the 30 RENAME rows whose sets differ are MOVE_OR_RENAME (decision 53), one is DATA_OR_REPARSE_WRITE
 # Group 1b (1.14.0, N556): 323 RENAME rows, each a pair the file's records give ('same parent 0x..: old → new'); the
 # pair read inside its own transaction (independent review 1) adds one (322 before)
-RENAMES, RENAME_SINGLE, RENAME_SETS_EQUAL, RENAME_SETS_DIFFER = 323, 323, 0, 0
+RENAMES, RENAME_SINGLE, RENAME_SETS_EQUAL, RENAME_SETS_DIFFER = 384, 384, 0, 0     # 1.15.0: see MOVES
 
 
 def _rename_sides():

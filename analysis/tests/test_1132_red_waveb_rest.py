@@ -1423,8 +1423,10 @@ def _timeline_usn_rows(out):
             f = next(csv.reader([ln]))
         except (csv.Error, StopIteration) as e:          # LB45: `timeline --csv` prints no such line; never skipped
             raise RedFixtureError("timeline --csv printed a line the csv module cannot read (%r): %r" % (e, ln[:200]))
-        if len(f) == 7 and f[2] == "USN":                        # Q-C: (time, source, Source, OID, Name, PathToday, Event)
-            rows.append([f[0], f[2], f[3], f[4], f[6]])          # the reader's (time, source, oid, name, event)
+        # 1.15.0 (the log rows; the maintainer's decision): (Timestamp, TimeSource, TimeBefore, TimeAfter, Source,
+        # FileRef, WindowsFileId128, TableOID, FileName, ParentOID, ParentPathToday, Event)
+        if len(f) == 12 and f[4] == "USN":
+            rows.append([f[0], f[4], f[5], f[8], f[11]])         # the reader's (time, source, FileRef, name, event)
 
     return rows
 
@@ -1483,7 +1485,7 @@ def test_n255_a_nameless_record_is_not_filed_under_its_home_path_on_image_win11r
     _fx(rows, "timeline --csv printed no USN row" + _ctx(rc, out, err))
     pathy = [r for r in rows if "/" in r[3]]
     assert not pathy, "%d USN row(s) carry a path (a record's own name never holds '/'): %r" % (len(pathy), pathy[:2])
-    mine = [r for r in rows if r[2] == "0x77d" and r[4] == "FILE_DELETE|CLOSE"
+    mine = [r for r in rows if r[2] == "0x77d:0x2" and r[4] == "FILE_DELETE|CLOSE"
             and (r[3] == "" or re.search(r"(?i)0x77d:0x2\b", r[3]))]
     assert mine, "no USN row names the nameless record by an empty name or its FileRef 0x77d:0x2"
 
@@ -1494,7 +1496,7 @@ def test_n255_control_usn_lists_the_nameless_record_with_its_empty_name_on_image
     _mft_nameless()
     rc, out, err = _crun(FOREFST, G3.MFT, "usn", "--csv")
     rows = [r for r in csv.DictReader(io.StringIO(out)) if r.get("USN") == str(NAMELESS_USN)]   # acceptance 1.14.0
-    assert len(rows) == 1 and rows[0]["FileName"] == "" and rows[0]["ObjectRef"] == "0x77d:0x2" \
+    assert len(rows) == 1 and rows[0]["FileName"] == "" and rows[0]["FileRef"] == "0x77d:0x2" \
         and rows[0]["ParentOID"] == "0x0", rows
 
 

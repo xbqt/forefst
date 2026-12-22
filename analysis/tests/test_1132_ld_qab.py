@@ -108,7 +108,8 @@ def test_qa_details_and_refsanalysis_attributes_name_it():
 
 # ═══ Q-B: where a live file's earlier map's clusters are now ═════════════════════════════════════════════════
 
-_BASE = "metadata + extent map, not carved: the same file is live (`extract` gives its current content); "
+# 1.15.0: the sentence is `ContentReason` (beside `Content` none); "metadata + extent map, " went with `Recoverability`
+_BASE = "not carved: the same file is live (`extract` gives its current content); "
 _SAME = "this map's clusters are the live file's, at the same offsets"
 _NOT_CHECKED = "where this map's clusters are now was not checked"
 _OLD = "may hold that content now"
@@ -118,7 +119,7 @@ def _live_entry(status=None, ref="0x761:0x5"):
     """A RENAMED entry whose 0x1000 holder maps 3 written clusters at PLCN 10-12 (VLCN V(10)), file VCN 0-2."""
     hv = C.holder_value(3 * C.CS, 3 * C.CS, [C.ext_row(C.V(10), 0, 3)])
     vd = C.long_row([(C.key80(0x1000), hv)], size=3 * C.CS, alloc=3 * C.CS)
-    return C.entry("a.bin", vd, status=status or F._ST_RENAMED, identity_ref=ref, live_refs=[ref])
+    return C.entry("a.bin", vd, status=status or F._ST_ELSEWHERE, identity_ref=ref, live_refs=[ref])
 
 
 def _index(*runs):
@@ -178,7 +179,7 @@ def test_qb_planted_a_mix_is_counted():
 def test_qb_planted_a_refused_map_gives_the_plan_s_reason_not_a_placement():
     hv = C.holder_value(2 * C.CS, 2 * C.CS, [C.ext_row(C.V(10), 0, 2, C.NW)])
     vd = C.long_row([(C.key80(0x1000), hv)], size=2 * C.CS, alloc=2 * C.CS)
-    e = C.entry("u.bin", vd, status=F._ST_RENAMED, identity_ref="0x761:0x5", live_refs=["0x761:0x5"])
+    e = C.entry("u.bin", vd, status=F._ST_ELSEWHERE, identity_ref="0x761:0x5", live_refs=["0x761:0x5"])
     plan = F._entry_carve_plan(e, C.CS, C._tr())
     _fx(plan and plan["refuse"], "the planted map is not refused: %r" % (plan,))
     assert _label(e, _index((10, 2, "0x770:0x2", "big/report.tmp", 0))) == _BASE + (
@@ -229,7 +230,7 @@ def test_qb_synthetic_volume_no_live_file_holds_the_clusters(tmp_path):
     assert want in line[0] and "copy of the current entry (same dates)" in line[0], line[0]
     rc, out, err, rows = D._syn_csv(path, "deleted")
     r = [x for x in rows if x["FileName"] == "a.bin"]
-    assert r and r[0]["Recoverability"].endswith(want) and r[0]["Dates"] == "same", r
+    assert r and r[0]["Content"] == "none" and r[0]["ContentReason"].endswith(want) and r[0]["Dates"] == "same", r
 
 
 # ─── the image: win10refs5g64k ─────────────────────────────────────────────────────────────────────────────────
@@ -244,14 +245,15 @@ _OTHER_FILE = {"xbpt_archive_sync_589134.csv": _INDIA, "xbpt_quebec_sierra_69331
 
 @pytest.fixture(scope="module")
 def view64k():
-    rc, out, err = _run(FOREFST, _img(IMG64K), "deleted", "-v")      # group 2: the blocks are under -v
+    # group 2: the blocks are under -v; 1.15.0: the rows of files that still exist are listed with --with-live
+    rc, out, err = _run(FOREFST, _img(IMG64K), "deleted", "-v", "--with-live")
     _fx(rc == 0, "deleted on win10refs5g64k exits %d:\n%s" % (rc, err[-2000:]))
     return out
 
 
 @pytest.fixture(scope="module")
 def csv64k():
-    rc, out, err = _run(FOREFST, _img(IMG64K), "deleted", "--csv", "-")
+    rc, out, err = _run(FOREFST, _img(IMG64K), "deleted", "--with-live", "--csv", "-")
     _fx(rc == 0, "deleted --csv - on win10refs5g64k exits %d:\n%s" % (rc, err[-2000:]))
     return list(csv.DictReader(io.StringIO(out)))
 
@@ -272,31 +274,43 @@ def _field(blk, key):
     return got[0] if got else None
 
 
+def _reason(blk):
+    """The reason of the entry's `Content:` line (1.15.0: "Content: <word> -- <reason>"; "Recoverable: <reason>" until
+    1.14.3), for a row of a live file: its word is `none`."""
+    got = _field(blk, "Content:")
+    assert got and got.startswith("none -- "), blk
+    return got[len("none -- "):]
+
+
 @pytest.mark.parametrize("name", _SAME_MAP)
 def test_qb_image_the_8_copies_share_the_live_file_s_clusters(view64k, name):
     blk = _block(view64k, name)
-    assert _field(blk, "Recoverable:") == _BASE + _SAME, blk
+    assert _reason(blk) == _BASE + _SAME, blk
     # the four times: Created, Modified and Accessed are the live record's, Changed is not (read from the rows)
     assert _field(blk, "Version:") == "earlier version (dates differ: Changed)", blk
 
 
 @pytest.mark.parametrize("name", sorted(_OTHER_FILE))
 def test_qb_image_the_3_earlier_versions_name_the_file_that_holds_their_clusters(view64k, name):
+    # 1.15.0 (the shared-clusters rule): the two large files hold these clusters in extents marked never written
+    # (`dataruns` says NEVER-WRITTEN), so the sentence names them as owners that never wrote the clusters
     blk = _block(view64k, name)
-    assert _field(blk, "Recoverable:") == _BASE + "this map's clusters now lie in the extents of " + _OTHER_FILE[name], blk
+    assert _reason(blk) == (_BASE + "this map's clusters are owned by " + _OTHER_FILE[name]
+                            + ", which never wrote them (the image holds what was there before)"), blk
     assert _field(blk, "Version:") == "earlier version (dates differ: Modified, Changed)", blk
 
 
 def test_qb_image_every_live_file_map_says_where_its_clusters_are(view64k, csv64k):
     """No entry keeps the old sentence, none is 'not checked'; the CSV says what the view says."""
     assert _OLD not in view64k
-    rec = [ln.split("Recoverable:", 1)[1].strip() for ln in view64k.splitlines() if "Recoverable: " + _BASE[:40] in ln]
+    rec = [ln.split("Content: none -- ", 1)[1].strip() for ln in view64k.splitlines()
+           if "Content: none -- " + _BASE[:40] in ln]
     _fx(len(rec) >= 104, "fewer live-file maps than the 104 counted before the change: %d" % len(rec))
     assert all(r.startswith(_BASE) and not r.endswith(_NOT_CHECKED) for r in rec), [r for r in rec
                                                                                    if not r.startswith(_BASE)][:3]
     rows = {r["FileName"]: r for r in csv64k}
     for name in _SAME_MAP + tuple(_OTHER_FILE):
-        assert rows[name]["Recoverability"] == _field(_block(view64k, name), "Recoverable:"), name
+        assert rows[name]["Content"] == "none" and rows[name]["ContentReason"] == _reason(_block(view64k, name)), name
         assert rows[name]["Dates"] == "differ" and rows[name]["DatesDiffer"], rows[name]
 
 

@@ -1,7 +1,7 @@
 """E2 (1.14.0): the defects the wave golden's accounting and the form scan found after the answers (fixes/E2cd_NOTES.md
 section 8). RED on fixes/prefix_E2r (forefst 8d94e904, refsanalysis 20ba3dc6).
 
-  T1  timestomp's RecordPlacement is the walker's own (the name row's layout): every row's ObjectRef, RecordPlacement and
+  T1  timestomp's RecordPlacement is the walker's own (the name row's layout): every row's FileRef, RecordPlacement and
       DataResidency are `files`' for that path. E2b's N314 row read `record_embedded`, which timestomp's walker never
       sets, so every file was `split` (all 623,326 embedded rows of the corpus's 849,950 `timestomp --all` rows).
   T2  `export deleted --carve`: the index sentence says what the index holds since E-1 (every entry the report lists,
@@ -61,7 +61,7 @@ def _lines(text, rx):
 def _files_axes(img):
     rc, out, err = _run(FOREFST, img, "files", "--csv")
     _fx(rc == 0, "files --csv exits %d:\n%s" % (rc, err[-2000:]))
-    return {r["FullPath"]: (r["ObjectRef"], r["RecordPlacement"], r["DataResidency"])
+    return {r["FullPath"]: (r["FileRef"], r["RecordPlacement"], r["DataResidency"])
             for r in csv.DictReader(io.StringIO(out)) if r["IsDirectory"] == "false"}
 
 
@@ -73,8 +73,8 @@ def test_t1_timestomp_axes_are_the_files_axes(rel):
     rc, out, err = _run(FOREFST, img, "timestomp", "--all", "--csv", "-")
     rows = list(csv.DictReader(io.StringIO(out)))
     _fx(rows, "no timestomp rows:\n" + err[-2000:])
-    bad = [(r["FullPath"], (r["ObjectRef"], r["RecordPlacement"], r["DataResidency"]), files.get(r["FullPath"]))
-           for r in rows if (r["ObjectRef"], r["RecordPlacement"], r["DataResidency"]) != files.get(r["FullPath"])]
+    bad = [(r["FullPath"], (r["FileRef"], r["RecordPlacement"], r["DataResidency"]), files.get(r["FullPath"]))
+           for r in rows if (r["FileRef"], r["RecordPlacement"], r["DataResidency"]) != files.get(r["FullPath"])]
     assert not bad, "%d of %d rows differ from files: %r" % (len(bad), len(rows), bad[:5])
 
 
@@ -85,7 +85,7 @@ def test_t1_timestomp_json_rows_carry_the_same_axes():
     rows = json.loads(out)["Rows"]
     _fx(rows, "no timestomp rows")
     bad = [r["FullPath"] for r in rows
-           if (r["ObjectRef"], r["RecordPlacement"], r["DataResidency"]) != files.get(r["FullPath"])]
+           if (r["FileRef"], r["RecordPlacement"], r["DataResidency"]) != files.get(r["FullPath"])]
     assert not bad, bad[:5]
 
 
@@ -94,7 +94,9 @@ def test_t1_timestomp_json_rows_carry_the_same_axes():
 @pytest.fixture(scope="module")
 def carve(tmp_path_factory):
     d = str(tmp_path_factory.mktemp("e2r_carve") / "out")
-    rc, out, err = _run(FOREFST, _img(CARVE), "export", "deleted", "--carve", d)
+    # 1.15.0: the rows of files that still exist are in the outputs under --with-live (the index sentence's test
+    # needs one)
+    rc, out, err = _run(FOREFST, _img(CARVE), "export", "deleted", "--carve", d, "--with-live")
     _fx(os.path.isfile(os.path.join(d, "recovery_manifest.json")), "no manifest (rc %d):\n%s" % (rc, err[-2000:]))
     with open(os.path.join(d, "deleted_files.csv"), encoding="utf-8") as fh:
         index = list(csv.DictReader(fh))

@@ -15,7 +15,7 @@ The figures are measured, not typed: `forefst summary` on each image (2026-11-27
 [10.5281/zenodo.24747110](https://doi.org/10.5281/zenodo.24747110) (CC BY 4.0): three
 packs that can be downloaded alone, `refs-main` (the repository's four samples and two volumes with
 deletions), `refs-secondary` (ReFS 3.14) and `refs-secondary-pre314` (ReFS 3.4 to 3.10 and an upgrade). With
-the captures that hold the same bytes as one of them, they are 63 of the 129 images on the list. The record's
+the captures that hold the same bytes as one of them, they are 63 of the 182 images on the list. The record's
 `MANIFEST.tsv` lists them; the other images are available from the maintainer.
 
 > The images are sparse files: most of each image is empty space. Extract them with GNU tar (on macOS `gtar`) onto a
@@ -31,9 +31,9 @@ the captures that hold the same bytes as one of them, they are 63 of the 129 ima
 | 3.7 | 1 | 1 | 0 | 0 | 1 | 0 | 1 | 0 | 0 |
 | 3.9 | 2 | 2 | 0 | 0 | 2 | 0 | 2 | 0 | 0 |
 | 3.10 | 2 | 2 | 0 | 0 | 2 | 0 | 2 | 0 | 0 |
-| 3.14 | 110 | 103 | 4 | 3 | 104 | 6 | 106 | 4 | 43 |
+| 3.14 | 163 | 156 | 4 | 3 | 155 | 8 | 158 | 5 | 95 |
 
-124 ReFS volumes.
+177 ReFS volumes.
 
 - **Upgraded:** formatted at an earlier ReFS version and upgraded to the one shown; `summary` reads them as
   upgraded from before ReFS 3.10 (ReFS 3.4–3.9).
@@ -48,6 +48,9 @@ the captures that hold the same bytes as one of them, they are 63 of the 129 ima
 | 3.9 GiB | 59 |
 | 4.9 GiB | 2 |
 | 7.9 GiB | 18 |
+| 11.9 GiB | 1 |
+| 15.9 GiB | 1 |
+| 19.9 GiB | 51 |
 | 57.8 GiB | 2 |
 | 109.9 GiB | 1 |
 | 2.0 TiB | 11 |
@@ -60,15 +63,15 @@ how many they hold together.
 
 | Content | Volumes holding it | Count |
 |---|---:|---:|
-| Directories | 124 | 86,397 |
-| Files | 124 | 733,146 |
-| Files inline in the record | 109 | 563,575 |
-| Files in extents | 90 | 169,561 |
-| Files with more than one name | 75 | 101,709 |
-| Files with named streams | 66 | 3,960 |
+| Directories | 177 | 88,222 |
+| Files | 177 | 750,846 |
+| Files inline in the record | 162 | 578,665 |
+| Files in extents | 143 | 172,171 |
+| Files with more than one name | 78 | 101,712 |
+| Files with named streams | 119 | 4,017 |
 | Files with stream snapshots | 25 | 66 |
-| Encrypted files | 13 | 33 |
-| Files with an integrity stream | 15 | 3,521 |
+| Encrypted files | 64 | 84 |
+| Files with an integrity stream | 23 | 3,558 |
 | Files with the compressed attribute (0x800) | 0 | 0 |
 
 On 4 volumes the walk could not read every metadata page (stored as holes in the image file): their counts, and so the

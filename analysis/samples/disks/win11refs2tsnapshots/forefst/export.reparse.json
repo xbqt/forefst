@@ -6,7 +6,7 @@
   },
   "ReparsePoints": [
     {
-      "ObjectRef": "0x70b:0xa",
+      "FileRef": "0x70b:0xa",
       "FullPath": "test/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805/xbpt_symlink_gamma_582874.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -25,7 +25,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x1c",
+      "FileRef": "0x702:0x1c",
       "FullPath": "test/xbpt_symlink_hotel_632659.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -44,7 +44,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x20",
+      "FileRef": "0x702:0x20",
       "FullPath": "test/xbpt_symlink_output_831744.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -62,5 +62,6 @@
       },
       "WSLEAs": null
     }
-  ]
+  ],
+  "Statements": []
 }

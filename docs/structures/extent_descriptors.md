@@ -26,8 +26,8 @@ common 16-byte row header.
 >
 > Getting this wrong loses data without any error: a decoder that walks extents in order and stops at the first
 > "implausible" one throws the **whole** map away, and the file then looks as though it had no extents at
-> all. On one volume measured that mistake hid the contents of more than nine files in ten. With the check
-> corrected and the node walk below, every file of that volume reads back byte-perfect.
+> all. On one volume measured that mistake hid the contents of more than nine files in ten. Without that
+> check, and with the node walk below, every file of that volume reads back byte-perfect.
 
 ## Extent Entry — 24 bytes
 
@@ -35,7 +35,7 @@ common 16-byte row header.
 |--------|------|-------|-------------|
 | 0x00 | 8 | Virtual LCN (VLCN) (u64) | Requires Container Table for physical translation |
 | 0x08 | 2 | Flags (u16) | See Extent Flags below |
-| 0x0A | 2 | Record size (u16) | `24` for a plain run; `24 + run_length*4` when the run carries per-cluster checksums, the trailing 4-byte values being them |
+| 0x0A | 2 | Record size (u16) | `24` for a plain run; `24 + run_length ×` the checksum bytes per cluster when the run carries checksums: 4 (one CRC32-C) on a 4 KiB-cluster volume with CRC64 metadata, 32 or 128 (four CRC64 values or four SHA-256 digests, one per 16 KiB) on a 64 KiB-cluster volume |
 | 0x0C | 8 | File VCN (u64) | Cluster index within file; with the run length, the row's key |
 | 0x14 | 4 | Run length (u32) | Number of contiguous clusters |
 
@@ -48,14 +48,18 @@ checksummed record's constant begins with its own size: `0x1C00D0` for a 28-byte
 
 | Flags | Record size | Meaning |
 |-------|-------------|---------|
-| 0x0040 | 24 | Data run, **allocated but not written as of this row version** (bit 0x10 clear) — never read; the range is zero-filled |
+| 0x0040 | 24 | Data run, **allocated but not written as of this row version** (bit 0x10 clear) — never read; the range is zero-filled. Shown on volumes written by Windows 11 24H2; for rows written by Windows 10 1803 it is not shown |
 | 0x0050 | 24 | Data run, **written** (bit 0x10 set) — its clusters hold the file's bytes |
 | 0x0060 | 24 | **Sparse hole** — identified by **bit 0x20**. Its run is a zero-filled hole, never read from disk (see below) |
-| 0x00d0 | 24 + run*4 | **Per-cluster checksums present** (bit 0x80 set, over the 0x0050 run flags): one CRC32-C (Castagnoli poly `0x82f63b78`) per cluster of the run, after the 24-byte fixed part |
+| 0x00d0 | 24 + run × the checksum bytes per cluster | **Per-cluster checksums present** (bit 0x80 set, over the 0x0050 run flags): the checksums of the run's clusters, after the 24-byte fixed part. Their algorithm is the volume's, not the row's: one CRC32-C (Castagnoli poly `0x82f63b78`) per cluster on a 4 KiB-cluster volume with CRC64 metadata (the usual case); four per cluster on a 64 KiB-cluster volume, one per 16 KiB (CRC64 on a CRC64 volume, SHA-256 on a SHA-256 volume) |
 | 0x0850 | 24 | **The run's range is encrypted** (bit 0x800 set, over the 0x0050 run flags): a run of an encrypted stream; while a stream is being encrypted or decrypted, only the part already converted. A clear bit does not prove the stream unencrypted |
 
-Measured across every extent record of the volumes measured: the record size is `24 + (bit 0x80 ? run*4 : 0)`
-in **every** case, with no exception. In that census the flag values were `0x0040`, `0x0050`, `0x0060`
+The record size is 24 for a run without checksums, and 24 plus the checksums' bytes with bit 0x80: refs.sys sizes
+them from the volume's checksum type and the 4 KiB (4 KiB clusters) or 16 KiB (64 KiB clusters) each checksum
+covers -- 4 × run bytes on a 4 KiB-cluster CRC64 volume, 32 × run on a 64 KiB-cluster CRC64 volume, 128 × run on a
+64 KiB-cluster SHA-256 volume, the three forms measured. refs.sys sets bit 0x100 in place of 0x80 on a volume
+upgraded from an earlier version when the checksum is not CRC32-C, and reads the two bits the same way; no volume
+measured carries it. In the census of every extent record of the volumes measured the flag values were `0x0040`, `0x0050`, `0x0060`
 (plain), `0x00d0` (checksummed) and `0x0850` (encrypted: on exactly the volumes holding encrypted files).
 
 **Bit 0x800** is set by the driver when it adds an allocation to a range it reports as encrypted, and set or cleared
@@ -158,12 +162,12 @@ other, never both.
 
 ### $DATA sub-record header (offsets are the v3.7+ layout)
 
-**Header** (136 bytes, 0x88: the inner header size at +0x00):
+**Header** (136 bytes, 0x88: the node offset at +0x00):
 
 | Offset (v3.7+) | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 4 | Inner header size (u32) | Typically 0x88 (all versions) |
-| 0x0C | 4 | Summary size (u32) | 0x200 on v3.14+, **0x1A0** on v3.4–v3.10 (the inline-form $DATA record uses 0x30) |
+| 0x00 | 4 | Node offset (u32) | 0x88 (136) on every version: where the extent map starts |
+| 0x0C | 4 | Schema id (u32) | The data stream's table: **0x1A0** below format 3.11, 0x200 from 3.11, by the format the stream's table was created under, so an upgraded volume can hold both ([Schema Table](schema_table.md)). The inline-form `$DATA` record holds another field at this offset, its summary size, 0x30 |
 | 0x2C | 2 | Flags offset (u16) | 0x28: the stream flags are at 0x28 + this value |
 | 0x30 | 8 | Total allocated (u64) | The file's whole allocation, blocks shared with a snapshot and a sparse file's holes included |
 | 0x38 | 8 | Stream size (u64) | Logical file size |
@@ -175,7 +179,7 @@ other, never both.
 On **ReFS v3.4** the four size fields shift **+4** (total allocated 0x34, stream size **0x3C**, valid data
 length 0x44); the disk-allocated slot (0x4C) is 0 and the allocation is carried by the total-allocated field. The
 shift is the stream flags, which v3.4 keeps at 0x28, before the sizes.
-The inner header size (0x88) and the extent sub-record at +0x88 are unchanged across versions.
+The node offset (0x88) and the extent map at +0x88 are unchanged across versions.
 
 A record of this form is extent-backed by its form, whatever `disk_alloc` says. On v3.7 and later, a
 `disk_alloc` of 0 with a stream size above 0 means one of two things:
@@ -186,10 +190,10 @@ A record of this form is extent-backed by its form, whatever `disk_alloc` says. 
 
 With a stream size of 0 it is an empty stream.
 
-### The extent map (at the inner header size, +0x88)
+### The extent map (at the node offset, +0x88)
 
-At `inner_header_size` the value holds the file's extent map: a B+-tree node whose leaf rows are the
-[extent records](#extent-entry--24-bytes) above (24 bytes, or 24 + 4 × run with checksums). Its header and rows are described in
+At the node offset the value holds the file's extent map: a B+-tree node whose leaf rows are the
+[extent records](#extent-entry--24-bytes) above (24 bytes, or 24 + run × the checksum bytes per cluster with checksums). Its header and rows are described in
 [Where the extent records live](#where-the-extent-records-live--a-b-tree-node) below. Snapshot and copy-on-write
 $DATA reuse the same extent format (the driver routes them through the same allocation-lookup routine as ordinary
 file reads).
@@ -228,8 +232,8 @@ bytes `28 00 ff ff` — row offset 0x28, the word 0xFFFF, and that row's file VC
 
 Two further consequences for anyone walking these rows:
 
-* **The extent area is not `0x28 + 24 × count`.** The node header's `+0x04` disagrees with that formula on
-  **about one extent-node header in five**. On a SHA-256 volume, the header of a file's extent node in directory 0x707 says count 2 and end
+* **The extent area is not `0x28 + 24 × count`.** The node header's `+0x04` differs from that formula whenever the
+  node holds checksummed rows or removed rows still in its area. On a SHA-256 volume, the header of a file's extent node in directory 0x707 says count 2 and end
   `0x70`, and the area holds **three** 24-byte slots (`0x28`, `0x40`, `0x58`) of which the key index lists
   only two — the slot at `0x28` is **unindexed**.
 * **Rows are not a contiguous array in key-index order** on **about half the multi-row nodes**.
@@ -372,7 +376,7 @@ The gap form of a hole, on the lab's sparse file: a file of 16 clusters with 2 a
 at file VCN 0 and one at file VCN 15; the uncovered range is the hole.
 
 The 24-byte extent entry, the integrity-stride flags, the inline CRC32-C element (polynomial 0x82f63b78), the sparse
-hole (flags bit 0x20), the retracted single-extent shortcut, the multi-instance $DATA sub-record, the snapshot
+hole (flags bit 0x20), the absence of a single-extent shortcut form, the multi-instance $DATA sub-record, the snapshot
 extents' reuse of the format, the stream-flags field, the logical-versus-allocated signal, the `alloc_size = 0`
 case of a fully sparse file and the key shape of an extent-backed named stream's extent record (key offset
 `0x10`, key size `0x50`, attribute type `0x0003`) are registered findings, each with its evidence tier and witness in the claim register; so are

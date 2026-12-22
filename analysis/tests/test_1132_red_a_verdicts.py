@@ -67,7 +67,10 @@ def _rc_escalate():
 
 _REG_NAMES = ("_FINDINGS", "_SKIP_FINDING", "_WALK_DAMAGE", "_REDUNDANCY_FINDING", "_CHKP_STALE",
               "_JOURNAL_TAIL_DESTROYED", "_VERSION_CONTRADICTED", "_SUPB_FELL_BACK", "_CONTENT_HOLES",
-              "_CONTENT_UNDET", "_JOURNAL_WIPE_SUSPECT", "_HOLE_STREAMS")
+              "_CONTENT_UNDET", "_JOURNAL_WIPE_SUSPECT", "_HOLE_STREAMS",
+              # 1.15.0 (the statements): what a command said -- `main` empties them when a command starts; a harness
+              # that calls a command's function directly does it here
+              "_SAID", "_PROGRESS", "_QUIET", "_INCOMPLETE_SAID", "_EPRINTED", "_FINDINGS_SAID")
 
 
 def _fresh_registers(monkeypatch):
@@ -75,7 +78,7 @@ def _fresh_registers(monkeypatch):
     leaves the module as it found it (monkeypatch restores)."""
     for name in _REG_NAMES:
         cur = getattr(F, name, None)
-        if isinstance(cur, (list, dict)):
+        if isinstance(cur, (list, dict, set)):
             monkeypatch.setattr(F, name, type(cur)())
 
 
@@ -127,9 +130,12 @@ _CSV_TABLES = (
     # matchers read (critic fix, 2026-09-27).
     # acceptance 1.14.0 (K21 names, K5 times -- an absent time is an empty cell (R1), an unrenderable one 0x<hex>;
     # Q-C: the timeline's Name and PathToday; N313: timestomp's Confidence is the 5th column)
-    ("Timestamp,TimeSource,Source,OID,Name,PathToday,Event",
+    # acceptance 1.15.0 (the log rows): TimeBefore / TimeAfter, and FileRef + TableOID where OID was
+    # acceptance 1.15.0 (the maintainer's decision): WindowsFileId128; FileName, ParentOID and ParentPathToday
+    # replace Name and PathToday
+    ("Timestamp,TimeSource,TimeBefore,TimeAfter,Source,FileRef,WindowsFileId128,TableOID,FileName,ParentOID,ParentPathToday,Event",
      lambda f: bool(re.match(r"\d{4}-\d\d-\d\dT[\d:.]+Z$|0x[0-9a-f]+$|$", f[0]))),
-    ("ObjectRef,FullPath,RecordPlacement,DataResidency,Confidence,",
+    ("FileRef,FullPath,RecordPlacement,DataResidency,Confidence,",
      lambda f: f[4] in ("HIGH", "MEDIUM", "LOW", "INFO", "NONE")),
     ("USN,Timestamp,Reason,", lambda f: f[0].isdigit()),
 )
@@ -446,14 +452,16 @@ def test_a10_matchers_accept_a_corrected_wording_and_reject_the_1131_lines():
     # header are prose
     # acceptance 1.14.0 (K21, K5, R1: an absent time is an empty cell; Q-C)
     tl = "\n".join(_TEXT_1131_USN.splitlines() + [
-        "Timestamp,TimeSource,Source,OID,Name,PathToday,Event",
-        "2026-09-20T06:19:11.0000000Z,latest FILETIME of the log payload,MLog,0x702,x,System Volume Information/x,"
+        "Timestamp,TimeSource,TimeBefore,TimeAfter,Source,FileRef,WindowsFileId128,TableOID,FileName,ParentOID,ParentPathToday,Event",
+        "2026-09-20T06:19:11.0000000Z,the row's own records,,,MLog,,,0x702,x,0x701,System Volume Information,"
         "CREATE (derived)",
-        ",,MLog,0x703,lost and deleted - cannot tell.txt,LABF/lost and deleted - cannot tell.txt,"
-        "DELETE (derived) [MLog time unreliable]",
-        "0x1ffffffffffffffff,USN record,USN,0x708,a.txt,,FILE_DELETE"])
+        ",,2026-09-20T06:19:11.0000000Z,2026-09-20T06:19:12.0000000Z,MLog,0x703:0x2,"
+        "0x00000000000007030000000000000002,0x703,lost and deleted - cannot tell.txt,0x703,LABF,DELETE (derived)",
+        "0x1ffffffffffffffff,USN record,,,USN,0x708:0x4,0x00000000000007080000000000000004,,a.txt,0x708,,"
+        "FILE_DELETE"])
     p, h, r = _split(tl, "")
-    assert h == ["Timestamp", "TimeSource", "Source", "OID", "Name", "PathToday", "Event"] and len(r) == 3 \
+    assert h == ["Timestamp", "TimeSource", "TimeBefore", "TimeAfter", "Source", "FileRef", "WindowsFileId128",
+                 "TableOID", "FileName", "ParentOID", "ParentPathToday", "Event"] and len(r) == 3 \
         and p == _TEXT_1131_USN.splitlines()
 
 

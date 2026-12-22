@@ -120,7 +120,7 @@ The claims the pages rely on aim for **E2 + RD**: confirmed in both the code and
 
 ## 5. The claim register — `reference_table.csv`
 
-Every finding is one row in **`analysis/reference_table.csv`** (519 rows), keyed by a stable **finding ID**,
+Every finding is one row in **`analysis/reference_table.csv`** (536 rows), keyed by a stable **finding ID**,
 normally of the form `<CATEGORY>_<STRUCTURE>[_RA|_SA]_<NNN>`. The categories map to Carrier's five data categories (`FS` file system, `CT` content,
 `MD` metadata, `FN` file name, `AP` application), plus `GN` for general/cross-cutting findings; `RA` marks a raw-disk-anchored finding,
 `SA` a static-analysis-anchored one. Each row records the claim, its source, the **static** status + notes,
@@ -144,7 +144,7 @@ and the all-disk axes agree; where only one axis can be read, the register recor
 
 The per-axis proofs of the claims audited in June 2026 (the 409 rows the register had then) are kept under
 `analysis/reports/archive/2026-06_claim_audit/`, with the scripts of that time; a new audit of the register, row by
-row, is planned for release 1.14.2.
+row, is planned for release 1.16.0.
 
 The same directory keeps the project's own reviews over time (`analysis/reports/README.md`; the earlier ones in
 `analysis/reports/archive/`, each named by its date and what it checked).
@@ -215,9 +215,7 @@ detail cluttering the description page.
 
 The June 2026 claim audit's "0 byte-layout failures" result audits the **claim register** — the finding rows. It does **not** audit
 the prose on these pages. A page can therefore drift out of step with a register row that has since been
-corrected by an erratum, and the gate will not notice. This has happened: a review of v1.8.0 in another session found three such pages, where the register or the disk already disagreed with what the page said
-(checkpoint root pointers, the meaning of `key_flags`, and `$OBJ_LINK` cardinality). All three are now
-reconciled, and each correction carries the corpus-wide measurement behind it.
+corrected by an erratum, and the gate will not notice: a page review is needed for that.
 
 If you are implementing from these pages: where a page and a finding row disagree, the **register plus its
 errata wins**, and the disagreement is a bug in the page worth reporting.

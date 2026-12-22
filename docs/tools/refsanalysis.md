@@ -131,7 +131,7 @@ refsanalysis.py disk.raw all > structure_dump.txt       # run the main structure
 |---------|-------------|----------|
 | `files` | Flat namespace listing from the root (or `--oid` subtree). `-v` adds a wide table with decoded attributes, sizes and modified-times. `--depth N` bounds recursion (default FULL — the whole tree). | `files -v` · `files --oid 0x705` |
 | `attributes` | Per-file attribute deep-dive: attribute word and internal flags, timestamps, EFS/reparse/WSL, and a `Storage:` line. | `attributes --filter wsl` · `attributes -v --filter reparse` |
-| `details` | Full record for ANY file by **path**: timestamps, attributes, SecurityId, the `ObjectRef` (`HomeOID:FileID`), sub-records or extents. | `details /hello.txt` · `details /dir/big.bin --json` |
+| `details` | Full record for ANY file by **path**: timestamps, attributes, SecurityId, the `ObjectRef` (`HomeOID:FileID`, the value forefst calls `FileRef`), sub-records or extents. | `details /hello.txt` · `details /dir/big.bin --json` |
 
 `attributes`:
 
@@ -157,8 +157,8 @@ refsanalysis.py disk.raw all > structure_dump.txt       # run the main structure
 - `--json` writes the record as a `files` row (the same 42 keys) followed by `ValueLength`, `USNJournalID`,
   `PackedEASize`, `Streams` and `SubRecords`.
 
-> forefst's `files`/`details` subcommands are the forensic views (42-column CSV/JSON, owner+group SID, hard-link
-> names+counts, snapshot counts, reparse targets, the ObjectRef / HomeOID / FileID join keys, IsSparse). refsanalysis
+> forefst's `files`/`details` subcommands are the forensic views (43-column CSV/JSON, owner+group SID, hard-link
+> names+counts, snapshot counts, reparse targets, the FileRef / HomeOID / FileOrdinal join keys, IsSparse). refsanalysis
 > keeps a lighter, human-readable lab view.
 
 ### Structure analysis

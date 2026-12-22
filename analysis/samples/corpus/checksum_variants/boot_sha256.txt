@@ -1,4 +1,4 @@
-# forefst win11refs2g_sha256checksums.raw structure boot   (forefst.py 1.14.3; gen_corpus_samples.sh)
+# forefst win11refs2g_sha256checksums.raw structure boot   (forefst.py 1.15.0; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ReFS Boot Sector at offset 0x1000000

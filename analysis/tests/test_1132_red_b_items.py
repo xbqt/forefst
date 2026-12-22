@@ -19,7 +19,7 @@ B4  FUTURE is retired: no FUTURE flag, no tier reached through it, no `FUTURE` /
     or the docs outside retired-claim text, no Known-issues item, and 7j retired-claim rows that fire 0 times.
 B11 A second `export metadata` bundle into a directory that holds one keeps the first seal and is written to
     `<dir>_2` with its own seal (decision 22's O2: not refused, never overwriting, the path printed); every bulk
-    exporter records a forced rename in a source -> written path index (ObjectRef, SHA-256, rename reason).
+    exporter records a forced rename in a source -> written path index (FileRef, SHA-256, rename reason).
 
 Volumes
 -------
@@ -333,7 +333,7 @@ def _cmp_vc(section, which):
     return int(m.group(1)) if m else None
 
 
-# wave D (N146): the differential compares the two trees by ObjectRef and words its results anew
+# wave D (N146): the differential compares the two trees by FileRef and words its results anew
 _CMP_RESULT = re.compile(r"(?i)same files and paths in both|in the (?:previous|newer) checkpoint's tree|"
                          r"in the current tree, not|"
                          r"renamed, moved, or a hard-link name|identical in both|could not parse")
@@ -1235,8 +1235,8 @@ def _index_records(d):
 
 
 def _find_index_record(d, written_rel, sha, objref=None):
-    """A record naming the written file (relative path or basename), its SHA-256, the source ObjectRef (exact, or
-    any ObjectRef when None) and a rename reason. The reason is looked for with the file names taken out, so a
+    """A record naming the written file (relative path or basename), its SHA-256, the source FileRef (exact, or
+    any FileRef when None) and a rename reason. The reason is looked for with the file names taken out, so a
     `.dup1` suffix is not itself a reason."""
     forms = sorted({written_rel, written_rel.replace("/", os.sep), os.path.basename(written_rel)}, key=len,
                    reverse=True)
@@ -1272,17 +1272,17 @@ def test_b11_index_matcher_accepts_a_plausible_index_and_rejects_the_1131_direct
         (d / "export_index.json").write_text(json.dumps([rec]))
         assert _find_index_record(str(d), "test/ok.txt.dup1", sha, "0x702:0x2") is None, miss
     (d / "export_index.json").unlink()
-    (d / "index.csv").write_text("ObjectRef,Written,SHA256,Reason\n0x702:0x2,test/ok.txt.dup1,%s,name collision\n"
+    (d / "index.csv").write_text("FileRef,Written,SHA256,Reason\n0x702:0x2,test/ok.txt.dup1,%s,name collision\n"
                                  % sha)
     assert _find_index_record(str(d), "test/ok.txt.dup1", sha, "0x702:0x2")
 
 
-# base A's /test/ok.txt: ObjectRef 0x702:0x2, 4 bytes (battery A0 files.csv, forefst 1.13.1)
+# base A's /test/ok.txt: FileRef 0x702:0x2, 4 bytes (battery A0 files.csv, forefst 1.13.1)
 _RES_OBJREF, _RES_REL, _RES_SIZE = "0x702:0x2", "test/ok.txt", 4
 # win11bidule's recycled jpg: $RWQ96ME.jpg, SHA-256 measured by Windows (win11bidules-logs/allfileswithhashes.csv)
 _RB_IMAGE, _RB_NAME = "win11bidule.raw", "jpginrecyclebin.jpg"
 _RB_WIN_SHA = "2bbc2c538dfe8746f432b75f5691f04714c412da20766672277d68af300776ed"
-# win11refs2tsnapshots: testsnapshots/arg.txt, ObjectRef 0x73c:0x2, one version "test2" (samples, forefst 1.13.1)
+# win11refs2tsnapshots: testsnapshots/arg.txt, FileRef 0x73c:0x2, one version "test2" (samples, forefst 1.13.1)
 _SN_IMAGE, _SN_PREFIX, _SN_OBJREF = "win11refs2tsnapshots.raw", "testsnapshots_arg.txt__", "0x73c:0x2"
 _PLANTED = b"B11 planted: an examiner's file that happens to carry this name\n"
 
@@ -1302,7 +1302,7 @@ def test_b11_image_resident_all_records_a_forced_rename_in_an_index(tmp_path):
         _keep(len(new) == 1, "resident-all did not write /test/ok.txt under another name: %r" % new)
         rel = "test/" + new[0]
         rec = _find_index_record(d, rel, _file_sha(os.path.join(d, rel)), _RES_OBJREF)
-        assert rec, "no index record names %s with its SHA-256, ObjectRef %s and a rename reason; files: %r" % (
+        assert rec, "no index record names %s with its SHA-256, FileRef %s and a rename reason; files: %r" % (
             rel, _RES_OBJREF, sorted(_snapshot_dir(d))) + _ctx(rc, out, err)
 
 
@@ -1321,7 +1321,7 @@ def test_b11_image_recyclebin_records_a_forced_rename_in_an_index(tmp_path):
         _keep(len(new) == 1, "the recycled jpg (Windows SHA-256 %s...) was not written exactly once: %r" % (
             _RB_WIN_SHA[:16], sorted(after)))
         rec = _find_index_record(d, new[0], _RB_WIN_SHA)
-        assert rec, "no index record names %s with its SHA-256, an ObjectRef and a rename reason; files: %r" % (
+        assert rec, "no index record names %s with its SHA-256, an FileRef and a rename reason; files: %r" % (
             new[0], sorted(after)) + _ctx(rc, out, err)
 
 
@@ -1346,5 +1346,5 @@ def test_b11_image_snapshots_never_overwrite_and_record_a_forced_rename(tmp_path
         new = [k for k, h in after.items() if k not in before and h == _sha(version)]
         assert len(new) == 1, "the version was not written under another name: %r" % sorted(after)
         rec = _find_index_record(d2, new[0], _sha(version), _SN_OBJREF)
-        assert rec, "no index record names %s with its SHA-256, ObjectRef %s and a rename reason" % (
+        assert rec, "no index record names %s with its SHA-256, FileRef %s and a rename reason" % (
             new[0], _SN_OBJREF) + _ctx(rc, out, err)

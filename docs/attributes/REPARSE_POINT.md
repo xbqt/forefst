@@ -107,6 +107,17 @@ WSL records a special file in two separate mechanisms — only one of which is a
 So a WSL device node carries both: a reparse point (the `LX_CHR` / `LX_BLK` tag) *and* an `$EA` chain (`$LXMOD`
 carrying the `S_IFMT` type bits, `$LXDEV` carrying the major:minor numbers).
 
+## WSL Linux symlink payload (LX_SYMLINK, tag 0xA000001D)
+
+One tag has a payload of its own form: the WSL Linux-symlink buffer carries a UTF-8 target rather than the
+UTF-16LE substitute/print-name pair used by Windows symlinks (offsets in the value, as in the header above; when WSL
+writes this tag: the 0xA000001D row of [Reparse tags](#reparse-tags)):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x14 | 4 | LXSS version (u32) | 2 on every one read |
+| 0x18 | var | Target path | UTF-8 Linux-style path, no NUL terminator (length = reparse data length − 4) |
+
 ## Cross-references
 
 - [$STANDARD_INFORMATION](STANDARD_INFORMATION.md) — the reparse tag is mirrored at `$SI+0x54`

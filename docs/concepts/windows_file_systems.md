@@ -34,7 +34,7 @@ user-mode tool sees only what the FSD exposes, through the API the tool calls:
 ## The path of a file operation
 
 A `CreateFile` call descends a fixed chain of components, and each one is a place a request can be
-observed, redirected, or denied:
+observed, redirected, or denied (general Windows background, not traced in these labs):
 
 1. The **application** calls `CreateFileW` through the Win32 subsystem DLLs.
 2. The **subsystem DLLs** (e.g. `Kernel32.dll`) translate it to the Native API call `NtCreateFile` in

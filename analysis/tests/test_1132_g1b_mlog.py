@@ -209,10 +209,11 @@ def test_n556_r10_mlog_json_carries_the_pairs(monkeypatch, tmp_path):
                                                               change_txn(DIR_A, "t.bin", 4, DIR_B, "$Rabc.bin"))]),
                        "mlog", "--json", paths=PATHS)
     doc = json.loads(out)
-    tx = [t for t in doc["Transactions"] if t.get("DerivedAction") == "MOVE_AND_RENAME"]
-    assert len(tx) == 1, [t.get("DerivedAction") for t in doc["Transactions"]]
-    assert tx[0]["Entries"]["Pairs"] == [{"Kind": "MOVE_AND_RENAME", "OldParentOID": "0x700", "OldName": "t.bin",
-                                         "NewParentOID": "0x800", "NewName": "$Rabc.bin"}], tx[0]
+    # 1.15.0 (the log rows): the rows are under `LogRows`, and an entry's fields take the row's column names
+    tx = [t for t in doc["LogRows"] if t.get("DerivedAction") == "MOVE_AND_RENAME"]
+    assert len(tx) == 1, [t.get("DerivedAction") for t in doc["LogRows"]]
+    assert tx[0]["Entries"]["Pairs"] == [{"Kind": "MOVE_AND_RENAME", "ParentOID": "0x700", "FileName": "t.bin",
+                                         "NewParentOID": "0x800", "NewFileName": "$Rabc.bin"}], tx[0]
 
 
 def test_n556_r11_info_and_the_counts_name_move_and_rename(monkeypatch, tmp_path):
@@ -223,12 +224,13 @@ def test_n556_r11_info_and_the_counts_name_move_and_rename(monkeypatch, tmp_path
 
 
 def test_n556_r13_a_delete_row_names_the_rename_beside_it(monkeypatch, tmp_path):
-    """A merged payload holding a table deletion and a rename: DELETE stays first; the rename is no longer hidden."""
+    """A merged payload holding a table deletion and a rename: DELETE stays first; the rename is no longer hidden.
+    1.15.0 (one row per operation): the rename is a row of its own (it was in the DELETE row's "also ..." sentence)."""
     blk = _blocks([(0x0F, [comp_table(0x7AA)], [])],
                   [(0x05, [comp_table(DIR_A), comp_row("a.bin")], [table_path(comp_table(DIR_A)), dir_key("b.bin")])])
     rows, out = _parse(monkeypatch, tmp_path, blk)
-    assert [a for a, _ in rows] == ["DELETE"], (rows, out[-2500:])
-    assert "a.bin → b.bin" in rows[0][1], rows
+    assert [a for a, _ in rows] == ["DELETE", "RENAME"], (rows, out[-2500:])
+    assert "a.bin → b.bin" in rows[1][1] and "also" not in rows[0][1], rows
 
 
 # ═══ N557: the row's directory ═══════════════════════════════════════════════════════════════════════════════════
@@ -236,16 +238,18 @@ def test_n556_r13_a_delete_row_names_the_rename_beside_it(monkeypatch, tmp_path)
 def test_n557_r6_a_move_after_an_unrelated_first_record_shows_the_old_directory(monkeypatch, tmp_path):
     """lab314_main t10_b: the payload starts with an update of dirA's own row in dirC; the row printed dirC/t10_b.bin.
     F1210B PATHTODAY (1.14.3): the row stays the old directory's (OID, text label); the old name names nothing after
-    the move, so no PathToday / ParentPathToday (they read dirA/t.bin, dirA)."""
+    the move, so no path of the file (PathToday is gone in 1.15.0). 1.15.0 (one row per operation): the update of
+    dirC is a row of its own; the move's row gives the old directory and the new one."""
     first = [(0x03, [comp_table(DIR_C)], [dir_key("dirA", 2), ENTRY_VALUE])]
     rows = _csv(monkeypatch, tmp_path, _blocks(first, split_txn(DIR_A, "t.bin", 4),
                                                change_txn(DIR_A, "t.bin", 4, DIR_B, "t.bin")))
-    assert len(rows) == 1 and rows[0]["DerivedAction"] == "MOVE", rows
-    assert rows[0]["OID"] == "0x700" and rows[0]["Name"] == "t.bin", rows[0]
-    assert rows[0]["ParentPathToday"] == "" and rows[0]["PathToday"] == "", rows[0]
+    assert [r["DerivedAction"] for r in rows] == ["MODIFY", "MOVE"] and rows[0]["TableOID"] == "0x900", rows
+    assert rows[1]["TableOID"] == "0x700" and rows[1]["FileName"] == "t.bin" and "PathToday" not in rows[1], rows[1]
+    assert (rows[1]["ParentOID"], rows[1]["ParentPathToday"], rows[1]["NewFileName"], rows[1]["NewParentOID"],
+            rows[1]["NewParentPathToday"]) == ("0x700", "dirA", "t.bin", "0x800", "dirB"), rows[1]
     rows, out = _parse(monkeypatch, tmp_path, _blocks(first, split_txn(DIR_A, "t.bin", 4),
                                                       change_txn(DIR_A, "t.bin", 4, DIR_B, "t.bin")))
-    assert rows == [("MOVE", "dirA → t.bin  (parent 0x700 → 0x800)")], rows
+    assert [a for a, _ in rows] == ["MODIFY", "MOVE"] and rows[1][1].startswith("dirA → t.bin  (parent 0x700 → 0x800)"), rows
 
 
 def test_n557_r12_a_name_row_after_a_files_objlink_row_gives_the_directory(monkeypatch, tmp_path):
@@ -258,7 +262,8 @@ def test_n557_r12_a_name_row_after_a_files_objlink_row_gives_the_directory(monke
                    (0x01, [comp_table(DIR_A)], [dir_key("n.bin", 2), ENTRY_VALUE])])
     rows = _csv(monkeypatch, tmp_path, blk)
     assert len(rows) == 1 and rows[0]["DerivedAction"] == "CREATE", rows
-    assert rows[0]["ParentPathToday"] == "dirA" and rows[0]["PathToday"] == "dirA/n.bin", rows[0]
+    # 1.15.0: the entry's name and its directory (PathToday, which read dirA/n.bin, is gone)
+    assert (rows[0]["FileName"], rows[0]["ParentOID"], rows[0]["ParentPathToday"]) == ("n.bin", "0x700", "dirA"), rows[0]
 
 
 def test_n556_r14_rows_the_records_cannot_decide_are_stated(monkeypatch, tmp_path):
@@ -318,8 +323,9 @@ def test_review_1a_an_atomic_save_shows_both_renames(monkeypatch, tmp_path):
     a directory-set RENAME of 'doc')."""
     rows, out = _parse(monkeypatch, tmp_path, _blocks(_rename_txn(DIR_A, "doc", 5, "doc.bak"),
                                                       _rename_txn(DIR_A, "doc.tmp", 6, "doc")))
-    assert [a for a, _ in rows] == ["RENAME"], (rows, out[-2500:])
-    assert "doc → doc.bak" in rows[0][1] and "doc.tmp → doc" in rows[0][1], rows
+    # 1.15.0 (one row per operation): each rename is a row (the second was in the first's "also ..." sentence)
+    assert [a for a, _ in rows] == ["RENAME", "RENAME"], (rows, out[-2500:])
+    assert "doc → doc.bak" in rows[0][1] and "doc.tmp → doc" in rows[1][1], rows
 
 
 def test_review_1b_a_file_created_and_renamed_in_one_payload(monkeypatch, tmp_path):
@@ -328,8 +334,9 @@ def test_review_1b_a_file_created_and_renamed_in_one_payload(monkeypatch, tmp_pa
     rows, out = _parse(monkeypatch, tmp_path, _blocks(_create_txn(DIR_A, "doc.tmp", 6),
                                                       _rename_txn(DIR_A, "doc", 5, "doc.bak"),
                                                       _rename_txn(DIR_A, "doc.tmp", 6, "doc")))
-    assert [a for a, _ in rows] == ["RENAME"], (rows, out[-2500:])
-    assert "doc → doc.bak" in rows[0][1] and "doc.tmp → doc" in rows[0][1], rows
+    # 1.15.0 (one row per operation): the creation and each rename are rows
+    assert [a for a, _ in rows] == ["CREATE", "RENAME", "RENAME"], (rows, out[-2500:])
+    assert "doc.tmp" in rows[0][1] and "doc → doc.bak" in rows[1][1] and "doc.tmp → doc" in rows[2][1], rows
 
 
 def test_review_1c_a_log_rotation(monkeypatch, tmp_path):
@@ -337,16 +344,19 @@ def test_review_1c_a_log_rotation(monkeypatch, tmp_path):
     rows, out = _parse(monkeypatch, tmp_path, _blocks(_rename_txn(DIR_A, "app.log.1", 7, "app.log.2"),
                                                       _rename_txn(DIR_A, "app.log", 8, "app.log.1"),
                                                       _create_txn(DIR_A, "app.log", 9)))
-    assert [a for a, _ in rows] == ["RENAME"], (rows, out[-2500:])
-    d = rows[0][1]
-    assert "app.log.1 → app.log.2" in d and "app.log → app.log.1" in d and "added app.log" in d, rows
+    # 1.15.0 (one row per operation): two rename rows and a creation row
+    assert [a for a, _ in rows] == ["RENAME", "RENAME", "CREATE"], (rows, out[-2500:])
+    assert "app.log.1 → app.log.2" in rows[0][1] and "app.log → app.log.1" in rows[1][1] \
+        and rows[2][1].startswith("dirA → app.log"), rows
 
 
 def test_review_3_a_second_move_in_also_names_its_file(monkeypatch, tmp_path):
     rows, out = _parse(monkeypatch, tmp_path, _blocks(split_txn(DIR_A, "a.bin", 4), change_txn(DIR_A, "a.bin", 4, DIR_B, "a.bin"),
                                                       split_txn(DIR_A, "b.bin", 5), change_txn(DIR_A, "b.bin", 5, DIR_B, "b.bin")))
-    assert [a for a, _ in rows] == ["MOVE"], (rows, out[-2500:])
-    assert re.search(r"also MOVE b\.bin: parent 0x700 → 0x800", rows[0][1]), rows
+    # 1.15.0 (one row per operation): the second move is a row of its own, with its file's name
+    assert [a for a, _ in rows] == ["MOVE", "MOVE"], (rows, out[-2500:])
+    assert rows[0][1].startswith("dirA → a.bin  (parent 0x700 → 0x800)") \
+        and rows[1][1].startswith("dirA → b.bin  (parent 0x700 → 0x800)") and "also" not in rows[0][1], rows
 
 
 def test_review_4_a_moved_directory_kept_as_itself_shows_its_own_name(monkeypatch, tmp_path):
@@ -360,8 +370,11 @@ def test_review_4_a_moved_directory_kept_as_itself_shows_its_own_name(monkeypatc
     rc, out, err = run(monkeypatch, log_of(tmp_path, [blk]), "mlog", "--csv",
                        paths={DIR_A: "/dirA", DIR_B: "/dirB", 0x710: "/dirB/sub"})
     r = csv_rows(out)
-    assert len(r) == 1 and r[0]["DerivedAction"] == "MOVE", r
-    assert r[0]["Name"] == "sub" and "x.txt" not in r[0]["PathToday"], r[0]
+    # 1.15.0 (one row per operation): the creation of x.txt in `sub` and the move of `sub` are two rows; the move's
+    # row is `sub`, from dirA to dirB, and names x.txt nowhere
+    assert [(x["DerivedAction"], x["FileName"]) for x in r] == [("CREATE", "x.txt"), ("MOVE", "sub")], r
+    assert (r[1]["ParentOID"], r[1]["NewParentOID"], r[1]["NewParentPathToday"]) == ("0x700", "0x800", "dirB") \
+        and "x.txt" not in "".join(r[1].values()), r[1]
 
 
 def test_review_5_a_deletion_beside_an_unpaired_move_is_named(monkeypatch, tmp_path):
@@ -399,8 +412,9 @@ def test_review_16_a_delete_row_shows_the_directory_entrys_directory(monkeypatch
                    (0x02, [], [objlink_key(DIR_A, "n.bin")]),
                    (0x02, [comp_table(DIR_A)], [dir_key("n.bin", 2)])])
     r = _csv(monkeypatch, tmp_path, blk)
-    assert len(r) == 1 and r[0]["DerivedAction"] == "DELETE", r
-    assert r[0]["ParentPathToday"] == "dirA", r[0]
+    # 1.15.0 (one row per operation): three transactions, three rows; the name's removal shows it in dirA
+    assert [x["DerivedAction"] for x in r] == ["MODIFY", "DELETE", "ENTRY_REMOVE"], r
+    assert (r[2]["FileName"], r[2]["ParentOID"], r[2]["ParentPathToday"]) == ("n.bin", "0x700", "dirA"), r[2]
 
 
 def test_review_17a_one_hard_link_removed_is_entry_remove(monkeypatch, tmp_path):
@@ -420,7 +434,7 @@ def test_review_17c_v_shows_the_link_and_the_reparent_target(monkeypatch, tmp_pa
     blk = _blocks(split_txn(DIR_A, "t.bin", 4), change_txn(DIR_A, "t.bin", 4, DIR_B, "t.bin"),
                   [(0x05, [comp_table(DIR_A), comp_row("a.bin")], [table_path(comp_table(DIR_B)), dir_key("a.bin")])])
     rc, out, err = run(monkeypatch, log_of(tmp_path, [blk]), "mlog", "--parse", "-v", paths=PATHS)
-    assert 'link=0x800 "t.bin"' in out and 'to=0x800 "a.bin"' in out and "to=0x700 FileId 0x4" in out, out[-3000:]
+    assert 'link=0x800 "t.bin"' in out and 'to=0x800 "a.bin"' in out and "to=0x700 FileOrdinal 0x4" in out, out[-3000:]
 
 
 def test_review_17d_json_entries_name_the_removed_and_added(monkeypatch, tmp_path):
@@ -428,9 +442,9 @@ def test_review_17d_json_entries_name_the_removed_and_added(monkeypatch, tmp_pat
                    (0x02, [comp_table(DIR_A), comp_fid(5, DIR_A)], [objlink_key(DIR_A, "x.bin")]),
                    (0x01, [comp_table(DIR_B)], [dir_key("y.bin"), ENTRY_VALUE])])
     rc, out, err = run(monkeypatch, log_of(tmp_path, [blk]), "mlog", "--json", paths=PATHS)
-    e = json.loads(out)["Transactions"][0]["Entries"]
-    assert e["Removed"] == [{"ParentOID": "0x700", "Name": "x.bin"}] and e["Added"] == [{"ParentOID": "0x800",
-                                                                                          "Name": "y.bin"}], e
+    e = json.loads(out)["LogRows"][0]["Entries"]          # 1.15.0 (the log rows): `LogRows`, `FileName`
+    assert e["Removed"] == [{"ParentOID": "0x700", "FileName": "x.bin"}] and e["Added"] == [
+        {"ParentOID": "0x800", "FileName": "y.bin"}], e
 
 
 @pytest.mark.parametrize("vals", [

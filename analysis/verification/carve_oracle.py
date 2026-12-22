@@ -29,6 +29,11 @@ hold its current content; carving an earlier version of a live file is planned f
 nearly all the carves this oracle judged (1.13.1 on the sample: 318 judged; 1.14.0: 1). For those records the oracle
 checks 1.14.0's contract instead: no carve file, and the reason stated (`NoCarveReason`).
 
+1.15.0 (where a deleted file's clusters are now decides `Content`): a row whose clusters other live files hold
+(`ContentCode` extent_in_live) is not carved either -- on the sample that is the one carve 1.14.0 judged
+(`xbpt_record_mike_276675.tmp`, whose live twin holds its clusters). For those records: no carve file, the reason
+stated (`NoCarveReason`) and where the clusters are now (`WhereNow`).
+
   python3 analysis/verification/carve_oracle.py --images DIR [--tool PATH]
 """
 import argparse, csv, hashlib, io, json, os, re, shutil, subprocess, sys, tempfile
@@ -102,27 +107,37 @@ def main():
     live = {}
     for r in csv.DictReader(io.StringIO(run(tool, img, "files", "--csv").stdout)):
         try:
-            h, fid = (int(x, 16) for x in r["ObjectRef"].split(":"))
+            h, fid = (int(x, 16) for x in r["FileRef"].split(":"))
             live.setdefault((r["FileName"], int(r["FileSize"] or -1)), []).append(((h, fid), r["FullPath"]))
         except (ValueError, KeyError):
             continue
     work = tempfile.mkdtemp(prefix="carve_oracle_")
     try:
-        run(tool, img, "export", "deleted", "--carve", work)
+        # 1.15.0 (the `deleted` break, D1 / D2): the rows of files that still exist -- the records this oracle judges
+        # against a live twin, and the live file maps -- are exported only with --with-live; a release before 1.15.0
+        # has no such option (its run writes nothing) and exports every row without it
+        run(tool, img, "export", "deleted", "--carve", "--with-live", work)
+        if not os.path.isfile(os.path.join(work, "recovery_manifest.json")):
+            run(tool, img, "export", "deleted", "--carve", work)
         man = json.load(open(os.path.join(work, "recovery_manifest.json"), encoding="utf-8"))
         # N565 (1.14.0): the manifest's keys are the index's (N317: `Records`, `FileName`, `RecoverabilityCode`, ...;
         # `is_resident` no longer written); read by the 1.13.1 names the oracle raised KeyError on the 1.14.0 tool.
         # Both forms are read, so it runs against either release.
         def g(m, new, old):
             return m.get(new, m.get(old))
+
+        def code(m):
+            # 1.15.0 (the decided columns): `RecoverabilityCode` is `ContentCode`; the two older names are still read
+            return m.get("ContentCode", g(m, "RecoverabilityCode", "recoverable"))
         entries = g(man, "Records", "records")   # "Entries" is the COUNT; the per-file records are under "Records"
         tally = {"equal": 0, "differs_only_in_disclosed_runs": 0, "refused_with_reason": 0,
                  "FAIL_undisclosed_difference": 0, "FAIL_silent_refusal": 0, "no_usable_twin": 0}
-        livemap = {"live_map_not_carved_stated": 0, "FAIL_live_map_carved": 0, "FAIL_live_map_silent": 0}
+        livemap = {"live_map_not_carved_stated": 0, "FAIL_live_map_carved": 0, "FAIL_live_map_silent": 0,
+                   "in_live_not_carved_stated": 0, "FAIL_in_live_carved": 0, "FAIL_in_live_silent": 0}
         fails = []
         cs = 4096
         for m in entries:
-            if g(m, "RecoverabilityCode", "recoverable") == "live_file_map":
+            if code(m) == "live_file_map":
                 if g(m, "ContentFile", "content_file"):
                     livemap["FAIL_live_map_carved"] += 1; fails.append(("a live file's map carved", g(m, "FileName", "name")))
                 elif not m.get("NoCarveReason"):
@@ -130,7 +145,15 @@ def main():
                 else:
                     livemap["live_map_not_carved_stated"] += 1
                 continue
-            if m.get("is_resident") or g(m, "RecoverabilityCode", "recoverable") != "extent_backed":
+            if code(m) == "extent_in_live":
+                if g(m, "ContentFile", "content_file"):
+                    livemap["FAIL_in_live_carved"] += 1; fails.append(("clusters in live files carved", g(m, "FileName", "name")))
+                elif not (m.get("NoCarveReason") and m.get("WhereNow")):
+                    livemap["FAIL_in_live_silent"] += 1; fails.append(("clusters in live files, not said", g(m, "FileName", "name")))
+                else:
+                    livemap["in_live_not_carved_stated"] += 1
+                continue
+            if m.get("is_resident") or code(m) != "extent_backed":
                 continue
             # a refused carve has no carved size; without the declared one it could never be matched, and a
             # refusal that cannot be matched is one the oracle silently never judges
@@ -176,14 +199,16 @@ def main():
     print("  " + "  ".join("%s=%d" % kv for kv in tally.items()))
     print("  " + "  ".join("%s=%d" % kv for kv in livemap.items()))
     bad = tally["FAIL_undisclosed_difference"] + tally["FAIL_silent_refusal"] + livemap["FAIL_live_map_carved"] \
-        + livemap["FAIL_live_map_silent"]
-    if judged == 0 and not livemap["live_map_not_carved_stated"]:
+        + livemap["FAIL_live_map_silent"] + livemap["FAIL_in_live_carved"] + livemap["FAIL_in_live_silent"]
+    if judged == 0 and not livemap["live_map_not_carved_stated"] and not livemap["in_live_not_carved_stated"]:
         bad = 1                                   # N565: a run that judged no carve has checked nothing
         print("  FAIL no carve judged (%d manifest record(s), %d extent-backed): the oracle checked nothing"
-              % (len(entries), sum(1 for m in entries if g(m, "RecoverabilityCode", "recoverable") == "extent_backed")))
+              % (len(entries), sum(1 for m in entries if code(m) == "extent_backed")))
     print("carve oracle: %s -- %d carve(s) judged against a live twin whose data Windows' journal shows "
-          "written once, %d live file map(s) not carved with the reason stated, %d fail"
-          % ("FAIL" if bad else "PASS", judged, livemap["live_map_not_carved_stated"], bad))
+          "written once, %d live file map(s) not carved with the reason stated, %d row(s) whose clusters live files "
+          "hold not carved with the reason and the place stated, %d fail"
+          % ("FAIL" if bad else "PASS", judged, livemap["live_map_not_carved_stated"],
+             livemap["in_live_not_carved_stated"], bad))
     return 1 if bad else 0
 
 

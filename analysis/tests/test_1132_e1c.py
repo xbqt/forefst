@@ -43,10 +43,10 @@ def test_c1_files_columns_name_what_they_hold(tmp_path):
 
 
 def _specials_rows(text):
-    """The row count of `specials ads`' text table. Acceptance 1.14.0 (N292): the rows lead with the ObjectRef under a
-    header line (OBJECTREF ... STREAM ...); the rows end at the first blank line."""
+    """The row count of `specials ads`' text table. Acceptance 1.14.0 (N292): the rows lead with the FileRef under a
+    header line (FILEREF ... STREAM ...); the rows end at the first blank line."""
     lines = text.splitlines()
-    hi = next((i for i, ln in enumerate(lines) if "OBJECTREF" in ln and "STREAM" in ln), None)
+    hi = next((i for i, ln in enumerate(lines) if "FILEREF" in ln and "STREAM" in ln), None)
     n = 0
     for ln in (lines[hi + 1:] if hi is not None else []):
         if not ln.strip():

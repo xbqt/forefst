@@ -126,7 +126,8 @@ def test_n211_an_old_page_returns_its_listed_rows_too_and_marks_them(tmp_path):
 def test_n211_deleted_full_words_an_old_pages_rows_by_the_live_tree():
     """Wave D (WC-1, decision 49): the tag says WHERE a row was found (a live page's slack, an old page's slack, listed
     on an old page); what it is -- here a copy of a live entry -- is the section and the status."""
-    rc, out, _ = _run("forefst", _need(V34), ["deleted", "--full", "-v"])     # group 2: the locators are under -v
+    # group 2: the locators are under -v; 1.15.0: the rows of files that still exist are listed under --with-live
+    rc, out, _ = _run("forefst", _need(V34), ["deleted", "--full", "-v", "--with-live"])
     tags = re.findall(r"\((?:[a-z ]+, )?(listed on an old page|slack of an old page|slack of a live page|"
                       r"old version of an existing file|deleted, seen on an old page|live-slack|orphan-slack) "
                       r"@ cluster 0x[0-9a-f]+ off", out)
@@ -139,7 +140,7 @@ def test_n211_deleted_full_words_an_old_pages_rows_by_the_live_tree():
 
 
 def test_n211_scan_pages_finds_the_rows_past_the_first_4_kib_on_a_real_volume():
-    rc, out, _ = _run("forefst", _need(V34), ["deleted", "--scan-pages", "-v"])   # group 2: the locators: -v
+    rc, out, _ = _run("forefst", _need(V34), ["deleted", "--scan-pages", "-v", "--with-live"])   # (as above)
     sect = out.split("── Orphaned Page Scan ──", 1)[1].split("\n── ", 1)[0]   # group 2: the view nests "  ── " heads
     names = re.findall(r"^    (?:FILE |DIR  )?(\S.*?)  \((?:[a-z ]+, )?listed on an old page @ cluster 0x[0-9a-f]+", sect,
                        re.M)
@@ -193,7 +194,7 @@ def test_n263_found_at_gives_the_cluster_in_hex_and_the_offset_from_the_image_st
 def test_n263_the_slack_lines_and_the_recovery_log_give_the_cluster_in_hex(tmp_path):
     img = _need(V34)
     out_dir = str(tmp_path / "exp")
-    rc, out, _ = _run("forefst", img, ["export", "deleted", out_dir, "-v"])
+    rc, out, _ = _run("forefst", img, ["export", "deleted", out_dir, "-v", "--with-live"])       # (as above)
     with open(os.path.join(out_dir, "recovery_log.txt"), encoding="utf-8", errors="replace") as fh:
         log = fh.read()
     assert re.search(r"slack of a live page @ cluster 0x[0-9a-f]+ off", out), out[-2000:]

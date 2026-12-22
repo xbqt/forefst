@@ -222,7 +222,7 @@ at v3.7) is real: v3.14 gains three object-table schemas but retires the two leg
 | v3.10 | 15 | 15 | 30 |
 | v3.14 | 13 | 16 | 29 |
 | Insider | 14 | 16 | 30 |
-| Upgraded (union) | up to 18 | up to 18 | up to 36 |
+| Upgraded (union) | up to at least 18 | up to at least 18 | up to at least 36 |
 
 An upgraded volume retains every legacy schema alongside the new ones, producing a union set larger than
 any natively formatted version. A schema-table count above 31 is therefore a strong upgrade indicator.

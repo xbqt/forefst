@@ -102,7 +102,7 @@ def test_q33_summary_json_names_the_file_id():
     assert r.returncode in (0, 2), r.stderr[-1500:]
     doc = json.loads(r.stdout)
     kids = doc["FSMetadata"]["Children"]
-    assert {k["Name"]: k["FileID"] for k in kids}["Reparse Index"] == "0x400", kids
+    assert {k["Name"]: k["FileOrdinal"] for k in kids}["Reparse Index"] == "0x400", kids
     assert not any("Flags" in k for k in kids), kids
 
 
@@ -586,8 +586,18 @@ def test_we6_timeline_states_the_mlog_rows_without_a_time():
     # not dated now (analysis/reports/v1.14.1/F5/f5_rows_changed.tsv, winsiderv2 blocks 0x3c9d2, 0x41229, 0x4122d, 0x44c50)
     # 1.14.3: 1 (D3_SIFRAG: a record writing part of a $SI is no longer dated by its journal id; the count read 0
     # before D3 on the 2026-12-09 dev tool, a change traced by the 1.14.3 golden prediction)
-    assert re.search(r"\b1 MLog row\(s\) carry no time: the time derived for each is earlier than the volume's "
-                     r"creation", r.stdout), r.stdout[:3000]
+    # 1.15.0 (one row per operation): 7. Each is a directory's own row (four `$SI` updates carrying a whole-second
+    # time of 2023 to 2026: times set by a caller). With one row per payload, six were hidden behind another
+    # operation's present time, and the seventh's time dated the deletion of another file in its payload
+    # (analysis/reports/v1.15/group3/RESULT_group3.md, "The seven rows dated before the volume")
+    # (the maintainer, 2026-12-18: the timeline shows these times, as `mlog` does, and says what is read, what is
+    # derived and what the log does not tell)
+    assert re.search(r"\b7 MLog row\(s\) carry a time earlier than the volume's creation \(2026-05-11T20:29:27", r.stdout), \
+        r.stdout[:3000]
+    assert "(READ)" in r.stdout and "is not told by the log" in r.stdout and "carry no time: the time derived" not in r.stdout
+    # (the event lines: the statement names the mark too)
+    marked = [ln for ln in r.stdout.splitlines() if "(derived) [time earlier than the volume's creation]" in ln]
+    assert len(marked) == 7 and all(re.match(r"^\s+20(23|24|25|26)-\d\d-\d\dT\d\d:\d\d:\d\d\.0000000Z\s", ln) for ln in marked), marked[:2]
     assert "are not compared with the volume's creation time" not in r.stdout
 
 
@@ -1225,7 +1235,7 @@ def test_e144_embedded_record_ref_rule(vals, want):
 def test_e144_moved_records_listed_by_their_reference(tmp_path):
     """win10to11refs4g (no hard-link support, flags 0x6) holds 49 embedded records with $SI+0x68 set
     (`LD/evidence/moved_records_census.jsonl`): `files` lists each under ($SI+0x68 : $SI+0x60), as moved, and no two
-    files share an ObjectRef. 1.13.1 gave them (their directory : $SI+0x58)."""
+    files share an FileRef. 1.13.1 gave them (their directory : $SI+0x58)."""
     import collections, csv
     img = _img("step3/win10to11refs4g.raw")
     f, ps, cs, tr, roots, om, vj, vn, cl = F.bootstrap(img)
@@ -1243,11 +1253,11 @@ def test_e144_moved_records_listed_by_their_reference(tmp_path):
     for r in rows:
         if r["IsDirectory"] == "true":
             continue
-        if (r["HardLinkCount"] or "1") == "1":       # a hard-link group's names share one ObjectRef by design
-            refs[r["ObjectRef"]] += 1
+        if (r["HardLinkCount"] or "1") == "1":       # a hard-link group's names share one FileRef by design
+            refs[r["FileRef"]] += 1
         key = (int(r["ParentOID"], 16), r["FileName"])
         if key in want:
-            got[key] = (r["ObjectRef"], r["HomeOID"], r["IsMoved"])
+            got[key] = (r["FileRef"], r["HomeOID"], r["IsMoved"])
     assert len(got) == 49, len(got)
     for key, (ref, home, moved) in got.items():
         assert ref == want[key] and home == want[key].split(":")[0] and moved == "moved (the record's reference)", (
@@ -1265,7 +1275,7 @@ def test_e144_ismoved_of_a_moved_record_is_a_string_in_every_form(tmp_path):
     out = str(tmp_path / "e144_files.json")
     _run(FOREFST, img, "files", "--json", out)
     recs = json.load(open(out, encoding="utf-8"))
-    recs = recs if isinstance(recs, list) else recs.get("files", [])
+    recs = recs if isinstance(recs, list) else recs.get("Rows", recs.get("files", []))    # 1.15.0: under `Rows`
     vals = [r["IsMoved"] for r in recs]
     assert all(isinstance(v, str) for v in vals), sorted({repr(v) for v in vals if not isinstance(v, str)})
     moved = [r for r in recs if r["IsMoved"] == "moved (the record's reference)"]

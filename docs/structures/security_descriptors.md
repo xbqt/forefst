@@ -55,7 +55,8 @@ ACCESS_ALLOWED (0x00), ACCESS_DENIED (0x01), SYSTEM_AUDIT (0x02). AccessMask 0x0
 ## Resolution chain
 
 A file reaches its descriptor through its SecurityId. Where that SecurityId lives depends on where the
-file's record sits — embedded in its name row, or split out into a type-0x40 backing by a move or a hard link:
+file's record sits — embedded in its name row, or split out into a type-0x40 backing by a move or a hard link (or by
+the deletion of a file that a reference still holds open, until that reference closes):
 
 ```text
 Embedded record: directory entry value offset 0x50 (SecurityId, u64)
@@ -65,8 +66,8 @@ Split record:    type-0x40 backing record value offset 0x50 (SecurityId, u64)
 ```
 
 A file whose record is embedded carries the SecurityId inline at value offset 0x50. A split record carries it
-in the file's own **type-0x40 backing record** — the file's `$SI` / stream-summary, keyed by (home-dir OID +
-FileID) — at backing value offset 0x50, **not** through the Object Table (a file has no Object-Table OID of its
+in the file's own **type-0x40 backing record** — the file's `$SI` / stream-summary, keyed by (HomeOID,
+file ordinal) — at backing value offset 0x50, **not** through the Object Table (a file has no Object-Table OID of its
 own).
 
 This is a single-table model. `RefsSecurityInitialize` opens only OID 0x530
@@ -86,7 +87,8 @@ Distinct descriptors that appear on multiple images carry the *same* SecurityId-
 only possible if the low 32 bits are a deterministic content hash, not a per-volume counter. The high
 32 bits stay constant at 1 unless a hash collision forces the generation to increment.
 
-The hash is the NTFS `$Secure` SD-hash, not zlib-CRC32 — ReFS reuses the NTFS descriptor hash:
+The hash is not zlib-CRC32 but a rotate-and-add over the descriptor's dwords (outside sources on NTFS give the same
+hash for NTFS's `$Secure`):
 
 ```text
 h = 0
@@ -101,7 +103,7 @@ is hashed and matched against existing entries before a new SecurityId is create
 ### Worked example (SecurityId 0x10a9f9562)
 
 ```text
-key:   size=88 pad=0 secid_hi=0x01 secid_lo=0x0a9f9562
+key:   size=88 (u64) secid_hi=0x01 secid_lo=0x0a9f9562
 value: hash=0x0a9f9562 generation=1 size=88 | SD:
        rev=1 control=0x8004 (SE_DACL_PRESENT|SE_SELF_RELATIVE)
        owner = S-1-5-32-544 (BUILTIN\Administrators)
@@ -114,9 +116,8 @@ wrapper hash.
 
 ## Centralized model and forensic value
 
-This is the same centralized, content-addressed security model NTFS uses (`$Secure`): identical
-permission sets share a single descriptor entry, keyed by the SD hash, rather than being duplicated per
-file. Because the SecurityId embeds the SD hash, the *same permissions yield the same SecurityId on any
+Identical permission sets share a single descriptor entry, keyed by the SD hash, rather than being duplicated per
+file (outside sources describe the same centralized model for NTFS's `$Secure`). Because the SecurityId embeds the SD hash, the *same permissions yield the same SecurityId on any
 ReFS volume* (unless a hash collision raised the generation there), so a SecurityId identifies a permission set across volumes. A SecurityId can be
 matched to a known descriptor without reading the descriptor body. The stored hash equals the hash recomputed
 over the descriptor's bytes on every descriptor measured, so a descriptor where the two

@@ -156,7 +156,7 @@ def test_n200b_reparse_count_of_summary_json_is_of_files():
     # acceptance 1.14.0 (K21: the files record's names; O7)
     _hit = [r for r in _records(fl) if "ReparsePoint" in str(r.get("FileAttributes") or "")
             and not r.get("IsDirectory")]
-    want = len({r["ObjectRef"] for r in _hit if r.get("ObjectRef")}) + sum(1 for r in _hit if not r.get("ObjectRef"))
+    want = len({r["FileRef"] for r in _hit if r.get("FileRef")}) + sum(1 for r in _hit if not r.get("FileRef"))
     got = d.get("ReparseFiles") if "ReparseFiles" in d else next(
         (v["ReparseFiles"] for v in d.values() if isinstance(v, dict) and "ReparseFiles" in v), None)
     assert got == want, (got, want)

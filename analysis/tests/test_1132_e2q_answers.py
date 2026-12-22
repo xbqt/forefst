@@ -68,7 +68,8 @@ def _names(v, table):
 
 def test_a1_files_csv_has_42_columns_each_hex_field_after_its_names(sample_files):
     cols, _rows = sample_files
-    assert len(cols) == 42, (len(cols), cols)
+    # 1.15.0 (the vocabulary): the 42 columns of Q-A, and WindowsFileId128 after FileRef
+    assert len(cols) == 43 and cols[:2] == ["FileRef", "WindowsFileId128"], (len(cols), cols)
     for k in ("FileAttributes", "ReparseTag", "InternalFlags"):
         assert cols[cols.index(k) + 1] == k + "Hex", (k, cols)
 

@@ -78,27 +78,36 @@ def test_n147_control_the_documented_words_still_run(dvol, tmp_path, args, rc_ok
 def test_n276_deleted_records_on_stdout_alone(dvol, tmp_path, fmt):
     rc, out, err, wrote, _d = dvol.run_in(tmp_path, "deleted", "--" + fmt)
     assert rc == 0 and not wrote, "`deleted --%s`" % fmt + W._ctx(rc, out, err)
-    assert "Deleted File Finder" not in out and "Deleted File Finder" in err, (
-        "the report is not on stderr alone" + W._ctx(rc, out, err))
+    # 1.15.0 (the maintainer, 2026-12-18): beside an export `deleted` says its statements only -- the entries listed,
+    # what was scanned -- on stderr; the report is the text view's (1.14.0, N276: the whole report went to stderr)
+    assert "Deleted File Finder" not in out and "Deleted File Finder" not in err, (
+        "the report is printed beside the export" + W._ctx(rc, out, err))
+    assert "listed" in err and "Mode: " in err and (fmt == "json" or "listed" not in out), (     # (a JSON document
+                                                                                                 # holds them too)
+        "the statements are not on stderr alone" + W._ctx(rc, out, err))
     if fmt == "csv":
         rows = list(csv.DictReader(io.StringIO(out)))
         assert rows and out.startswith("FileName,") and any(r["FileName"] == "gone.txt" for r in rows), out[:800]
     elif fmt == "json":
-        rows = json.loads(out)
+        doc = json.loads(out)                           # 1.15.0: {"Rows": [...], "Statements": [...]}
+        rows = doc["Rows"]
         assert any(r.get("FileName") == "gone.txt" for r in rows), out[:800]
+        assert any("listed" in st["Text"] for st in doc["Statements"]), doc["Statements"]
     else:
         rows = [json.loads(l) for l in out.splitlines() if l.strip()]
         assert any(r.get("FileName") == "gone.txt" for r in rows), out[:800]
 
 
 @pytest.mark.parametrize("fmt", ["csv", "json"])
-def test_n276_deleted_records_to_a_file_and_the_report_on_stdout(dvol, tmp_path, fmt):
+def test_n276_deleted_records_to_a_file_and_the_statements_on_stdout(dvol, tmp_path, fmt):
     rc, out, err, wrote, d = dvol.run_in(tmp_path, "deleted", "--" + fmt, "REC")
     assert rc == 0 and wrote == ["REC"], "`deleted --%s REC` wrote %r" % (fmt, wrote) + W._ctx(rc, out, err)
-    assert "Deleted File Finder" in out, "the report is not on stdout" + W._ctx(rc, out, err)
+    # 1.15.0: the statements on stdout beside the FILE, and no report (1.14.0: the report on stdout)
+    assert "Deleted File Finder" not in out and "listed" in out and "Mode: " in out, (
+        "the statements are not on stdout, or the report is" + W._ctx(rc, out, err))
     with open(os.path.join(d, "REC"), encoding="utf-8") as fh:
         text = fh.read()
-    assert "gone.txt" in text and (text.startswith("FileName,") if fmt == "csv" else json.loads(text)), text[:400]
+    assert "gone.txt" in text and (text.startswith("FileName,") if fmt == "csv" else json.loads(text)["Rows"]), text[:400]
 
 
 def test_n276_two_formats_are_refused(dvol, tmp_path):
@@ -198,7 +207,7 @@ def test_n279_files_and_search_say_unknown_for_a_file_whose_data_record_is_not_f
     assert d["DataResidency"] == "", "a directory has no data residency: %r" % d["DataResidency"]
     rc, out, err = dvol.run("search", "a", "--json")
     # acceptance 1.14.0 (K21, decision 37): search's JSON rows take `files`' names -- FileName, DataResidency
-    hit = [r for r in json.loads(out) if r.get("FileName") == "a.txt"]
+    hit = [r for r in json.loads(out)["Rows"] if r.get("FileName") == "a.txt"]      # 1.15.0: under `Rows`
     assert hit and hit[0]["DataResidency"] == "unknown", hit
 
 
@@ -254,7 +263,7 @@ def _files_rows(tmp):
 
 def _objects(rows, pred):
     hit = [r for r in rows if pred(r)]
-    return len({r["ObjectRef"] for r in hit}), len(hit)
+    return len({r["FileRef"] for r in hit}), len(hit)
 
 
 def test_n277_specials_counts_objects_and_names(tmp_path):
@@ -272,7 +281,7 @@ def test_n277_specials_counts_objects_and_names(tmp_path):
 
 def test_n277_security_files_counts_files_dirs_and_names(tmp_path):
     rows = _files_rows(tmp_path)
-    files = len({r["ObjectRef"] for r in rows if r["IsDirectory"] == "false"})       # K19 (1.14.0)
+    files = len({r["FileRef"] for r in rows if r["IsDirectory"] == "false"})       # K19 (1.14.0)
     dirs = sum(1 for r in rows if r["IsDirectory"] == "true")
     rc, out, err = W._image_run(tmp_path, W.FOREFST, _SPECIALS, "security", "--files")
     m = re.search(r"Total: (\d+) files? and (\d+) director(?:y|ies) \((\d+) names?\) across (\d+) SecurityId", out)
@@ -343,7 +352,7 @@ def test_n282_named_streams_use_the_data_residency_words(tmp_path):
     'extent-backed'."""
     rc, out, err = W._image_run(tmp_path, W.FOREFST, "step6/win11refs8g.raw", "specials", "ads")
     words = {}
-    # acceptance 1.14.0 (N292): the rows lead with the ObjectRef; the residency is read under its header's column
+    # acceptance 1.14.0 (N292): the rows lead with the FileRef; the residency is read under its header's column
     lines = out.splitlines()
     hi = next((i for i, ln in enumerate(lines) if "RESIDENCY" in ln and "STREAM" in ln), None)
     col = lines[hi].index("RESIDENCY") if hi is not None else None

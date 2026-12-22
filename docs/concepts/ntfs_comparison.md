@@ -21,18 +21,18 @@ This page maps the structures to their NTFS counterparts and, for every differen
 | Concept | NTFS | ReFS |
 |---------|------|------|
 | Volume bootstrap | BPB → $MFT → metadata files | VBR → SUPB → CHKP → 13 B+-tree roots |
-| File identification | MFT record number (reusable) | `HomeOID:FileID`: the creation directory's object ID and an ordinal from that directory, neither reused (one exception for the OID on volumes the Windows 10 1803 driver writes: [OID allocation](oid_allocation.md#at-mount)) |
+| File identification | MFT record number (reusable) | `HomeOID:FileOrdinal`: the creation directory's object ID and an ordinal from that directory, neither reused (one exception for the OID on volumes the Windows 10 1803 driver writes: [OID allocation](oid_allocation.md#at-mount)) |
 | Metadata storage | MFT records (fixed 1 KiB) | B+-tree entries (variable size) |
 | Where the *record* is | One MFT record per file, always in `$MFT` | **Record placement**: `embedded` in the directory name row, or `split` into a backing record — a move or a hard link relocates it |
 | Where the *bytes* are | "Resident" if they fit the MFT record's slack; this is the only property that varies, since the record is always in `$MFT` | **Data residency**: `inline`, `extents`, `snapshot-shared` or `unallocated` — decided by the descriptor's form, independently of placement |
 | Directory index | B-tree ($INDEX_ROOT / $INDEX_ALLOCATION) | Per-directory B+-tree |
 | Address translation | Data runs in $DATA (one level: VCN → LCN) | Two levels: extents (VCN → VLCN), then Container Table (VLCN → PLCN) |
 | Attribute model | Named/typed within an MFT record | Named/typed within a B+-tree entry |
-| Update model | In-place write + redo/undo journal | Copy-on-write + redo-only log |
+| Update model | In-place write + redo/undo journal | Copy-on-write for the tables + redo-only log; file content in clusters is written in place unless the file has a snapshot, an integrity stream or cloned clusters, or is saved again whole |
 | Crash recovery | $LogFile redo and undo | MLog redo only |
 | Space management | $Bitmap (bit-per-cluster) | Three-tier allocator |
 | Integrity | Update-sequence fixups in each MFT record (a torn-write check, not a checksum of the content) | Integrity streams + metadata checksums |
-| Snapshots | Volume Shadow Copy (volume-level) | Per-stream `$SNAPSHOT` attribute |
+| Snapshots | Volume Shadow Copy (volume-level) | Volume Shadow Copy as on NTFS (its storage on the volume itself), and per-stream versions inside the file system (`$SNAPSHOT`) |
 | Change journal | `USN_RECORD_V2` (64-bit file ID) | `USN_RECORD_V3` (128-bit: creation-directory OID + ordinal) |
 
 The bootstrap row shows the first difference: there is no `$MFT` to scan. Where an NTFS tool walks a contiguous
@@ -127,23 +127,25 @@ ReFS compression is **per-container, not per-file**, under one volume-wide polic
 - the policy is recorded in the Container Table root page, not on the file.
 
 The forensic consequence is that an NTFS-style per-file compression check finds nothing — a tool must read the policy
-and the containers instead, and standard Windows APIs (including `fsutil`) do not expose them (`refsutil compression
-/q` does). [Compression](compression.md) decodes the parameter record and the algorithm numbers (LZ4 / ZSTD / LZ4QAT
+and the containers instead; `refsutil compression /q` reports them (whether other Windows tools do was not examined
+here). [Compression](compression.md) decodes the parameter record and the algorithm numbers (LZ4 / ZSTD / LZ4QAT
 on the Windows 11 24H2 drivers; Windows 10 1803 numbers other codecs).
 
-## Snapshots are per-stream, not per-volume
+## Snapshots: shadow copies, and per-stream versions
 
 NTFS snapshots are a volume-level service (Volume Shadow Copy); recovery means mounting a shadow copy.
-ReFS keeps versioning *inside* the file system, as a per-stream `$SNAPSHOT` attribute embedded in the
-B+-tree entry:
+Windows makes shadow copies of a ReFS volume the same way, with their storage on the volume itself (under System
+Volume Information). ReFS also keeps versions *inside* the file system, as a per-stream `$SNAPSHOT` attribute
+embedded in the B+-tree entry:
 
-| Aspect | NTFS | ReFS |
+| Aspect | Shadow copy (NTFS and ReFS) | ReFS stream snapshot |
 |--------|------|------|
 | Level | Volume (VSS) | Per-stream (`$SNAPSHOT` attribute) |
 | Management | OS-level Volume Shadow Copy | Embedded in the B+-tree entry |
 | Recovery | Mount the shadow copy | Read the attribute structure on disk |
 
-VSS enumeration techniques do not transfer: there is no shadow-copy store to mount. Instead the analyst reads the
+forefst does not read shadow copies from an image: the runs of their storage files are marked never written, so
+an extraction through the file system gives zeros there. The per-stream versions are read on disk: the analyst reads the
 [`$SNAPSHOT` attribute](../attributes/SNAPSHOT.md) directly and follows its extents — the same 24-byte extent entries
 as ordinary file data — to recover the frozen prior content. A block unchanged since a snapshot is held once and
 shared, so a version is read by resolving each file VCN across the file's streams.
@@ -230,7 +232,7 @@ timestamps exist:
 |--------|------|------|
 | Timestamp sets per file | `$SI` (one, shared by all hard links) and `$FN` (one per name) | One `$SI` set per file, in its own record; each name's index entry caches a copy |
 | Timestomping detection | Compare `$SI` vs `$FN` (different update rules) | Single-named file: the change time, the USN journal and the volume-creation time (below). Hard-linked file: compare Created across the names |
-| Corroborating ordinal | — | The file's ordinal from its creation directory (the low half of its File ID) |
+| Corroborating ordinal | — | The file's ordinal from its creation directory (the second half of its FileRef) |
 
 The classic NTFS timestomping check — comparing the `$STANDARD_INFORMATION` set against the `$FILE_NAME` set, NTFS's
 second set of times — has no equivalent on ReFS **for a single-named file**, because there is only one
@@ -263,7 +265,7 @@ For single-named files, timestomping is nonetheless detectable by three other me
   time brings an older one).
 
 The file's ordinal — assigned from its creation directory's monotonically increasing child-creation counter, and
-kept as the low half of its File ID — corroborates creation order within that directory independently of the
+kept as the second half of its FileRef — corroborates creation order within that directory independently of the
 timestamps. [Timestomping Detection](timestomp_detection.md) develops the full method.
 
 ## Logging and recovery: redo only, no undo
@@ -347,7 +349,6 @@ to. NTFS techniques that do not apply to ReFS:
   each name caches the file's times, so its names' Created times can be compared directly (see
   [Timestomping Detection](timestomp_detection.md)).
 - `$LogFile` undo-record analysis — MLog is redo-only.
-- Volume Shadow Copy enumeration — versioning is per-stream `$SNAPSHOT`, on disk.
 
 **Structurally similar — reuse the parser, change the lookup.**
 
@@ -385,7 +386,7 @@ to. NTFS techniques that do not apply to ReFS:
 - [Object IDs](object_ids.md) — monotonic 64-bit OIDs versus reusable MFT numbers
 - [Timestomping Detection](timestomp_detection.md) — the ReFS method that replaces the `$SI`/`$FN`
   cross-check
-- [Snapshots and Versioning](snapshots_versioning.md) — per-stream `$SNAPSHOT` versus volume VSS
+- [Snapshots and Versioning](snapshots_versioning.md) — per-stream `$SNAPSHOT` versions beside the volume's shadow copies
 - [Compression](compression.md) — per-container compression versus NTFS per-cluster
 - [Bootstrap Chain](bootstrap_chain.md) — the VBR → SUPB → CHKP → roots path that replaces `$MFT` scanning
 - [Windows File Systems](windows_file_systems.md) — where NTFS and ReFS sit in the Windows I/O stack
@@ -408,8 +409,8 @@ The mechanism-level facts are confirmed in the decompiled driver and corroborate
 - The 128-bit USN V3 record (creation-directory OID + ordinal) is confirmed on disk.
 - The NTFS side is measured on two NTFS volumes with a minimal
   reader: MFT records of 1,024 bytes, each with valid update-sequence fixups; MFT entry 9 is
-  `$Secure`, with the `$SDS` stream and the `$SDH` / `$SII` indexes; a user file's record could hold at most 716 to
-  721 bytes of data inline; the journal's records are all `USN_RECORD_V2`, each with a 64-bit reference (a
+  `$Secure`, with the `$SDS` stream and the `$SDH` / `$SII` indexes; a user file's record held up to at least 716 bytes
+  of data inline (716 and 721 on the two volumes); the journal's records are all `USN_RECORD_V2`, each with a 64-bit reference (a
   48-bit record number and a 16-bit sequence); hundreds of in-use records carry a sequence number above 1 (an NTFS
   system file's sequence equals its record number; for the others a sequence above 1 means the record number was
   used before). Neither volume holds a compressed file.

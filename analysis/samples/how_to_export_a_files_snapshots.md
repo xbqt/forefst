@@ -81,7 +81,7 @@ testsnapshots_lasttest.txt__first
 testsnapshots_lasttest.txt__sameaslastversion
 ```
 
-Beside the versions the export writes `export_index.csv` (each file's `ObjectRef`, the version it holds, the file
+Beside the versions the export writes `export_index.csv` (each file's `FileRef`, the version it holds, the file
 written and its SHA-256) and `holes.json` (whether any byte was read from a range the image stores as a hole;
 here `"Status": "none"`). The stderr line names the index.
 

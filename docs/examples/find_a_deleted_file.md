@@ -33,7 +33,7 @@ $ forefst.py win11refslasttests_baseline_mkdirtest_setcontenthitxt_testads_rmhit
   Checkpoints:  2 (VC: 46 in use; 45 superseded)
   Objects:      19
   What this is: rows RECOVERED from metadata pages (best effort), not the volume's current content;
-                each entry says what it is (DELETED, RENAMED, ...) and what decided it.
+                each entry says what it is (DELETED, DELETED OR RENAMED, ...) and what decided it.
 
 ── Trash Table (OID 0xd) ──
   Empty (0 rows)
@@ -88,16 +88,13 @@ $ forefst.py win11refslasttests_baseline_mkdirtest_setcontenthitxt_testads_rmhit
                                     bytes in  carve     metadata  directory  empty  total
                                     the row   possible  only
     DELETED                               0         0         0          0      0      0
-    DELETED, OR RENAMED                   0        19         2          0      0     21
-    RENAMED                               0         0         0          0      0      0
-    SAME FILE, OTHER CREATION TIME        0         0         0          0      0      0
-    STILL PRESENT (the file is live)      2*        0         1          5      1      9
-    * the file is live: those bytes are not written; `extract` gives its current content
+    DELETED OR RENAMED                    0        19         2          0      0     21
     bytes in the row: `export deleted` writes them as the row holds them. carve possible: the row's extent
       map survives; `export deleted --carve` (or --full) reads those clusters, best effort -- they may hold
       other data since. metadata only: the name, times and attributes, no content.
+  Not listed: 9 older rows of files that still exist (9 still present). Add --with-live to list them.
 
-  ── DELETED, OR RENAMED: 21 (no live file has this name + creation time; a rename is not ruled out) ──
+  ── DELETED OR RENAMED: 21 (no live file has this name + creation time; a rename is not ruled out) ──
     RECOVER        CREATED                       NAME                                           FOUND IN
     carve          2026-05-23T08:46:26.7071666Z  FVE2.{09cf57b8-9e6c-43d4-ae1f-0408882a397d}.1  System Volume Information
     carve          2026-05-23T08:46:26.7156928Z  FVE2.{09cf57b8-9e6c-43d4-ae1f-0408882a397d}.2  System Volume Information
@@ -106,26 +103,19 @@ $ forefst.py win11refslasttests_baseline_mkdirtest_setcontenthitxt_testads_rmhit
     metadata only  2026-05-23T08:46:26.6890224Z  FVE2.{aff97bac-a69b-45da-aba1-2cfbce434750}.1  System Volume Information
     metadata only  2026-05-23T08:46:26.6911445Z  FVE2.{aff97bac-a69b-45da-aba1-2cfbce434750}.2  System Volume Information
 
-  ── STILL PRESENT: 9 (a live file has this name + creation time) ──
-    RECOVER        CREATED                       NAME                                         FOUND IN
-    bytes in row*  2026-05-23T08:46:27.9564109Z  IndexerVolumeGuid                            System Volume Information
-    bytes in row*  2026-05-23T08:48:26.4390037Z  desktop.ini                                  $RECYCLE.BIN/S-1-5-21-3829591975-2821165226-2477612932-1001
-    metadata only  2026-05-23T08:46:26.2298363Z  WPSettings.dat                               System Volume Information
-[...]
-    directory      2026-05-23T08:46:26.2277167Z  System Volume Information                    .  [earlier version: Modified, Changed, Accessed differ]
-    empty          2026-05-23T08:50:18.0922658Z  FVE2.{8252fd17-a486-4ad4-b1ca-f4fe64d23218}  System Volume Information
-
   NOTE: rows found in metadata pages (in their free space, or still listed on an old page), not the volume's
         current content. FOUND IN is the directory whose page held the row (its path today), not necessarily
         where the file was deleted from. One line stands for every copy of a row.
-  -v: each entry's locator, both times, the copies found, and why it cannot be carved
+  -v: each entry's locator, both times, the copies found, what content can be had back and why, and every
+      column of the CSV that has a value
   To recover: `export deleted DIR --full` carves the 19 whose extent map survives (best effort).
 [...]
 ```
 
 The table comes first: each status by what can be recovered from its rows. Then each entry is one line -- what
 can be recovered, its creation time, its name, the folder whose page held the row -- and `-v` prints each entry's
-block instead, with where its row lies, both times and the copies found:
+block instead, with where its row lies, both times, the copies found, what content can be had back and why, and
+under it every column of its CSV row that has a value:
 
 ```text
 $ forefst.py win11refslasttests_baseline_mkdirtest_setcontenthitxt_testads_rmhitxt_hotxt_snapshot_usnjournal_cpgit_unmounted_remounted_encrypted_hotxtmodified_symlinkcreated_dirsymlinkcreated_hardlinkcreated_emptyfilecreated_newfile_filedeletedwithexplorer_unmount.raw deleted --full -v
@@ -135,11 +125,61 @@ $ forefst.py win11refslasttests_baseline_mkdirtest_setcontenthitxt_testads_rmhit
       Created:  2026-05-23T08:46:26.7071666Z
       Modified: 2026-05-23T08:46:26.7092845Z
       Copies: 6 copies found (their dates differ); shown: the longest copy (the most bytes)
-      Recoverable: metadata + carve (the data is in extents whose map survives; `export deleted --carve`)
+      Content: best-effort -- the row names the clusters that held the data; no live file's extents hold them now; an earlier version: a later row of the same file was found (modified 2026-05-23T08:50:34.7290160Z)
+        FileName:          FVE2.{09cf57b8-9e6c-43d4-ae1f-0408882a397d}.1
+        IsDirectory:       false
+        FoundIn:           slack of a live page
+        FoundInPath:       System Volume Information
+        Content:           best-effort
+        ContentReason:     the row names the clusters that held the data; no live file's extents hold them now; an earlier version: a later row of the same file was found (modified 2026-05-23T08:50:34.7290160Z)
+        Created:           2026-05-23T08:46:26.7071666Z
+        Modified:          2026-05-23T08:46:26.7092845Z
+        Cluster:           0xc00
+        FileAttributes:    Hidden|System|Archive
+        Category:          system
+        FileAttributesHex: 0x26
+        Status:            deleted or renamed
+        FoundInTable:      0x701
+        Offset:            0x2e50
+        PlausibleTimes:    both
+        Copies:            6
+        CopiesDiffer:      dates
 [...]
 ```
 
-The plain `deleted` run (live pages only) recovers 13 of these 21 rows (and 2 of the 9 STILL PRESENT ones); the
+The `Content:` line says what content can be had back, in one word and one sentence. Here it is `best-effort`: the
+row names the clusters that held the data, and no live file's extents hold them now. The row is also an earlier
+version: of the six copies found of it, a later one was modified at 08:50:34.
+
+Nine more rows were found and are not listed: older copies of the rows of files that still exist. The `Not
+listed` line counts them, and `--with-live` lists them under their own headings:
+
+```text
+$ forefst.py win11refslasttests_baseline_mkdirtest_setcontenthitxt_testads_rmhitxt_hotxt_snapshot_usnjournal_cpgit_unmounted_remounted_encrypted_hotxtmodified_symlinkcreated_dirsymlinkcreated_hardlinkcreated_emptyfilecreated_newfile_filedeletedwithexplorer_unmount.raw deleted --full --with-live
+[...]
+    DELETED                               0         0         0          0      0      0
+    DELETED OR RENAMED                    0        19         2          0      0     21
+    LIVE UNDER ANOTHER NAME OR PLACE      0         0         0          0      0      0
+    SAME FILE, OTHER CREATION TIME        0         0         0          0      0      0
+    STILL PRESENT (the file is live)      2*        0         1          5      1      9
+    * the file is live: those bytes are not written; `extract` gives its current content
+[...]
+  ── STILL PRESENT: 9 (a live file has this name + creation time) ──
+    RECOVER        CREATED                       NAME                                         FOUND IN
+    bytes in row*  2026-05-23T08:46:27.9564109Z  IndexerVolumeGuid                            System Volume Information
+    bytes in row*  2026-05-23T08:48:26.4390037Z  desktop.ini                                  $RECYCLE.BIN/S-1-5-21-3829591975-2821165226-2477612932-1001
+    metadata only  2026-05-23T08:46:26.2298363Z  WPSettings.dat                               System Volume Information
+    directory      2026-05-23T08:48:26.4368773Z  $RECYCLE.BIN                                 .
+    directory      2026-05-23T08:47:40.1265697Z  AadRecoveryPasswordDelete                    System Volume Information
+    directory      2026-05-23T08:47:40.1244509Z  ClientRecoveryPasswordRotation               System Volume Information
+    directory      2026-05-23T08:47:40.1286952Z  FveDecryptedVolumeFolder                     System Volume Information
+    directory      2026-05-23T08:46:26.2277167Z  System Volume Information                    .  [earlier version: Modified, Changed, Accessed differ]
+    empty          2026-05-23T08:50:18.0922658Z  FVE2.{8252fd17-a486-4ad4-b1ca-f4fe64d23218}  System Volume Information
+[...]
+```
+
+The plain `deleted` run (live pages only) recovers 13 of these 21 rows (and 2 of the 9 older rows of files that
+still exist); the
 other 8 sit in **old pages** — pages the live tree no longer references — which only the `--full` scan reaches.
 That scan reads every cluster of the volume: here 1,032,192 clusters, 1,025,412 of them holes in this sparse
 image, in about two seconds. On a large volume it takes far longer: on this project's host, 25.5 minutes for a 2 TiB
@@ -158,14 +198,15 @@ rewrite reuses the space.
  still uses; on an **old page** (one the live tree no longer references) a row is either in its free space
  (`slack of an old page`) or one the page still lists (`listed on an old page`). `FOUND IN` names that
  page's directory by its path today — where the row was found, not necessarily where the file was deleted from.
-- **What each entry is** matters most, and it is decided by the **identity the row records** (its ObjectRef,
+- **What each entry is** matters most, and it is decided by the **identity the row records** (its FileRef,
  where it records one); where it records none, the name and the creation time are only a candidate.
   - `DELETED` — the recorded identity is live nowhere.
-  - `DELETED, OR RENAMED` — no live file has this name and creation time, and the row records no identity the
+  - `DELETED OR RENAMED` — no live file has this name and creation time, and the row records no identity the
     tool can check, so a rename or a move is not ruled out (all 21 here).
-  - `RENAMED` and `SAME FILE, OTHER CREATION TIME` — the recorded identity is live under another name or with
-    another creation time.
-  - `STILL PRESENT` — a live file has this name and creation time (here, for example, `WPSettings.dat` and
+  - With `--with-live`, the rows of files that still exist: `LIVE UNDER ANOTHER NAME OR PLACE` (the same file is
+    live, and its name or its directory is not this row's), `SAME FILE, OTHER CREATION TIME` (the same file is
+    live under this name with another creation time) and `STILL PRESENT` — a live file has this name and
+    creation time in the directory whose page held the row (here, for example, `WPSettings.dat` and
     `desktop.ini`, both copies of the current entry).
 
   The creation time survives a move or a rename, so it separates the same file relocated from a different file
@@ -180,7 +221,9 @@ rewrite reuses the space.
  data is in separate extents, and the extent map survived — in the name row itself for an embedded record (as
  for the row shown above), or in a type-0x40 backing row found in slack for a split record.
  `export deleted --full` (or `--carve`) carves them best effort, as `content/<name>.carved` — the clusters may have
- been reused since the deletion. The other 2 maps hold only sparse holes, so there is nothing to carve.
+ been reused since the deletion. Each of the 19 reads `Content` `best-effort`, and its reason says where its
+ clusters are now (in no live file's extents here); a row whose clusters other live files all hold, at another offset
+ or with another size, reads `none` and is not carved. The other 2 maps hold only sparse holes, so there is nothing to carve (`none`).
 - **Rows that cannot be directory entries are set aside**, and the `Scanned` line counts them: index-node
  separator rows (a child-page reference), a record inside another row, and names with control characters (3 here).
  The 21 listed rows have two plausible timestamps each (creation and modification between 2009-11 and 2050-12),
@@ -210,25 +253,16 @@ $ forefst.py win11refslasttests_baseline_mkdirtest_setcontenthitxt_testads_rmhit
                                     bytes in  carve     metadata  directory  empty  total
                                     the row   possible  only
     DELETED                               0         0         0          0      0      0
-    DELETED, OR RENAMED                   0        21         0          0      0     21
-    RENAMED                               0         0         0          0      0      0
-    SAME FILE, OTHER CREATION TIME        0         0         0          0      0      0
-    STILL PRESENT (the file is live)      2*        0         0          5      1      8
-    * the file is live: those bytes are not written; `extract` gives its current content
+    DELETED OR RENAMED                    0        21         0          0      0     21
     bytes in the row: `export deleted` writes them as the row holds them. carve possible: the row's extent
       map survives; `export deleted --carve` (or --full) reads those clusters, best effort -- they may hold
       other data since. metadata only: the name, times and attributes, no content.
+  Not listed: 8 older rows of files that still exist (8 still present). Add --with-live to list them.
 
-  ── DELETED, OR RENAMED: 21 (no live file has this name + creation time; a rename is not ruled out) ──
+  ── DELETED OR RENAMED: 21 (no live file has this name + creation time; a rename is not ruled out) ──
     RECOVER        CREATED                       NAME                                           FOUND IN
     carve          2026-05-23T08:46:26.7071666Z  FVE2.{09cf57b8-9e6c-43d4-ae1f-0408882a397d}.1  System Volume Information
     carve          2026-05-23T08:46:26.7156928Z  FVE2.{09cf57b8-9e6c-43d4-ae1f-0408882a397d}.2  System Volume Information
-[...]
-
-  ── STILL PRESENT: 8 (a live file has this name + creation time) ──
-    RECOVER        CREATED                       NAME                                         FOUND IN
-    bytes in row*  2026-05-23T08:46:27.9564109Z  IndexerVolumeGuid                            System Volume Information
-    bytes in row*  2026-05-23T08:46:26.2298363Z  WPSettings.dat                               System Volume Information
 [...]
 ── B+-tree Node Slack Scan (Method 5) ──
 [...]
@@ -240,7 +274,7 @@ The orphan page scan reads every **old page** of the volume — each MSB+ leaf p
 reference — and lists the rows each page's **offset array** still holds, checked against the live tree in the
 same way. It finds rows the slack scan does not, and the slack scan finds rows it does not: the scan lists only
 the rows an old page still indexes, the slack scan also reads the free space between them. `--scan-pages` runs
-the live-page slack scan too (13 + 2 rows here, not shown); each scan prints its own table, and the `To recover:`
+the live-page slack scan too (13 rows here and 2 of files that still exist, not shown); each scan prints its own table, and the `To recover:`
 line counts what both found. The two methods
 are complementary: run both on a volume that matters.
 
@@ -268,8 +302,8 @@ versions](recover_credentials_and_prior_versions.md) (`forefst.py <image> snapsh
 - **B+-tree node slack (Method 5)** recovers deleted directory entries with their timestamps on this image —
  21 rows under `--full` (13 from live pages alone), each with two plausible timestamps; 3 names with control
  characters are set aside.
-- The **orphan page scan (`--scan-pages`)** lists the rows the old pages still index (21 `DELETED, OR RENAMED` and
- 8 `STILL PRESENT` here); it and the slack scan each find rows the other does not.
+- The **orphan page scan (`--scan-pages`)** lists the rows the old pages still index (21 `DELETED OR RENAMED` here,
+ and 8 older rows of files that still exist); it and the slack scan each find rows the other does not.
 - **A disk can hold metadata pages written for an earlier volume** (another volume signature at `+0x0C`). Both
  scans leave them out and say so; `deleted --earlier-volumes` lists them.
 - What recovery finds **depends on the image**: the recovered names are BitLocker `FVE2` files, because this
@@ -291,7 +325,5 @@ versions](recover_credentials_and_prior_versions.md) (`forefst.py <image> snapsh
 - [Object Table](../structures/object_table.md) — Method 3 orphan-OID detection
 - [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) — the MACB timestamps each recovered row carries
 - [$SNAPSHOT](../attributes/SNAPSHOT.md) — Method 4 deterministic prior-content recovery (not present on this image)
-- Master reference: `structure_reference.md` §I (Deleted-File Recovery) — §I.1 Trash, §I.2 checkpoint differential,
- §I.3 node slack, §I.4 orphan-object scan, §I.5 CoW prior states
 
 <!-- findings: FS_CHKP_RA_014 -->

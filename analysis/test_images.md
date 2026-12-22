@@ -34,9 +34,9 @@ was made, [Driver builds analysed](../docs/methodology/driver_builds.md) names t
 | 3.7 | 1 |
 | 3.9 | 2 |
 | 3.10 | 2 |
-| 3.14 | 110 |
+| 3.14 | 163 |
 
-124 ReFS volumes; 5 other images (not ReFS, or not readable as ReFS), listed at the end.
+177 ReFS volumes; 5 other images (not ReFS, or not readable as ReFS), listed at the end.
 
 ## The volumes
 
@@ -166,6 +166,59 @@ was made, [Driver builds analysed](../docs/methodology/driver_builds.md) names t
 | `step8/labL_5.raw` | 3.14 | formatted | 4 KiB | CRC64 | 3.9 GiB | Active |  |
 | `step8/labL_6.raw` | 3.14 | formatted | 4 KiB | CRC64 | 3.9 GiB | Active |  |
 | `step8/labM_after_rebuilt.raw` | 3.14 | upgraded from before ReFS 3.10 (ReFS 3.4–3.9) | 4 KiB | CRC64 | 1.9 GiB | Active |  |
+| `step8v3/labR_01_C0.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_03_C2_attached.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_04_H1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_05_H2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_06_O1a.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_07_O1b.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_08_O5a.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_09_O5b.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_10_F0.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_11_F2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_12_D0.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_13_D0b.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_14_J.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_14_J2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_19_K1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_20_K2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_21_L.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_22_N1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_23_N2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_23_N2_VSS.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v3/labR_23_N2_VSSX3.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_01_E1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_02_E2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_03_E3a.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_05_HF.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_06_M1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_12_DEL1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_13_DEL2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_07_Xab.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_08_Xb.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_09_X0.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_10_W0.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT_11_W1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labT.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/lab64a.raw` | 3.14 | formatted | 64 KiB | CRC64 | 11.9 GiB | Active |  |
+| `step8v4/lab64b.raw` | 3.14 | formatted | 64 KiB | SHA-256 | 15.9 GiB | Active |  |
+| `step8v4/labU_01_T1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labU_02_T2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Inactive |  |
+| `step8v4/labU_02_T3.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labU_03_O.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labU_04_D1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labU_05_D2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labU_06_D3.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labU_07_P0.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labU_08_P1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labY_01_C1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labY_02_C2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labY_03_D1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labY_04_D2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labY_05_F.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labY_06_E1.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labY_07_E2.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
+| `step8v4/labY_08_S.raw` | 3.14 | formatted | 4 KiB | CRC64 | 19.9 GiB | Active |  |
 
 ## What the volumes hold
 
@@ -299,6 +352,59 @@ encrypted, with an integrity stream, or compressed.
 | `step8/labL_5.raw` | 11 | 17 | 16 | 1 | 2 | 0 | 0 | 0 | 0 | 0 |
 | `step8/labL_6.raw` | 11 | 17 | 16 | 1 | 2 | 0 | 0 | 0 | 0 | 0 |
 | `step8/labM_after_rebuilt.raw` | 12 | 34 | 4 | 30 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `step8v3/labR_01_C0.raw` | 18 | 29 | 16 | 13 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_03_C2_attached.raw` | 18 | 38 | 19 | 19 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_04_H1.raw` | 19 | 40 | 19 | 21 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_05_H2.raw` | 19 | 40 | 19 | 21 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_06_O1a.raw` | 20 | 42 | 19 | 23 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_07_O1b.raw` | 20 | 40 | 19 | 21 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_08_O5a.raw` | 21 | 41 | 20 | 21 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_09_O5b.raw` | 21 | 41 | 19 | 22 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_10_F0.raw` | 22 | 42 | 20 | 22 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_11_F2.raw` | 22 | 42 | 20 | 22 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_12_D0.raw` | 26 | 56 | 32 | 24 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_13_D0b.raw` | 26 | 57 | 33 | 24 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_14_J.raw` | 27 | 63 | 34 | 29 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_14_J2.raw` | 27 | 63 | 34 | 29 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_19_K1.raw` | 25 | 43 | 20 | 23 | 1 | 2 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_20_K2.raw` | 25 | 46 | 22 | 24 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_21_L.raw` | 26 | 55 | 31 | 24 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_22_N1.raw` | 35 | 75 | 37 | 38 | 0 | 2 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_23_N2.raw` | 29 | 63 | 34 | 29 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_23_N2_VSS.raw` | 29 | 65 | 34 | 31 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v3/labR_23_N2_VSSX3.raw` | 29 | 63 | 34 | 29 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_01_E1.raw` | 30 | 64 | 35 | 29 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_02_E2.raw` | 30 | 65 | 36 | 29 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_03_E3a.raw` | 30 | 66 | 37 | 29 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_05_HF.raw` | 31 | 71 | 38 | 33 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_06_M1.raw` | 33 | 88 | 54 | 34 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_12_DEL1.raw` | 37 | 295 | 258 | 37 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_13_DEL2.raw` | 37 | 595 | 558 | 37 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_07_Xab.raw` | 39 | 603 | 559 | 44 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_08_Xb.raw` | 39 | 602 | 559 | 43 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_09_X0.raw` | 39 | 600 | 559 | 41 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_10_W0.raw` | 40 | 613 | 567 | 46 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT_11_W1.raw` | 40 | 622 | 569 | 53 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labT.raw` | 40 | 622 | 569 | 53 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/lab64a.raw` | 27 | 286 | 161 | 125 | 1 | 2 | 0 | 0 | 1 | 0 |
+| `step8v4/lab64b.raw` | 27 | 286 | 161 | 125 | 1 | 2 | 0 | 0 | 1 | 0 |
+| `step8v4/labU_01_T1.raw` | 42 | 625 | 572 | 53 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labU_02_T2.raw` | 42 | 625 | 572 | 53 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labU_02_T3.raw` | 42 | 625 | 572 | 53 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labU_03_O.raw` | 43 | 625 | 572 | 53 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labU_04_D1.raw` | 44 | 628 | 572 | 56 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labU_05_D2.raw` | 44 | 627 | 572 | 55 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labU_06_D3.raw` | 44 | 625 | 572 | 53 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labU_07_P0.raw` | 45 | 633 | 576 | 57 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labU_08_P1.raw` | 45 | 638 | 580 | 58 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labY_01_C1.raw` | 47 | 655 | 582 | 73 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labY_02_C2.raw` | 47 | 655 | 581 | 74 | 0 | 1 | 0 | 1 | 0 | 0 |
+| `step8v4/labY_03_D1.raw` | 50 | 670 | 581 | 89 | 0 | 1 | 0 | 1 | 5 | 0 |
+| `step8v4/labY_04_D2.raw` | 50 | 670 | 581 | 89 | 0 | 1 | 0 | 1 | 3 | 0 |
+| `step8v4/labY_05_F.raw` | 51 | 674 | 585 | 89 | 0 | 1 | 0 | 1 | 3 | 0 |
+| `step8v4/labY_06_E1.raw` | 54 | 683 | 585 | 98 | 0 | 1 | 0 | 1 | 8 | 0 |
+| `step8v4/labY_07_E2.raw` | 54 | 683 | 585 | 98 | 0 | 1 | 0 | 1 | 8 | 0 |
+| `step8v4/labY_08_S.raw` | 58 | 837 | 595 | 242 | 0 | 1 | 0 | 1 | 8 | 0 |
 
 On these volumes the walk could not read every metadata page, so their counts are lower bounds:
 

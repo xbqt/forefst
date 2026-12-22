@@ -3,7 +3,7 @@
 ReFS is case-insensitive by default, so path resolution folds case -- but a directory carrying the
 per-directory case-sensitivity flag (`fsutil file setCaseSensitiveInfo`) makes the B+-tree compare keys
 BINARY rather than case-folded (MD_CS_RA_001), and two names differing only by case can then coexist as
-separate type-0x30 rows with distinct ObjectRefs.
+separate type-0x30 rows with distinct FileRefs.
 
 `resolve_path` used to return the FIRST case-insensitive hit, so on such a directory every spelling
 resolved to whichever name came first in B+-tree order -- and `extract` served one file's bytes under the

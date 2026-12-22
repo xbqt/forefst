@@ -1,75 +1,93 @@
-# Known issues in 1.14.3
+# Known issues in 1.15.0
 
 These are the known limits of this release that can change what an examiner reports: what the tools do not read or
 do not check.
 
 Each item says what the output shows and what to do.
 
-**Outputs that differ from 1.14.2**
+**Outputs that differ from 1.14.3**
 
-- **`structure objects`, `schema`, `parentchild`, `allocators`, `upcase`, `heat` and `all`.** New: refsanalysis
-  1.14.0's views, in forefst. They print what refsanalysis printed, but for two labels: `objects` names an Object Table
-  entry from 0x701 up a directory (`Directory (0x...)`; refsanalysis: `Directory/File`), and `schema -v` names a
-  definition's first two values `definition_size` and `descriptor_offset` (refsanalysis: `descriptor_size`,
-  `key_desc_size`).
+- **A file's identity has one name: `FileRef`.** Every output names a file by its `FileRef` (`HomeOID:FileOrdinal`,
+  a directory `OID:0x0`), and gives `WindowsFileId128` beside it, the same value in the form Windows prints as a file
+  ID. The columns and keys renamed: those that named a file by `ObjectRef` or `FileID` read `FileRef` or
+  `FileOrdinal`; an `OID` column that named a table or a directory reads `TableOID` or `ParentOID`.
 
-  What to do: a script that read refsanalysis's output reads these labels instead ([migration](migration.md)).
+  What to do: read the new names; join outputs on `FileRef` ([migration](migration.md)).
 
-- **refsanalysis.** It is in `archive/refsanalysis-1.14.0/`, with the forefst 1.14.0 it imports, and runs from there.
+- **Every JSON document is an object.** A `--json` document holds its rows under `Rows` (or its own keys) and what the
+  command says beside them under `Statements`; `files`, `search`, `ads`, `specials`, `dataruns`, `deleted` and
+  `recyclebin` wrote a bare list.
 
-  What to do: run `python3 archive/refsanalysis-1.14.0/refsanalysis.py`.
+  What to do: read `doc["Rows"]`, and the statements before citing a count ([migration](migration.md)).
 
-- **`mlog` and `timeline`: `TABLE_REKEYED`.** On a volume upgraded to ReFS 3.14, a payload that rebuilds an old
-  object's table with new keys is `TABLE_REKEYED`, where 1.14.2 said `DELETE` and listed its file as removed. Such a
-  row takes the time of its other records, or none (then it is not on the timeline): the earlier times the rebuild
-  writes back do not date it.
+- **`mlog` and `timeline`: a row is one operation.** A row is a log row: the log's transactions that belong
+  together, read in the log's own order. 1.14.3 gave one row per log payload, so the rows, their count, their order
+  and their times differ from a 1.14.3 output on every volume. The grouping is derived, by a rule the
+  [tool page](forefst.md#mlog--mlog-durable-transaction-log) states with its limits: two operations whose
+  transactions alternate in the log are told apart only by their times and their directories.
 
-  What to do: read `TABLE_REKEYED` as no deletion; a script reads the class by name ([migration](migration.md)).
+  What to do: do not compare a 1.15.0 output with a 1.14.3 output row by row; read `--json` `Records` (each record
+  names its row) where the grouping matters ([migration](migration.md)).
 
-- **`mlog` and `timeline`: the time of a rename, a move or a deletion.** A row that carries no time of its own takes
-  the time of the next log record's `$SI` update of the same object (`TimeSource` `next log record's $SI update`). On
-  logs written by an Insider build this replaces the creation time 1.14.2 printed; on other logs the time stays or
-  moves by less than a second, and some rows gain a time. Some lose one: a row whose next record updates another
-  object (a directory's deletion, whose next record updates its parent) and an `UPDATE` row are not dated that way. A
-  row whose record writes only a file's last USN and journal id is no longer dated by the journal id.
+- **`mlog` and `timeline`: the time of a rename, a move or a deletion.** The records of a name change carry the
+  object's earlier times, so such a row takes the time of the updates that follow it in the same row (`TimeSource`
+  `the updates that follow it`), or has no time. A deletion has no time. No time is taken from another row (1.14.3
+  took the next log record's `$SI` update of the same object). A row without a time gives `TimeBefore` and
+  `TimeAfter`, the times of the rows in order around it: they are read from other rows and are not a proof of an
+  interval.
 
-  What to do: read a row's `TimeSource` by name before citing its time ([migration](migration.md)).
+  What to do: read a row's `TimeSource` by name before citing its time; for a row without a time, cite the two
+  times as the rows around it, not as the moment of the change ([migration](migration.md)).
 
-- **`mlog --csv` and `timeline`: a rename or a move has no path.** A `RENAME`, `MOVE`, `MOVE_AND_RENAME` or
-  `MOVE_OR_RENAME` row shows the old name and the OID of the directory that held it; its `PathToday` and
-  `ParentPathToday` are empty, and `timeline` shows the bare old name. 1.14.2 printed the old name under that
-  directory's path today, a path that named nothing. The new name and both directories are in `mlog --parse` (the
-  row's detail) and in `mlog --json` (`Entries.Pairs`); this release does not carry them into the CSV or `timeline`.
+- **`timeline`: a rename or a move shows the old name only.** A `RENAME`, `MOVE`, `MOVE_AND_RENAME` or
+  `MOVE_OR_RENAME` row shows the name it removed (`FileName`) and that name's directory (`ParentOID`, with its path
+  today); the new name and directory are not in the timeline.
 
-  What to do: read the row in `mlog --json`, or join its `OID` to `files --csv`, where a directory's `ObjectRef` (its
-  FileRef) is `OID:0x0`, for the directory's path today. A directory deleted since has no `files` row, the root is not a row (its path is `.`), and
-  the path is the directory's path today, not at the time of the rename ([migration](migration.md)).
+  What to do: read the row in `mlog --csv` or `--json`, which give the new name and both directories (`NewFileName`,
+  `ParentOID`, `NewParentOID`, with each directory's path today). A path today is where the directory is now, not
+  where it was at the event.
 
 - **`mlog` and `timeline`: records past the log end.** Records an older log generation left past the log end, as after
-  a power-off, are marked: a label on the `--parse` row, a `PastLogEnd` column in the CSV and JSON (present only when
-  the log holds such records), a statement, and the end of `timeline`'s Event. They are out of the log's order and not
-  part of the current log.
+  a power-off, are marked: a label on the `--parse` row, the `PastLogEnd` column in the CSV and JSON, a statement,
+  and the end of `timeline`'s Event. They are listed at their log position, before the newer generations' rows, and
+  are not part of the current log.
 
-  What to do: read `PastLogEnd` by name, and do not order those rows with the current generation's
+  What to do: read `PastLogEnd` by name, and do not read those rows as part of the current log
   ([migration](migration.md)).
 
-- **`deleted` and `export deleted --carve`: carves that are now `metadata only`.** A deleted file whose only map was its
-  `$DATA` row's key read as a cluster run is `metadata only`, where 1.14.2 carved it (zeros or other clusters): its
-  carve, its `holes.json` entry and its manifest sizes go, and the counts drop.
+- **`timeline`: every log row is listed.** A log row without a time, or whose time is behind or ahead of the log's
+  order, is in the timeline, placed by the log's order with its own time kept (1.14.3 left out the rows without a
+  time).
 
-  What to do: do not cite a carve 1.14.2 wrote for such a file; read the class by name ([migration](migration.md)).
+  What to do: read `TimeSource` before citing a row's place in time ([migration](migration.md)).
 
-- **`summary`, `fastsummary` and `integrity`: bit 0x8 of a Container Table root.** On a root page without a root
-  descriptor there is no longer a `[WARN]` redundancy entry or a bootstrap note for bit 0x8, and `integrity`'s warning
-  count drops by those entries.
+- **`usn`: the parent's path, not a joined path.** `usn --csv` and `--json` give `ParentPathToday`, the path today of
+  the record's parent directory, where 1.14.3 gave `FullPath`, that path joined to the record's name. A path today is
+  where the directory is now, not where it was when the record was written.
 
-  What to do: compare a warning count with 1.14.2's knowing that those entries are gone ([migration](migration.md)).
+  What to do: read `FileName` and `ParentPathToday` as two values ([migration](migration.md)).
 
-- **`details` on a directory or a system object: schema ids.** Each attribute type's header gives the schema ids its
-  rows carry, read from each row (0x1f0 on a 3.14 directory's own row, where 1.14.2 printed 0x190), or none where its
-  rows hold no table; in `--json`, `Schema` is a list.
+- **`deleted`: the rows of files that still exist are not listed.** An older row of a file that is still on the
+  volume, under its name or another, is counted on the `Not listed` line and listed only with `--with-live`. The
+  statuses read `deleted or renamed` and `live under another name or place`.
 
-  What to do: read `Schema` by name, as a list, and an entry's own `Schema` for that entry ([migration](migration.md)).
+  What to do: add `--with-live` to see those rows; read `Status` by its new words ([migration](migration.md)).
+
+- **`deleted`: what a row says of its content.** `Content` (`exact`, `best-effort`, `none`) and `ContentReason`
+  replace `Recoverability` and `Reliability`. Where a deleted file's clusters are now decides `Content`: a row whose
+  clusters other live files hold at another offset, in a file of another size, or shared with another modification
+  time is `none`, and no carve is written, where 1.14.3 carved it; a row whose clusters are free, never written by
+  their owner, or shared with a file of its size and modification time is `best-effort`; where the row stores a
+  checksum for each cluster, the checksums decide.
+
+  What to do: read `Content` and its reason by name before citing a carve; do not cite a carve 1.14.3 wrote for a row
+  that is `none` now ([migration](migration.md)).
+
+- **`timeline` needs more memory than in 1.14.3.** It gathers every event before it writes them, and every log row
+  is now an event. On a large volume it can need several GiB, more with `--json` than with `--jsonl`; on a machine
+  with less free memory the system can stop it before it ends.
+
+  What to do: run `timeline` on a machine with several GiB of free memory, or use `--jsonl`, which needs less.
 
 **Coverage of the checks**
 
@@ -87,6 +105,14 @@ Each item says what the output shows and what to do.
 
   What to do: report the files whose data lies in such a container as not examined by the tool.
 
+- **On a 64 KiB-cluster volume an integrity stream's data checksums are not verified.** There a row carries four
+  checksums per cluster, one per 16 KiB (CRC64 on a CRC64 volume, SHA-256 on a SHA-256 volume); the tool verifies
+  one CRC-32C per cluster only. `integrity --checksums` counts those clusters on `Other checksums` and names each
+  such file as not examined, with the reason; `extract` writes the file's bytes, says its clusters were not
+  verified, and exits 2.
+
+  What to do: report those files' data as not verified by the tool.
+
 - **A metadata page below a table's root page is checked only on request.** Every command checks the root page of
   each table it reads against the digest recorded for it: the checkpoint's tables when it opens the volume, each
   object's when it reads the object. A page below a root is checked against its parent's digest only with
@@ -95,6 +121,15 @@ Each item says what the output shows and what to do.
 
   What to do: run `integrity --fullchecksums` once on the volume, or the command you report from with
   `--verify-pages`.
+
+- **The log is not replayed.** On a volume that was not dismounted, every listing shows the tree of the checkpoint it
+  is read from. The log payloads after that checkpoint's log reference, which Windows would replay at the next mount,
+  are not applied by the tool, and the tree can hold some of their changes and lack others: on a lab volume captured
+  before a reboot, some files created after the reference were listed and others were not. The commands that read
+  the tree say how many payloads lie after the checkpoint, and `mlog` lists them (`AfterCheckpoint`).
+
+  What to do: read those operations with `mlog --parse` (or `timeline`), and report each one as present in the
+  listing or not, by its FileRef.
 
 - **The MLog is checked from its oldest record to the log end the control area recorded at its last write.** `mlog`,
   `timeline` and `summary --mlog` (its MLog section) report as a finding (exit 2) records missing between the newest
@@ -110,17 +145,20 @@ Each item says what the output shows and what to do.
 
 **Deleted files**
 
-- **`deleted` does not say where a carve's clusters are now.** After a deletion, ReFS can give the file's clusters to
-  other files. `export deleted --carve` says where they are: each carve's `Carve.RunsRead` in `recovery_manifest.json`
-  lists the runs read, and `Carve.WhereNow` (and the recovery log's `clusters now:` line) says which live files'
-  extents hold those clusters now. A carve whose clusters a live file holds is that file's bytes (for example
-  change-journal records), unless they were never rewritten. A `carve` entry of the `deleted` listing does not say
-  where those clusters lie now.
+- **A carve is what its clusters hold now.** After a deletion, ReFS can give the file's clusters to other files.
+  `deleted` reads every live file's extents and says, in `ContentReason`, where a row's clusters are now; a row
+  whose clusters other live files all hold, at another offset or with another size, reads `none` and is not carved.
+  Except where the row stores a checksum for each cluster, the tool does not compare a cluster's bytes with what the
+  file held: a live file of the row's size and modification time that took its clusters at the same offsets, or a
+  copy written in place since, reads as shared and is carved; a clone or a copy with another modification time is
+  not carved (the reason names it); a range of the file cloned to another offset reads as another file's. Stream
+  snapshots and metadata pages are not checked.
 
-  What to do: take a carve's content from `export deleted --carve` and read `WhereNow` before citing it.
+  What to do: take a carve's content from `export deleted --carve`, read `ContentReason` and the carve's `WhereNow`
+  before citing it, and corroborate the content (a hash known from elsewhere, the file's format).
 
 - **An earlier version of a live file is not carved.** When `deleted` finds an earlier row of a file that is still
-  live (`RENAMED`, `SAME FILE, OTHER CREATION TIME`, `STILL PRESENT`), it offers no carve of that row's extent map and
+  live (`LIVE UNDER ANOTHER NAME OR PLACE`, `SAME FILE, OTHER CREATION TIME`, `STILL PRESENT`: rows listed with `--with-live`), it offers no carve of that row's extent map and
   does not write the bytes the row holds inline; `extract` gives the live file's current content.
 
   The entry says so (`metadata + extent map, not carved` / `metadata + N B inline, not written`). For a map it says
@@ -132,12 +170,12 @@ Each item says what the output shows and what to do.
 
 **USN journal and timestamps**
 
-- **`mlog --id` and `timeline --id` are not measured for completeness.** They keep the log payloads whose records
-  name the object by its table, its file id or one of its names. Whether that finds every payload that changed the
+- **`mlog --id` and `timeline --id` are not measured for completeness.** They keep the log rows whose records
+  name the object by its table, its FileRef or one of its names. Whether that finds every row that changed the
   object has not been measured against a known list of the operations made on a volume.
 
-  What to do: read an `--id` result as the payloads found, not as the object's whole history; `mlog --parse` around
-  the object's times shows the payloads next to them.
+  What to do: read an `--id` result as the rows found, not as the object's whole history; `mlog --parse` around
+  the object's times shows the rows next to them.
 
 - **A file's journal pointer is checked per file only by `details`.** `usn --info`, `timeline` and `timestomp`
   compare the highest `LastUsn` the files hold with the journal's last record. A `LastUsn` inside the journal's range
@@ -145,7 +183,7 @@ Each item says what the output shows and what to do.
   file's USN and says when it is another file's or missing. `files` lists the USN without that check.
 
   What to do: before citing a file's `LastUsn` as its last journal event, read it with `details`, or find that USN in
-  `usn --csv` and check that the record's `ObjectRef` is the file's.
+  `usn --csv` and check that the record's `FileRef` is the file's.
 
 - **A restarted numbering is seen only through what survives of the earlier one.** `usn`, `timeline` and
   `timestomp` state a numbering restart or a new journal id from the journal's own numbering, from records of the
@@ -159,14 +197,21 @@ Each item says what the output shows and what to do.
 
 - **An MLog row's time is a time its records wrote into the metadata, not the moment the log was written.** A record
   is dated by the times its value holds (a `$SI`, an index entry, the volume information), and a `mlog --parse` or
-  `timeline` MLog row takes the latest time its log payload's records carry. So:
-  - a payload can merge up to 15 redo blocks, and the row's time can belong to another operation of the same payload;
-  - a record that rewrites a row without changing its times carries the row's earlier times: such a row is dated
-    before rows the log holds ahead of it;
-  - a time a program set forward is taken as the row's time;
-  - a rename, a move or a deletion that embeds no time takes the time of the next log record's `$SI` update of the
-    same object: on logs an Insider build wrote it is off by minutes or hours more often; a record that writes only part of a
-    row (a file's inline bytes, its sizes) carries no time. Both outputs say so.
+  `timeline` MLog row takes a time its own records carry. The driver stamps the present time on most changes, so it
+  is usually the moment of the operation. It is not always:
+  - a record that rewrites a row without changing its times carries the row's earlier times (a copy, a security
+    change, a call that sets a file's times): such a row reads **behind the log's order**, and both outputs say so
+    and give the two times around it;
+  - a time a program set forward is the row's time; it reads **ahead of the log's order** when the rows after it
+    carry earlier times;
+  - operations stamped within the same second are logged in either order, so a row behind by less than a second is
+    ordinary;
+  - the order of times is the longest run of rows whose times go forward. Times set to values that go forward with
+    the log are not told apart from true ones, and where most of a log's dated rows carry such times the order can
+    be theirs;
+  - a row whose time is earlier than the volume's creation is shown with that time and marked. Why the time is old
+    is not told by the log;
+  - a record that writes only part of a row (a file's inline bytes, its sizes) carries no time.
 
   What to do: do not date an operation from its MLog row alone; corroborate it with the file's `$SI` times or its USN
   records.

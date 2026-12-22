@@ -27,8 +27,8 @@ at a sibling `$DATA` sub-record in that same record which holds the frozen exten
 in the corpus, the live version, every snapshot and the metadata linking them sit inside that one name row.
 
 That has a direct consequence for how you reach a snapshotted file: a file has no Object-Table OID of its own
-(snapshot-bearing or not), so an OID lookup finds no file. Address it by path (`snapshots --file PATH`), or by its
-FileRef (`HomeOID:FileID`).
+(snapshot-bearing or not), so an OID lookup finds no file. Address it by path (`snapshots --file PATH`); `details --id`
+reads the same file by its FileRef (`HomeOID:FileOrdinal`).
 
 The link between a `$SNAPSHOT` record and the extents it froze is a stream **sub-id namespace** carried
 in the `$DATA` key:
@@ -125,8 +125,8 @@ From the file's embedded name row, recovery proceeds in four steps:
    form is a different record (summary size 0x30, bytes at +0x3C).
 
 The snapshot extents use the **same row format as a live file's extent map**: VLCN at `+0x00`, flags (u16) at
-`+0x08`, row size (u16) at `+0x0A`, `file_vcn` at `+0x0C`, `run_length` at `+0x14` — 24 bytes, or 24 + 4 × run with
-per-cluster CRCs. The format is the same because the driver routes snapshot/CoW `$DATA` reads through the same
+`+0x08`, row size (u16) at `+0x0A`, `file_vcn` at `+0x0C`, `run_length` at `+0x14` — 24 bytes, or 24 + run × the checksum
+bytes per cluster with per-cluster checksums (4 on a 4 KiB-cluster volume). The format is the same because the driver routes snapshot/CoW `$DATA` reads through the same
 allocation lookup as ordinary file reads, so standard Container-Table resolution recovers the content unchanged. The
 full byte-level walk of the embedded headers is on the [$SNAPSHOT attribute](../attributes/SNAPSHOT.md) page.
 

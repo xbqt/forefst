@@ -55,9 +55,9 @@ The `deleted` command runs these methods behind **two simple modes**, so an anal
 choosing individual scans:
 
 - **`deleted`** — *recovery* (the default, quick). Runs the Trash table, the checkpoint differential, and the
-  B+-tree node-slack scan over the **live pages only** (the pages the tree walk already reads). It recovers the
-  common in-tree deletions in seconds on a small volume and in minutes on a large one (a few minutes on a 60 GiB Windows
-  system volume).
+  B+-tree node-slack scan over the **live pages only** (the pages the tree walk already reads), and reads every live
+  file's extent map once to say where a deleted file's clusters are now. It recovers the common in-tree deletions;
+  on a large volume it takes minutes.
 - **`deleted --full`** — *complete*. Everything in recovery, plus a scan of **every cluster on the volume** for
   **orphan pages** (pages no live tree references, which hold earlier versions of live files as well as deleted
   objects), and it carves extent-backed content on export.
@@ -74,9 +74,10 @@ sequential read speed — not the number of files on it. The table gives the cos
 
 | Option | Cost | What it reads |
 |--------|------|---------------|
-| `deleted` (default), `--trash`, `--no-slack`, `--orphans`, `--search`, `--csv`/`--json` | **Fast** — seconds on small volumes; a few minutes on a 60 GiB system volume | Only pages the tree walk already touches |
+| `--trash`, `--no-slack`, `--orphans`, `--search`, `--csv`/`--json`, `--rows` | **Fast** | Only pages the tree walk already touches |
+| `deleted` (default) | **Moderate** | The pages the tree walk touches, and every live file's extent map once |
 | `--carve` (on export) | **Moderate** | The data extents of each recovered extent-backed file — cost follows how much deleted data you reconstruct |
-| `--full`, `--scan-pages` | **Slow**, with the volume's size — measured on this project's host: seconds on volumes up to 8 GiB, a few minutes on 60 GiB ones, **25.5 min on a 2 TiB volume** (about 1.44 GB/s); about 3.2 h projected for 15 TiB | Every cluster on the volume, looking for orphan `MSB+` pages |
+| `--full`, `--scan-pages` | **Slow**, with the volume's size and its number of directories (each directory's root page is checked) — measured on this project's host: seconds on volumes up to 8 GiB, about 9 min of processing besides the reading on a 60 GiB Windows system volume with tens of thousands of directories, **25.5 min on a mostly empty 2 TiB volume** (about 1.44 GB/s); about 3.2 h projected for 15 TiB | Every cluster on the volume, looking for orphan `MSB+` pages |
 | `--full` on a multi-TB volume | **Very slow** — projected at about 3.2 h for 15 TiB from a run stopped at 30 % (1.43 GB/s) | As above; progress is printed as it runs |
 | `--max-scan N` | Turns a slow scan back into a fast one | Stops after N clusters — see the warning below |
 
@@ -88,7 +89,7 @@ allocator last freed a page, so a partial scan misses files for no reason the an
 
 | Method | What it reads | Mode | Recovers |
 |--------|---------------|------|----------|
-| 1 — Trash table | OID 0x0D queue | recovery | The row of each object deleted but not yet reclaimed: its ObjectRef and its record (listed raw; the object itself is not recovered) |
+| 1 — Trash table | OID 0x0D queue | recovery | The row of each object deleted but not yet reclaimed: its FileRef and its record (listed raw; the object itself is not recovered) |
 | 2 — Checkpoint differential | two checkpoints' trees | recovery | Objects removed, renamed or moved between the two checkpoints (usually none) |
 | 3 — Orphan-object scan | OID Table ∖ tree | `--orphans` (opt-in) | Object-Table directory OIDs unlinked from the tree — low confidence |
 | 5 — B+-tree node slack | metadata-page free space | recovery (live pages) / `--full` (+ orphan pages) | Deleted names with their timestamps and attributes, and carve-able extent maps — **the primary method** |
@@ -103,7 +104,7 @@ The [Trash Table](../structures/trash_table.md) is the deferred-deletion queue: 
 object that passed that gate (in the lab, the file given a stream snapshot), with its metadata and data **not yet
 reclaimed** (every other delete is done in place and never appears here, as above). Reading OID 0x0D through the
 [Object Table](../structures/object_table.md) and enumerating its rows therefore names the objects deleted but not yet
-reclaimed: each row's key is the object's reference (`deleted` prints it as the row's ObjectRef) and its value the
+reclaimed: each row's key is the object's reference (`deleted` prints it as the row's FileRef) and its value the
 object's record. `deleted` lists the rows raw; it does not recover the objects from them. The cleaner's removed rows
 stay in the table page's free space, which `deleted` does not read. On a cleanly maintained volume the Trash Table is
 usually empty — the cleaner runs promptly — so this method finds only objects deleted shortly before the image was taken,
@@ -119,8 +120,8 @@ images measured (a clean, a corrupted, a busy and a pre-salvage volume, and all 
 audit) their 13-root lists are identical, so the differential is empty; on that ReFS 3.4 volume five of the 13 roots
 differ.
 A difference needs a capture between two checkpoint writes that changed a root table. `deleted` compares the two
-trees object by object (by ObjectRef), at any depth: the objects removed, renamed or moved, and added. Compare the
-**decoded** root page-references, not the raw checkpoint bytes: the copies differ in 11 to 15 bytes even when their
+trees object by object (by FileRef), at any depth: the objects removed, renamed or moved, and added. Compare the
+**decoded** root page-references, not the raw checkpoint bytes: the copies differ in a few bytes (11 to 15 on the volumes measured) even when their
 trees are identical — the virtual clock (+0x10, +0x60), the allocator clock (+0x68, by 1), the page's own LCN
 (+0x20) and the self-descriptor's LCN. (This limit is canonical on
 [Copy-on-Write § the checkpoint-comparison limit](copy_on_write.md).)
@@ -209,8 +210,8 @@ deletions: those whose directory entry is no longer in the tree. Add `--no-slack
 Trash+checkpoint pass.
 
 **`export deleted DIR`** writes a **`deleted_files.csv`/`.json` index** — one row per deleted entry (name,
-recoverability, reliability, category, and its content file if any) — plus a **`content/`** folder holding only the
-*readable* recoveries: `content/<name>` for an inline file (byte-exact) and, under `--full`/`--carve`,
+`Content` and its reason, category, and its content file if any) — plus a **`content/`** folder holding only the
+*readable* recoveries: `content/<name>` for a file whose bytes its row holds and, under `--full`/`--carve`,
 `content/<name>.carved` for an extent-backed file (best-effort — the clusters may have been reused, so verify). A
 `recovery_log.txt` audit trail is written too. The raw remnant bytes go to `rows/` only with `--rows`; `--no-system`
 hides the BitLocker `FVE2.{…}` churn that can otherwise dominate a volume's deleted list.
@@ -224,15 +225,30 @@ embedded row, which holds its ordinal but not its home, the FileRef of the chang
 (`+0x68`) names, while the journal still holds it (on the public sample about nine embedded remnants in ten
 with a `LastUsn` point to a record of the same name, and about one in nine of those names another FileRef than the
 page's owner would give).
-Each entry then carries one of five statuses:
+Each entry then carries one of five statuses. The two of deleted files are listed; the three of files that still
+exist are older copies of a live file's row, counted on a `Not listed` line and listed only with `--with-live`:
 
 | Status | Meaning |
 |--------|---------|
 | `DELETED` | the identity the row records is live nowhere |
-| `DELETED, OR RENAMED` | no live file has this name + creation time, and the row records no identity the tool can check, so a rename or a move is not ruled out |
-| `RENAMED` | not deleted: the same file (by the identity the row records) is live under another name — a rename, a move with a new name and a removed hard-link name read alike |
-| `SAME FILE, OTHER CREATION TIME` | not deleted: the same file is live under this name, and its creation time was set after this row was written (a lead for timestomping) |
-| `STILL PRESENT` | a live file has this name + creation time, and no copy records the identity of another object |
+| `DELETED OR RENAMED` | no live file has this name + creation time, and the row records no identity the tool can check, so a rename or a move is not ruled out |
+| `LIVE UNDER ANOTHER NAME OR PLACE` (`--with-live`) | not deleted: the same file is live, and its name or its directory is not this row's — a rename, a move and a removed hard-link name read alike; `LiveFile` gives the live path |
+| `SAME FILE, OTHER CREATION TIME` (`--with-live`) | not deleted: the same file is live under this name, and its creation time was set after this row was written (a lead for timestomping) |
+| `STILL PRESENT` (`--with-live`) | a live file has this name + creation time, in the directory whose page held the row, and no copy records the identity of another object |
+
+A live file's rows found in a page of its own directory and its rows found in another directory's page are two
+entries: a file that was moved, or restored from the Recycle Bin, shows where it was.
+
+**What content can be had back** is one word per entry, `Content`, with one sentence of fixed words,
+`ContentReason`: `exact` (the row holds the bytes and passed the wholeness check), `best-effort` (a carve from
+the clusters the row names, or bytes in a row that did not pass the check), `none`, and `not-applicable` (a
+directory, a file of 0 B). A row found in a page's free space, or still listed on an old page, carries no
+checksum, so nothing proves it whole: `exact` is given only to a row inside which no other listed row begins and
+which holds no run of 80 zero bytes or more beginning exactly at a 4 KiB block start of its page. In our tests
+three rows that failed this check held bytes that were not the file's, and no row that passed it did; the check
+cannot see such a run when the content's last byte before the block start is zero, so `exact` is the tool's best
+reading, not a proof. When an older and a newer row of one deleted file are found, the older one's reason says it
+is an earlier version.
 
 For an entry whose file is live, the Version words say whether the row is a copy of the current entry (`same`: all
 four times equal a live row's) or an earlier version (`differ`, with the times that differ named); on the corpus,
@@ -245,7 +261,7 @@ on-disk extents, and its extent map is in its record:
 
 - if the record was split out of the name row (the file was moved or hard-linked), the map is in a **type-0x40
   backing record**, unlinked from the live tree at deletion but whose body **survives in the same page slack** as
-  the name row. The scan recovers that backing, matches it to the name row by `(file_id, home-dir)` + exact size,
+  the name row. The scan recovers that backing, matches it to the name row by `(ordinal, home directory)` + exact size,
   and reconstructs the file from those clusters;
 - if the record was never split, the map is **embedded inside the name row itself** (a small B+-tree node), which
   is common on every version, native 3.14 included. The scan decodes that embedded map the same way and carves
@@ -270,8 +286,32 @@ remnant rows declare a size of 0 with an allocation whose map is an exact cover,
 the map is the live file's (for example an AppxBlockMap.xml: 0 B declared, 94,208 B allocated; the live file 93,864 B,
 the same runs).
 
-**A live file's map is not carved.** An entry whose file is live gets the verdict `metadata + extent map, not carved`,
-which says where the map's clusters are now: the live file's at the same offsets (`extract` reads them), another live
+**Where a row's clusters are now decides its content.** For each row that names clusters, the tool reads every live
+file's extents once and sorts each of the row's clusters, in this order:
+
+- **never written**: live files own the cluster but their map says they never wrote it. Windows reads zeros there,
+  and the image still holds what was there before: this file's bytes, if nothing else wrote there in between;
+- **shared**: a live file holds it at the same file offset, has written it, and has this file's size: a copy or a
+  clone that shares it, or this file under another name. The reason says whether that file also has this file's
+  modification time (a plain copy keeps it). With another time, it may also be a later write in place, or a later
+  file of the same size that took the cluster, so the cluster counts as "other" for `Content`;
+- **free**: no live file holds it;
+- **other**: everything else, at another offset or in a file of another size. Those bytes are another file's, unless
+  a range of this file was cloned there: the maps do not tell the two apart.
+
+When one cluster is never written, free, or shared with a file that has this file's modification time, `Content` is
+`best-effort` and the carve is written. Otherwise `Content` is `none` and no carve is written. Where every cluster is in live files' extents and the row stores
+a checksum for each (a file with integrity streams), the checksums decide: all match, `best-effort`; one differs,
+`none`. The view compares them up to 64 MiB of the row's clusters and says so above that; `export deleted --carve`
+always compares them. The reason gives the count of each class and names the files; the export's manifest gives the
+same counts (`WhereNow`) and keeps a row that is not carved (`NoCarveReason`).
+
+In a test on Windows 11 24H2 (one lab volume), a plain copy of a file (`Copy-Item`, `cmd /c copy`) shared its
+source's clusters (block cloning), and after the source's deletion its bytes remained in the copy. After the source's deletion the clusters' reference counts no
+longer tell a shared copy from a reuse; the file offsets and sizes do.
+
+**A live file's map is not carved.** An entry whose file is live (`--with-live`) reads `none`, with a reason
+that says where the map's clusters are now: the live file's at the same offsets (`extract` reads them), another live
 file's (named), in no live file's extents (stream snapshots and metadata pages are not checked), or the count of each.
 On the corpus about two such maps in three are the live file's clusters at the same offsets; a few lie in other live
 files' extents, in none, or are mixed; the carve plan refuses the rest (more than a quarter). A copy of the
@@ -279,14 +319,13 @@ current entry can still hold a map that is not the live file's.
 
 **A carve is checked where the map allows.** Each carved cluster is compared with the CRC-32C its map stores, where
 the map stores one, and the manifest says how many matched; a run of the right length that points at the wrong
-clusters is caught only by such a CRC. On the public sample's carve, of the two remnants whose map rows carried a
-CRC-32C, one matched and one did not: its cluster no longer holds the bytes the map recorded. Without a stored CRC a
-carve is best-effort.
+clusters is caught only by such a CRC. Without a stored CRC a carve is best-effort.
 
 **Deleted directories are reconstructed as a group.** When a directory is deleted, its freed page can survive with its
 children's rows (the orphan-page scan of `deleted --full` finds it), but its OID is gone from the tree — so those
-children are recovered with an **unresolvable parent**. They are grouped under `$DELETED/DIR_OID_0x<oid>/<child>`,
-identified by the one reliable fact: the physical page they were recovered from. The deleted directory's *name* is
+children are recovered with an **unresolvable parent**. They carry no path (`FoundInPath` is empty): the view says
+`table 0x<oid> (a directory no longer on the volume)` and `FoundInTable` gives the id, the one reliable fact: the
+physical page they were recovered from. The deleted directory's *name* is
 offered only as a **best-effort candidate**, and is explicitly flagged **ambiguous** when rename/move churn left
 several conflicting names for the same OID in slack — a named ancestor path is never asserted, because the slack holds
 rows from several points in time and any single reconstructed name could be a pre-rename artifact.
@@ -300,10 +339,11 @@ rows from several points in time and any single reconstructed name could be a pr
 
 An **export** writes a **recovery log** — a forensic audit trail of exactly what was recovered and how. The log
 is written by `export deleted` (and by the deprecated `deleted --extract`), into the export directory as
-`recovery_log.txt`, or wherever `--log PATH` says; `--log` also gives a plain view a log. A plain `deleted` view, and
-its `--csv` / `--json` / `--jsonl` outputs, **never write a log file**. When written, it records the image, the ReFS
+`recovery_log.txt`, or wherever `--log PATH` says. A plain `deleted` view and its `--csv` / `--json` / `--jsonl`
+outputs write **no log file** unless `--log PATH` asks for one. When written, it records the image, the ReFS
 version, the mode (`recovery` / `no-slack` / `full`), the methods that ran, and every entry under its status heading
-(the five statuses above), each with the page it was found in and its recoverability verdict. The log is the primary
+(the statuses above; those of files that still exist with `--with-live`), each with the page it was found in, its
+`Content` word and the reason. The log is the primary
 record to cite in a report: it states why each entry has its status.
 
 ## What decides whether the bytes survive
@@ -367,14 +407,18 @@ them.)
 
 The [USN change journal](../structures/usn_journal.md) (`$UsnJrnl:$J`) records a deletion **by name** when the
 deleting handle closes: a `FILE_DELETE` (reason `0x200`) record carries the deleted file's name, its parent, and a
-timestamp — independently of whether any slack remnant survives. So it can be used to check the slack
+timestamp (one case differs: below) — independently of whether any slack remnant survives. So it can be used to check the slack
 scan: it can **confirm** a recovered deletion, supply a **deletion time** the slack `$SI` does not carry, and even
 **name** a deletion whose slack row is already gone. Three cautions apply:
 
+- **A deletion can arrive in two records.** When a reference to the file outlives the deleting handle, the journal
+  shows a `HARD_LINK_CHANGE` + `CLOSE` record with the name, then, when the last reference closes, a `FILE_DELETE` +
+  `CLOSE` record with no name and a parent of 0. Read the name from the record before it. Seen once in our tests
+  (Windows 11 24H2), on a file overwritten in place with a flush and deleted at once.
 - **The timestamp is a *close* time, not a delete instant.** Every `FILE_DELETE` record observed carries the
   `CLOSE` bit (`0x80000000`) OR-ed in, and often coalesces a file's whole create→delete→close lifecycle into one
   record. So it is best read as "the deleting handle closed at *T*", which can lag the logical delete.
-- **Join by the identity the row records.** The USN 128-bit File ID is the FileRef: its low half the file's
+- **Join by the identity the row records.** The USN record's `FileReferenceNumber` is the FileRef: its low half the file's
   per-directory ordinal, its high half the directory it was created in. A split remnant records both (ordinal at
   `value+0x00`, home at `value+0x08`); an embedded remnant records its ordinal, and its `LastUsn` names the journal
   record ([Method 5](#method-5--b-tree-node-slack-recovery)). Where the row records no identity, the
@@ -384,7 +428,7 @@ scan: it can **confirm** a recovered deletion, supply a **deletion time** the sl
   [MLog](../structures/mlog.md) (`RedoDeleteRow` / `RedoDeleteTable`, and `RedoReparentTable` for the
   Trash move) is the cross-source that spans *every* version — and no method of the tool recovers content
   from it, although its redo records carry the rows they change, so a small (inline) file's bytes can outlive the
-  file there ([MLog](../structures/mlog.md)). The [type-0x20 FileId index](../structures/reverse_index.md) holds a
+  file there ([MLog](../structures/mlog.md)). The [type-0x20 reverse index](../structures/reverse_index.md) holds a
   second copy of a live file's name, but deletion removes that entry too; its body can survive in the index page's
   slack like the name row.
 
@@ -401,7 +445,7 @@ Windows 10 1803 driver writes, a deleted directory whose OID was above every liv
 after a remount, and the 3.7 to 3.10 drivers were not read for it; see
 [OID Allocation](oid_allocation.md#at-mount)). On disk this recovered every deleted directory's parent edge on lightly-used
 volumes and a decreasing fraction as churn rose (and nothing where the table's own root page had been reclaimed)
-— so it is a **best-effort** enhancement to the `$DELETED/DIR_OID_0x<oid>` grouping, to be reported with explicit
+— so it is a **best-effort** enhancement to the grouping of a deleted directory's rows by their page's table id, to be reported with explicit
 coverage, never asserted.
 
 ## Cross-references
@@ -424,11 +468,11 @@ coverage, never asserted.
   technique)
 - [Parent-Child Table](../structures/parent_child_table.md) — root #4 dir edges; OID-exact ancestry for deleted
   directories
-- [Type-0x20 FileId index](../structures/reverse_index.md) — a second copy of a live file's name (removed at deletion)
+- [Type-0x20 reverse index](../structures/reverse_index.md) — a second copy of a live file's name (removed at deletion)
 
 ## Two deletion paths leave different traces
 
-**Explorer** routes the file through `$RECYCLE.BIN`: the `$R` entry keeps the file's home back-reference — the
+**Explorer** routes the file through `$RECYCLE.BIN`: the `$R` entry keeps the file's HomeOID — the
 directory it was created in (the source directory, unless the file had been moved before) — and a small `$I`
 metadata file (188 bytes on the volume measured, stored inline) records the original full path and the deletion
 time. Both survive until the bin is emptied, and `forefst recyclebin` decodes them.
@@ -461,8 +505,8 @@ the journal link of embedded rows checked against the public sample's workload l
 **two-mode subset** invariant (recovery-mode results are always a subset of `--full` — 0 violations across the whole
 corpus); the **type-0x40 backing carve** (the deleted extent map recovered from slack reconstructs byte-for-byte
 identically to the live extract path — validated on live files, and on deleted files that preserved the generator's
-`GFSAREPLAY` content signature at their original clusters); and the **deleted-directory grouping** under
-`$DELETED/DIR_OID_0x<oid>/` (present on 30 of the corpus's ReFS images; the name-candidate ambiguity is corroborated
+`GFSAREPLAY` content signature at their original clusters); and the **deleted-directory grouping** by the table id
+of the page that held the rows (present on 30 of the corpus's ReFS images; the name-candidate ambiguity is corroborated
 against the fsactivity generation logs, which record the `RENAME_DIR` events that leave multiple names per OID in
 slack). The survival metrics and recovery categories are RD on a gap analysis over a few hundred transactions. OID
 monotonicity, no-reuse, and the density of worked volumes (between ~55 % and 80 % in our tests) are RD. The `$R`/`$I` structure (the 188-byte inline `$I` is one
@@ -474,5 +518,4 @@ off these pages, in the project's records: `analysis/site_values.md` in the repo
 See [how this was verified](../methodology.md) to trace these statements to
 the exact images and measurements in `analysis/`.
 
-<!-- findings: AP_LGFL_RA_012, FN_PATH_001, FS_CHKP_RA_014, FS_DEL_RA_005, MD_DEL_RA_001, MD_DEL_RA_003, MD_DEL_RA_004,
-               MD_DISK_RA_008 -->
+<!-- findings: AP_LGFL_RA_012, FN_PATH_001, FS_CHKP_RA_014, FS_DEL_RA_005, MD_DEL_RA_001, MD_DEL_RA_003, MD_DEL_RA_004, MD_DEL_RA_005, MD_DISK_RA_008, MD_USN_RA_017 -->

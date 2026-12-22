@@ -38,7 +38,7 @@ Only **two** key_flags values exist on disk (distribution {0x01, 0x02} only, zer
 | Value | The row is | Value Size | Description |
 |-------|-----------|-----------|-------------|
 | 0x01 | an **embedded record** | >84 bytes | The row holds the file's record: its own metadata header follows in this row. Its `$DATA` may be inline **or** extent-backed — the flag does not say which |
-| 0x02 | an **index entry** (a link) | 84 bytes, or 72 (the size depends on the driver and the format it was written under, below) | A pointer to the record. For a *file*, its record is in a type-0x40 row (a backing) in the file's home directory; this is the fingerprint of a move or a hard link. For a *directory*, the record is the directory's own row (type 0x10) in its own table, and the link's file id is 0 |
+| 0x02 | an **index entry** (a link) | 84 bytes, or 72 (the size depends on the driver and the format it was written under, below) | A pointer to the record. For a *file*, its record is in a type-0x40 row (a backing) in the file's home directory; this is the fingerprint of a move or a hard link. For a *directory*, the record is the directory's own row (type 0x10) in its own table, and the link's file ordinal is 0 |
 
 > **`key_flags` is not a residency flag.** Reading 0x01 as "resident" and 0x02 as "non-resident" is the
 > most common way to mis-parse this structure. Every kf=0x01 *file* row is extent-backed on ReFS 3.4–3.10
@@ -55,8 +55,8 @@ The index-entry value length is **72 or 84 bytes**. `RefsAddFileNameIndexEntry` 
 and 3.9 by their own drivers hold 72-byte entries and those formatted at 3.10 or later hold 84.
 
 **That length is fixed when the entry is written, and is never rewritten afterwards — so it is a property of
-the entry, not of the volume.** A volume upgraded across the v3.10 boundary carries **both layouts side by
-side**: its pre-upgrade entries keep the 72-byte form while the newer driver writes 84-byte entries for
+the entry, not of the volume.** A volume upgraded from a format whose entries are 72 bytes carries **both
+layouts side by side**: its pre-upgrade entries keep the 72-byte form while the newer driver writes 84-byte entries for
 anything new. Take the size from the row's own length; keying on the volume version misparses every retained
 entry on an upgraded volume.
 
@@ -96,8 +96,8 @@ structure.
 | 0x60 | 8 | Allocated size (u64) | Roundup-to-cluster on most rows; inline byte count for tiny files. A cached copy like 0x58, and stale with it: on an actively-appended file it can carry less than the stream's own allocation (and its extent map). While the copy is current it is the file's allocation, and it can be **below the file size** on a sparse file, which counts only the clusters it has allocated (every such row measured carries the sparse attribute). Neither allocation field of the `$DATA` record reproduces it alone — it follows the disk allocation on a sparse file and the total allocation where blocks are shared ([extent records](extent_descriptors.md)). |
 | 0x68 | 8 | LastUsn (u64) | File's last USN = virtual byte offset of its last `$UsnJrnl:$J` record that carries CLOSE and not FILE_DELETE (the Change Journal file in the FS Metadata directory, OID 0x520), for a file closed when the volume was captured. 0 if the journal is inactive. This (offset 0x68) is the per-file USN. |
 | 0x70 | 8 | UsnJournalId (u64) | The id of the change journal the file's LastUsn belongs to: the journal's id, which can change ([USN journal](usn_journal.md#why-the-numbering-restarts-or-the-id-changes)): `fsutil usn createjournal` over an existing journal keeps it; `deletejournal` then `createjournal` gives a new one, the new journal's creation time; a mount whose checkpoint carries no journal position gives a new one, the mount's time. 0 when no journal has recorded a change to the file. |
-| 0x78 | 8 | PackedEaSize / ReparseTag (2 x u32) | `$SI+0x50` and `$SI+0x54` |
-| 0x80 | 8 | NextFileId (u64) | In a file's record, the file's own ordinal, assigned by its directory at creation: the low half of its 128-bit file id (`$SI+0x58`) |
+| 0x78 | 8 | PackedEaSize / ReparseTag (2 x u32) | `$SI+0x50` and `$SI+0x54`: at 0x78 the packed EA size on a row written by a 3.10 or 3.14 driver, the reparse tag's low 16 bits on a row written by a 3.4 to 3.9 driver (decide per row: [Standard Information](../attributes/STANDARD_INFORMATION.md)); at 0x7C the reparse tag |
+| 0x80 | 8 | NextFileOrdinal (u64) | In a file's record, the file's own ordinal, assigned by its directory at creation: the second half of its FileRef (`$SI+0x58`) |
 | 0x88 | 8 | Reference ordinal | `$SI+0x60`: with +0x90, the file's FileRef after its record moved whole (a volume without hard-link support, below); 0 otherwise |
 | 0x90 | 8 | Reference directory | `$SI+0x68`: the FileRef's directory, set only with +0x88 |
 | 0x98 | 4 | HardLinkCount | `$SI+0x70` (1 in an embedded record) |
@@ -110,7 +110,7 @@ same structure as a directory's own row holds, written by the same driver code. 
 
 ### Sub-record row count (offset 0x20 in the embedded value)
 
-The value+0x20 field is a **count of embedded sub-record rows** in the embedded record's inline B+-tree (the inline file object's sub-record table: 1 default $DATA + one row per ADS, snapshot, reparse, EA, and $EFS). It is **NOT** a fixed 1-6 enum. It equals the parsed sub-record row count in the large majority of embedded records (the residual are deleted/marker rows). The count is unbounded: values up to **14** have been observed (e.g. a file with 12 ADS).
+The value+0x20 field is a **count of embedded sub-record rows** in the embedded record's inline B+-tree (the inline file object's sub-record table: 1 default $DATA + one row per ADS, snapshot, reparse, EA, and $EFS). It is **NOT** a fixed 1-6 enum. It is the number of rows of the record's table; it differed from the rows present only on a file whose creation an unclean detach cut short after its first log write (seen in one lab: the count 0 with one row). The count is unbounded: counts of at least **14** have been seen (e.g. a file with 12 ADS).
 
 The values below are common cases (consequences of the count), not an exhaustive enumeration:
 
@@ -129,12 +129,13 @@ is a real B+-tree, and when a file accumulates enough attributes — many altern
 ReFS promotes it: the node inside the value becomes an **index node**, and the sub-records themselves move to
 a **child page** elsewhere on the volume.
 
-The node descriptor tells you which case you are in:
+The node header, at the node offset (the u32 at `value+0x00`: 0xA8), tells you which case you are in; the
+descriptor's pages-below-the-root field (`value+0x18`) reads 1 in the index case:
 
 | Field | Leaf — attributes are here | Index — attributes are in a child |
 |-------|---------------------------|-----------------------------------|
-| Level (descriptor + 0x0C) | `0` | non-zero |
-| Flags (descriptor + 0x0D) | bit 0 clear | **bit 0 set** |
+| Level (node header + 0x0C) | `0` | non-zero |
+| Flags (node header + 0x0D) | bit 0 clear | **bit 0 set** |
 
 An index node carries one row per child. That row has an **empty key** (key offset `0x10`, key size `0`) and a
 48-byte value which is a node reference: four cluster numbers, where `0` and `0xFFFFFFFFFFFFFFFF` mean
@@ -153,7 +154,7 @@ tool that wants a complete answer.
 
 | Marker | Meaning |
 |--------|---------|
-| 0x80000001 | Single-instance attribute — reparse `0xC0`, EA info `0xD0`, EA `0xE0`, and **`$DATA` 0x80 in its inline-content form** (429 rows measured; this is the combination [DATA.md](../attributes/DATA.md) tells you to look for) |
+| 0x80000001 | Single-instance attribute — reparse `0xC0`, EA info `0xD0`, EA `0xE0`, the change journal's `$Max` `0xF0`, and **`$DATA` 0x80 in its inline-content form** (429 rows measured; this is the combination [DATA.md](../attributes/DATA.md) tells you to look for) |
 | 0x80000002 | Multi-instance attribute — `$DATA` `0x80` in its extent-backed form, the `0xB0` rows (alternate data streams and stream-snapshot names), **`$OBJ_LINK` `0x39`** (498 rows), **`$I30_INDEX` `0x90`** (499 rows) and **`$EFS` `0x100`** |
 
 The marker does **not** partition the type codes: `0x80` appears under both, and the pairs above were counted over four images. Read the marker and the type together; neither alone identifies the sub-record.
@@ -196,14 +197,16 @@ Both alternate data streams (ADS) and snapshot streams are stored as multi-insta
 | +0x00 | 2 | Padding (u16) | Always 0 |
 | +0x02 | 2 | Attribute flags (u16) | 0 for an inline ADS; bit 0x1000 marks the extent-backed form (see [$NAMED_DATA](../attributes/NAMED_DATA.md)) |
 | +0x04 | 4 | Data-area size (u32) | The size of the content that follows the header; the value can be longer, with zero bytes after the content |
-| +0x08 | 4 | Content offset (u32) | Always 0x0C |
+| +0x08 | 2 | Content offset (u16) | Always 0x0C |
+| +0x0A | 2 | (not decoded) | 0 |
 | +0x0C | 4 | Summary size (u32) | Always 0x30 (48 bytes) |
 | +0x10 | 2 | StreamSummary flags (u16) | **0 = ADS, 2 = snapshot** (bit 1 set by `RefsCreateStreamSnapshot`) |
 | +0x12 | 6 | Reserved | Always 0 |
 | +0x18 | 8 | Allocated size (u64) | Equal to the stream size when the bytes are inline (stored packed); see [$NAMED_DATA](../attributes/NAMED_DATA.md) |
 | +0x20 | 8 | Stream size (u64) | Logical content length |
-| +0x3C | var | Inline content | Present when SS flags = 0 (ADS only) |
-| +0x44 | 4 | Stream index (data_sub_id) (u32) | Present when SS flags = 2 (snapshots only); links to DATA sub-record |
+| +0x3C | var | Inline content, or stream-set id | An ADS kept in its row (attribute flags 0): the stream's bytes from here. The 116-byte form (attribute flag 0x1000 set: a snapshot, or the reference row of an ADS kept in extents): a u32 stream-set id, 0 on a snapshot of the default stream (see [$SNAPSHOT](../attributes/SNAPSHOT.md)) |
+| +0x44 | 8 | Sub-stream id (data_sub_id) (u64) | The 116-byte form only: links to the `$DATA` sub-record of that id — 0x1000 on an ADS reference row, 0x1001 and up for a snapshot |
+| +0x4C | 8 | Snapshot time (FILETIME) | The 116-byte form, on a snapshot row only: when the snapshot was made; 0 on an ADS reference row |
 
 **Snapshot extent linking**: When SS flags = 2, the entry is a snapshot stream (NOT an ADS). The stream_index at header+0x44 matches a 0x000E0080 (DATA) sub-record's stream_index at sub_rec+0x08 within the same value, providing the extent table for the snapshot's content. See [$NAMED_DATA](../attributes/NAMED_DATA.md) and [$SNAPSHOT](../attributes/SNAPSHOT.md) for the value format.
 
@@ -231,26 +234,24 @@ An index entry is the name row of a directory, and of a file whose record was sp
 move or a hard link). It holds the name's copy of the times, sizes and attributes, and the pair that finds the record.
 A directory is identified by the directory attribute bit `0x10000000` at offset 0x40.
 
-Its size depends on the driver that wrote the entry and the volume's format at the time:
+A backing that no name row points to can also be a file deleted while a reference to it was still open: the deletion
+removes the names and keeps the record as a backing until that reference closes (read in the Windows 11 24H2 driver;
+seen in the log of one lab volume).
 
-- **84 bytes** when a Windows 11 24H2 driver or the first or third Insider build wrote it on a volume of format 3.9
-  or later, and on the corpus's volumes
-  formatted at 3.10 or later;
-- **72 bytes** when a Windows 11 24H2 driver or the first or third Insider build wrote it below 3.9, and on the corpus's volumes formatted at 3.4, 3.7 and
-  3.9 by their own drivers. The entry keeps that size after an upgrade, so an upgraded volume holds both sizes (see
-  [Key flags](#key-flags)).
+Its size, 84 or 72 bytes, is set when the entry is written, by the writing driver and the volume's format at that
+moment, and kept after an upgrade, so an upgraded volume holds both sizes (the rule is under [Key flags](#key-flags)).
 
 The two forms share the first 0x48 bytes, the reparse tag included; the 84-byte form continues with the EA size and 10
 more bytes.
 
-**84-byte form** (84 bytes; format 3.10 and later; also an entry a Windows 11 24H2 driver writes on 3.9):
+**84-byte form** (84 bytes; written by the Windows 11 24H2 driver on format 3.9 and later):
 
 <!-- site: hexfig "index_entry_win11refstestmftecmd" -->
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 8 | Child ordinal (u64) | 0 in a directory's entry (a directory is identified by its OID at 0x08). In a file's entry, the file's per-directory ordinal (`$SI+0x58` of its record), shared by all hard-link names of one file and never reused within its home directory. The same value recurs in sibling directories, so alone it is **not a globally-unique FileId**: pair it with value+0x08. It also keys the type-0x40 backing record. See [Hard links](#hard-links). |
-| 0x08 | 8 | Home-dir backref (u64) | In a directory's entry, the directory's own OID. In a file's entry, the OID of the directory the file was **first created in** — not necessarily its current parent. Frozen for the life of the object: it is unchanged by a rename or a move to another directory, and is shared by every hard-link name of the file. Together with value+0x00 it is the file's `(HomeOID, FileID)` identity (see [File IDs](../concepts/file_ids.md)). |
+| 0x00 | 8 | Child ordinal (u64) | 0 in a directory's entry (a directory is identified by its OID at 0x08). In a file's entry, the file's per-directory ordinal (`$SI+0x58` of its record), shared by all hard-link names of one file and never reused within its home directory. The same value recurs in sibling directories, so alone it is **not a globally-unique identity**: pair it with value+0x08. It also keys the type-0x40 backing record. See [Hard links](#hard-links). |
+| 0x08 | 8 | HomeOID, or a directory's own OID (u64) | In a directory's entry, the directory's own OID. In a file's entry, the OID of the directory the file was **first created in** — not necessarily its current parent. Frozen for the life of the object: it is unchanged by a rename or a move to another directory, and is shared by every hard-link name of the file. Together with value+0x00 it is the file's `(HomeOID, FileOrdinal)` identity (see [File references](../concepts/file_ids.md)). |
 | 0x10 | 8 | Creation time | FILETIME |
 | 0x18 | 8 | Modification time | FILETIME |
 | 0x20 | 8 | Metadata change time | FILETIME |
@@ -265,12 +266,12 @@ more bytes.
 
 The same rows as the 84-byte form up to 0x47; the entry ends there, with no EA size.
 
-**72-byte form** (72 bytes; format 3.4 to 3.9):
+**72-byte form** (72 bytes; written by the drivers of formats 3.4 to 3.9, and by the Windows 11 24H2 driver below 3.9):
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 8 | Child ordinal (u64) | 0 in a directory's entry (a directory is identified by its OID at 0x08). In a file's entry, the file's per-directory ordinal (`$SI+0x58` of its record), shared by all hard-link names of one file and never reused within its home directory. The same value recurs in sibling directories, so alone it is **not a globally-unique FileId**: pair it with value+0x08. It also keys the type-0x40 backing record. See [Hard links](#hard-links). |
-| 0x08 | 8 | Home-dir backref (u64) | In a directory's entry, the directory's own OID. In a file's entry, the OID of the directory the file was **first created in** — not necessarily its current parent. Frozen for the life of the object: it is unchanged by a rename or a move to another directory, and is shared by every hard-link name of the file. Together with value+0x00 it is the file's `(HomeOID, FileID)` identity (see [File IDs](../concepts/file_ids.md)). |
+| 0x00 | 8 | Child ordinal (u64) | 0 in a directory's entry (a directory is identified by its OID at 0x08). In a file's entry, the file's per-directory ordinal (`$SI+0x58` of its record), shared by all hard-link names of one file and never reused within its home directory. The same value recurs in sibling directories, so alone it is **not a globally-unique identity**: pair it with value+0x08. It also keys the type-0x40 backing record. See [Hard links](#hard-links). |
+| 0x08 | 8 | HomeOID, or a directory's own OID (u64) | In a directory's entry, the directory's own OID. In a file's entry, the OID of the directory the file was **first created in** — not necessarily its current parent. Frozen for the life of the object: it is unchanged by a rename or a move to another directory, and is shared by every hard-link name of the file. Together with value+0x00 it is the file's `(HomeOID, FileOrdinal)` identity (see [File references](../concepts/file_ids.md)). |
 | 0x10 | 8 | Creation time | FILETIME |
 | 0x18 | 8 | Modification time | FILETIME |
 | 0x20 | 8 | Metadata change time | FILETIME |
@@ -297,7 +298,7 @@ that name's entry.
 On a volume with hard-link support, when a file is moved to another directory, ReFS relocates this type-0x30
 entry into the **new** parent's B+-tree, but the object's data/metadata (its type-0x40 backing) **stays in the
 creation directory's** tree.
-The entry's `value+0x00` ordinal and `value+0x08` home-backref are copied unchanged, so a moved file is
+The entry's `value+0x00` ordinal and `value+0x08` HomeOID are copied unchanged, so a moved file is
 recognisable on disk as one whose `value+0x08` differs from the directory it now sits in. For example, on a
 real Win11 volume the file `Generate-FSActivity.ps1` was created in directory OID 0x9586 and later moved
 under OID 0x9e25 (`\tools`); on disk its entry sits in 0x9e25 but still carries `value+0x08 = 0x9586` and
@@ -339,14 +340,14 @@ A parser **must** resolve the record placement from key_flags before reading any
 
 > **SecurityId / USN of a split file:** a split file's type-0x30 index entry does not carry these,
 > but they are **not** reached through the Object Table — a file has no Object-Table OID. They
-> live in the file's own **type-0x40 backing record** (its `$SI` / stream-summary, keyed by home-dir OID +
-> FileID) at backing value+0x50 (SecurityId), +0x68 (LastUsn), +0x70 (UsnJournalId).
+> live in the file's own **type-0x40 backing record** (its `$SI` / stream-summary, keyed by (HomeOID,
+> file ordinal)) at backing value+0x50 (SecurityId), +0x68 (LastUsn), +0x70 (UsnJournalId).
 
 ## Hard links
 
 When a file gains a second name its record is **split** out into the index-entry layout above (key_flags 0x02),
 and each name becomes its own type-0x30 entry. All of one file's names share `value+0x00` (the per-directory child
-ordinal) and `value+0x08` (the home-dir backref) — both already in the index-entry value table above.
+ordinal) and `value+0x08` (the HomeOID) — both already in the index-entry value table above.
 
 The link count is `$SI+0x70` of the file's record: 1 in an embedded record, and in the type-0x40 backing of a split
 record the number of the file's names, as the driver last wrote it.
@@ -358,13 +359,13 @@ model and forensic implications.
 
 ## Reverse index (type 0x20)
 
-A directory's tree also carries type 0x20 rows: a per-object FileId-resolution index that maps a child index back to either the object's name (Format A, for an embedded record) or where its record is (Format B: a backing's self-reference, or the forward pointer a move leaves in the home directory). A subdirectory has none. The full key and value layouts are in [Reverse Index](reverse_index.md).
+A directory's tree also carries type 0x20 rows: the per-object reverse index, which maps a child index back to either the object's name (Format A, for an embedded record) or where its record is (Format B: a backing's self-reference, or the forward pointer a move leaves in the home directory). A subdirectory has none. The full key and value layouts are in [Reverse Index](reverse_index.md).
 
 ## Cross-references
 
-- [Reverse Index](reverse_index.md) -- the type 0x20 FileId-resolution rows in the same directory tree
+- [Reverse Index](reverse_index.md) -- the type 0x20 reverse-index rows in the same directory tree
 - [Extent Records](extent_descriptors.md) -- the extent map inside an extent-backed `$DATA` record
-- [Object Table](object_table.md) -- the home-dir backref in index entries resolves via the Object Table
+- [Object Table](object_table.md) -- the HomeOID in index entries resolves via the Object Table
 - [Standard Information](../attributes/STANDARD_INFORMATION.md) -- $SI layout differs by version
 - [Record placement and data residency](../concepts/placement_and_residency.md) -- the two independent axes
 - [Hard Links](../concepts/hard_links.md) -- multi-name files and the size-matched link count

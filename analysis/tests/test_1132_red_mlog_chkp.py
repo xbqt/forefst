@@ -1027,7 +1027,9 @@ def _csv_rows(text):
     """The rows of `mlog --csv` in the 1.13.1 layout these nodes index (seq, timestamp, action, path, name, oid,
     opcodes, record_count, plcn -- the PLCN as a decimal string). LB11 (wave B, reader only): the header is found by its
     PLCN column in any case and the cells are read by name, so the decided forms (PascalCase, LB3; FullPath/ParentPath,
-    LB27; hex PLCN, K9; OpcodesHex/Block, N260/N311) are read the same way; what the nodes assert is unchanged."""
+    LB27; hex PLCN, K9; OpcodesHex/Block, N260/N311) are read the same way; what the nodes assert is unchanged.
+    1.15.0 (one row per operation): a row holds one or more log payloads and names the first one's PLCN; the count of
+    its payloads (the `Payloads` cell) is the list's last item."""
     lines = text.splitlines()
     i = next((j for j, ln in enumerate(lines)
               if any(c.strip().lower() == "plcn" for c in next(csv.reader([ln]), []))), None)
@@ -1048,7 +1050,7 @@ def _csv_rows(text):
         path = cell(fields, "path") or (cell(fields, "parentpath") if name else cell(fields, "fullpath"))
         rows.append([fields[0], cell(fields, "timestamp"), cell(fields, "action"), path, name, cell(fields, "oid"),
                      cell(fields, "opcodes"), cell(fields, "record_count", "recordcount"),
-                     str(int(cell(fields, "plcn"), 0))])
+                     str(int(cell(fields, "plcn"), 0)), int(cell(fields, "payloads") or 1)])
     return rows
 
 
@@ -1090,9 +1092,14 @@ def test_n137_mlog_v_counts_only_the_current_instances_records(monkeypatch, tmp_
 def test_n137_mlog_csv_has_no_transaction_of_an_earlier_instance(monkeypatch, tmp_path):
     log = _n137_log(tmp_path)
     rc, text = mlog_inproc(monkeypatch, log, "--csv")
-    plcns = [int(r[8]) for r in _csv_rows(text)]
+    rows = _csv_rows(text)
+    plcns = [int(r[8]) for r in rows]
     cur, old = {log.cluster_of(k) for k in N137_CUR}, {log.cluster_of(k) for k in N137_OLD}
-    _keep(cur <= set(plcns), "current-instance transactions went missing: %r" % sorted(cur - set(plcns)))
+    # 1.15.0 (one row per operation): every payload of the current instance is in one row -- the rows' payload counts
+    # add up to the instance's blocks, and each row starts at one of them
+    _keep(set(plcns) <= cur | old and set(plcns) & cur and sum(r[9] for r in rows if int(r[8]) in cur) == len(cur),
+          "current-instance transactions went missing: %d payloads in the rows, %d blocks"
+          % (sum(r[9] for r in rows if int(r[8]) in cur), len(cur)))
     leaked = sorted(set(plcns) & old)
     assert not leaked, "%d transaction rows from earlier-instance blocks: %s" % (
         sum(1 for p in plcns if p in old), [hex(p) for p in leaked[:8]])
@@ -1173,8 +1180,9 @@ def test_n137_mlog_parse_v_names_no_earlier_instance_block_on_image_win11refs2gt
 
 def _timeline_mlog_rows(text):
     lines = text.splitlines()
-    # acceptance 1.14.0 (K21, P9, Q-C): the header is Timestamp,TimeSource,Source,OID,Name,PathToday,Event
-    i = next((j for j, ln in enumerate(lines) if ln.startswith("Timestamp,TimeSource,Source,")), None)
+    # acceptance 1.15.0 (the log rows): the header is
+    # Timestamp,TimeSource,TimeBefore,TimeAfter,Source,FileRef,WindowsFileId128,TableOID,FileName,ParentOID,ParentPathToday,Event
+    i = next((j for j, ln in enumerate(lines) if ln.startswith("Timestamp,TimeSource,TimeBefore,")), None)
     _fx(i is not None, "timeline --csv printed no header")
     hdr = next(csv.reader(lines[i:i + 1]))
     si = hdr.index("Source")
@@ -1182,31 +1190,32 @@ def _timeline_mlog_rows(text):
 
 
 def test_n137_timeline_has_only_current_instance_events_on_image_win11refs2gtargeted_reformated():
-    """timeline builds its MLog events from the same transactions as `mlog --csv` (fd:8401-8410 / :7664-7672): one
-    event per transaction with a timestamp. The control below shows the two agree on a single-instance volume."""
+    """timeline builds its MLog events from the same rows as `mlog --csv`: one event per row (1.15.0: a row with no
+    time is an event too, placed by the log's order). The control below shows the two agree on a single-instance
+    volume."""
     R = _Reformated()
     rc, text = corpus_run(FOREFST, R.rel, "mlog", "--csv")
     rows = _csv_rows(text)
-    old_ts = [r for r in rows if r[1] and int(r[8]) in R.old_plcn]
-    cur_ts = [r for r in rows if r[1] and int(r[8]) not in R.old_plcn]
-    if [r for r in rows if int(r[8]) in R.old_plcn]:                    # 1.13.1: the old rows are there
-        _fx(old_ts, "no pre-reformat transaction carries a timestamp: the timeline cannot show the defect")
+    old_rows = [r for r in rows if int(r[8]) in R.old_plcn]
+    cur_rows = [r for r in rows if int(r[8]) not in R.old_plcn]
+    _keep(cur_rows, "mlog --csv lists no row of the current instance")
     rc2, text2 = corpus_run(FOREFST, R.rel, "timeline", "--csv", "--source", "MLOG")
     tl = _timeline_mlog_rows(text2)
-    assert len(tl) == len(cur_ts), "timeline MLog events %d; timestamped current-instance transactions %d " \
-                                   "(%d more are pre-reformat)" % (len(tl), len(cur_ts), len(old_ts))
+    assert len(tl) == len(cur_rows), "timeline MLog events %d; current-instance rows %d " \
+                                     "(%d more are pre-reformat)" % (len(tl), len(cur_rows), len(old_rows))
 
 
 def test_n137_control_timeline_and_mlog_csv_agree_on_image_lab314_main():
-    """On a single-instance volume every timestamped `mlog --csv` transaction is one `timeline` MLog event: the
-    relation the timeline RED above rests on."""
+    """On a single-instance volume every `mlog --csv` row is one `timeline` MLog event (1.15.0: with a time or
+    without): the relation the timeline RED above rests on."""
     rel = LAB314[0]
     rc, text = corpus_run(FOREFST, rel, "mlog", "--csv")
-    ts_rows = [r for r in _csv_rows(text) if r[1]]
+    rows = _csv_rows(text)
     rc2, text2 = corpus_run(FOREFST, rel, "timeline", "--csv", "--source", "MLOG")
-    _keep(ts_rows, "lab314_main has no timestamped MLog transaction: the control shows nothing")
-    _keep(len(_timeline_mlog_rows(text2)) == len(ts_rows),
-          "timeline %d vs mlog --csv %d timestamped" % (len(_timeline_mlog_rows(text2)), len(ts_rows)))
+    _keep([r for r in rows if r[1]] and [r for r in rows if not r[1]],
+          "lab314_main has no MLog row with a time, or none without: the control shows nothing")
+    _keep(len(_timeline_mlog_rows(text2)) == len(rows),
+          "timeline %d vs mlog --csv %d rows" % (len(_timeline_mlog_rows(text2)), len(rows)))
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════

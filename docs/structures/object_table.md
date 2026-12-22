@@ -19,7 +19,7 @@ The on-disk B+-tree leaf-row key is **16 bytes** (the key type is `SmsBigIdentif
 
 ## Value Format -- Compact (v3.10+)
 
-80 bytes (system objects) / 88 bytes (directories, whose 8-byte trailing field is their next file id):
+80 bytes (system objects) / 88 bytes (directories, whose 8-byte trailing field is their next file ordinal):
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -29,7 +29,7 @@ The on-disk B+-tree leaf-row key is **16 bytes** (the key type is `SmsBigIdentif
 | 0x08 | 4 | LSN block offset (u32) | `0x18`: the offset within the value of the {LSN, page reference} block -- the LSN at it, the root's page reference 8 bytes on; not a key offset |
 | 0x0C | 4 | Not decoded (u32) | Written `0x30` by every writer; no reader was found |
 | 0x10 | 4 | Payload offset (u32) | 80, 200 or 104 — the field `GetObjectRecordPayload` reads |
-| 0x14 | 4 | Payload length (u32) | 8 or 0: the payload at `+0x10` is a directory's next file id |
+| 0x14 | 4 | Payload length (u32) | 8 or 0: the payload at `+0x10` is a directory's next file ordinal, which the driver reads from format 3.11; below 3.11 it writes both this payload and the directory's own-row `$SI+0x58`, and reads `$SI+0x58` |
 | 0x18 | 4 | **Log sequence number — offset (u32)** | Low half of a 64-bit LSN: the offset within the log segment at which this object was last modified. The row's LSN decides whether a redo record is applied: only when the row's LSN is not above the record's |
 | 0x1C | 4 | **Log sequence number — segment (u32)** | High half of the same LSN: the log segment number, which is why the values are small and advance by one per segment. Read together, `u64 @0x18` is the object's last-write position in **log time**, in the same address space as the checkpoint LSN at [CHKP](chkp.md)+0x70 |
 | 0x20 | 32 | 4 x u64 LCN slots | Page references for object's own B+-tree root (see [Container Table](container_table.md) for the virtual-to-physical LCN translation) |
@@ -69,9 +69,8 @@ A forensic parser keyed on the B+-tree `value_length` should expect **240 / 248*
 upgrade use compact size. A forensic parser must handle both sizes within the same Object Table.
 
 In the legacy value, the 32 bytes the driver does not write -- after the payload, before the last 8 bytes, which it
-zeroes -- keep whatever its memory held: on a volume formatted before 3.10 they can carry fragments of what the
-writing system held in memory, path fragments and pointer-like values. They are not a field and not file-system
-data.
+zeroes -- are not a field: on a volume formatted before 3.10 they can carry non-zero bytes that look like what the
+writing system held in memory, path fragments and pointer-like values (an inference). They are not file-system data.
 
 ## OID Allocation
 
@@ -105,7 +104,7 @@ bytes). The Windows 11 24H2 drivers and the first three Insider builds write the
 | 0x00 | 8 | Stored marker (u64) | `1` when the counter is stored |
 | 0x08 | 8 | Counter, high half (u64) | `0` on every volume measured |
 | 0x10 | 8 | Counter, low half (u64) | The last OID issued, as of the last checkpoint |
-| 0x18 | 488 | Not decoded | Neither written nor read by the driver |
+| 0x18 | 488 | Not decoded | No reader or writer found in the driver |
 
 Both copies of the table (roots #0 and #5) hold the same value on every corpus volume of 3.10 and later. On the corpus's
 volumes of 3.4, 3.7 and 3.9 the 512 bytes are zero (the 3.7 and 3.9 drivers were not read).
@@ -150,14 +149,14 @@ digest or cannot be read (they say so).
 | `RefsIsSystemObjectId` | Returns true for `OID <= 0x6FF && OID != 0x600`. Guards system object access. |
 | `MsSetMinimumNewObjectId` | At mount, raises the OID counter to 0x700 when it is below; the first user OID issued is 0x701. |
 | `RefsAllocateObjectId` | Draws a directory's OID (through `MsAllocateObjectId` → `CmsObjectTable::GenerateIdentifier`, which increments the counter at `CmsObjectTable+0x18`); `OpenFileSystemFile` is its only caller. |
-| `RefsGetNextFileIdFromObjectTable` | Reads a directory's 8-byte Object-Table payload — its next file id — through `MsGetObjectRecordPayload` (Windows 11 24H2). |
+| `RefsGetNextFileIdFromObjectTable` | Reads a directory's 8-byte Object-Table payload — its next file ordinal — through `MsGetObjectRecordPayload` (Windows 11 24H2; the repair path). At open the driver reads the payload from format 3.11, and the directory's own-row `$SI+0x58` below it. |
 | `UpdateObjectTableWorker` | Writes a changed table's new root reference and root data into its Object Table row, during the checkpoint's tree update (`UpdateBoundTrees` → `CommitBoundSetUpdate` on Windows 11 24H2; on Windows 10 1803 through `PrepareBoundSetUpdate` → `UpdateObjectTableForBoundSet` → `UpdateObjectTable`). |
 
 ## Cross-references
 
 - [Checkpoint (CHKP)](chkp.md) -- roots #0 and #5 point to the Object Table
 - [Object IDs](../concepts/object_ids.md) -- what the OID is, why its order is chronological evidence, and why a directory keeps its OID when moved
-- [File IDs](../concepts/file_ids.md) -- how a file (which has no OID) is identified; its home half is a directory OID from this table
+- [File references](../concepts/file_ids.md) -- how a file (which has no OID) is identified; its home half is a directory OID from this table
 - [Schema Table](schema_table.md) -- schema 0xe030 defines key comparison for this table
 - [Parent-Child Table](parent_child_table.md) -- encodes directory hierarchy relationships
 - [System OIDs](system_oids.md) -- the 13 known system OIDs and their roles

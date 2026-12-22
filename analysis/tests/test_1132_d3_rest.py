@@ -139,7 +139,7 @@ def test_n468_image_sample_json_carries_the_same_values(sample_files):
     """N468: the JSON form says what the CSV says, row for row (one wording per fact in every form)."""
     rows, js = sample_files
     # acceptance 1.14.0 (O7: `files --json` is the CSV's rows; WAVEE_QUESTIONS: IsMoved a string in JSON too)
-    recs = js if isinstance(js, list) else js.get("files", [])
+    recs = js if isinstance(js, list) else js.get("Rows", js.get("files", []))      # 1.15.0: under `Rows`
     by, want = {}, {}
     for r in recs:
         by[r["IsMoved"]] = by.get(r["IsMoved"], 0) + 1
@@ -376,13 +376,14 @@ def _recs(d, name):
     return r
 
 
-@pytest.mark.parametrize("name,status", [("a.txt", "still present"), ("zzz.txt", "renamed")])
+@pytest.mark.parametrize("name,status", [("a.txt", "still present"), ("zzz.txt", "live under another name or place")])
 def test_d50_a_live_files_earlier_inline_bytes_are_not_written(d50, name, status):
     """Decision 50: the entry of a live file's earlier row (STILL PRESENT, RENAMED) is listed with the reason and its
-    inline bytes are not written -- no content file; manifest `live_file_inline`, Reliability NONE, still resident."""
+    inline bytes are not written -- no content file; manifest `live_file_inline`, `Content` none (1.15.0; `Reliability`
+    NONE until 1.14.3), still resident. The run lists these rows with `--with-live` (the shared runner adds it)."""
     for r in _recs(d50, name):
         assert r["status"] == status, r
-        assert r["recoverable"] == "live_file_inline" and not r["content_file"] and r["reliability"] == "NONE", r
+        assert r["recoverable"] == "live_file_inline" and not r["content_file"] and r["content"] == "none", r
         # acceptance 1.14.0 (decision 37, N317): the manifest no longer writes is_resident -- RecoverabilityCode says it
     assert "not written: the same file is live" in r["verdict"], r
     assert not os.path.exists(os.path.join(d50["dir"], "content", name))
@@ -391,8 +392,8 @@ def test_d50_a_live_files_earlier_inline_bytes_are_not_written(d50, name, status
 def test_d50_control_a_deleted_entrys_inline_bytes_are_written(d50):
     """Control: an entry whose file is not live keeps its inline bytes, written as they are (EXACT)."""
     r = _recs(d50, "gone.txt")
-    assert r[0]["status"] not in ("still present", "renamed", "same file, other creation time"), r
-    assert r[0]["recoverable"] == "recoverable_inline" and r[0]["reliability"] == "EXACT", r
+    assert r[0]["status"] not in ("still present", "live under another name or place", "same file, other creation time"), r
+    assert r[0]["recoverable"] == "recoverable_inline" and r[0]["content"] == "exact", r
     with open(os.path.join(d50["dir"], r[0]["content_file"]), "rb") as fh:
         assert fh.read() == _GONE
 
@@ -401,7 +402,7 @@ def test_d50_rollup_counts_the_held_back_bytes_apart(tmp_path):
     """Decision 50 (group 2, PLAN 10.2 E: the roll-up is the table now): a live file's inline rows are counted apart --
     starred, not written -- and `To recover:` counts only the bytes `export deleted` writes."""
     rc, out, err = D._syn(_d50_volume(tmp_path), "deleted")
-    rows = {m.group(1): m.group(2).split() for m in re.finditer(r"^    (DELETED, OR RENAMED|DELETED|RENAMED|SAME FILE, OTHER CREATION TIME|STILL PRESENT)[^\d\n]*?((?:\s+\d+\*?){6})\s*$", out, re.M)}
+    rows = {m.group(1): m.group(2).split() for m in re.finditer(r"^    (DELETED OR RENAMED|DELETED|LIVE UNDER ANOTHER NAME OR PLACE|SAME FILE, OTHER CREATION TIME|STILL PRESENT)[^\d\n]*?((?:\s+\d+\*?){6})\s*$", out, re.M)}
     _fx(len(rows) == 5, "no table" + D._ctx(rc, out, err))
     plain = sum(int(c[0]) for c in rows.values() if not c[0].endswith("*"))
     starred = sum(int(c[0].rstrip("*")) for c in rows.values() if c[0].endswith("*"))

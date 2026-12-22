@@ -47,7 +47,7 @@ FAMILY_LABEL = dict(FAMILIES)
 GROUP_FAMILY = {
     "Boot & bootstrap": "bootstrap",
     "B+-tree rows & pages": "btree",
-    "System tables (the 13 roots)": "tables",
+    "System tables": "tables",
     "Journals & logs": "logs",
 }
 # c7 (round 2): only the structure and attribute pages are indexed (a concept page is not a structure)

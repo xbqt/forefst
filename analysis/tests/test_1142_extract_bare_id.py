@@ -50,8 +50,8 @@ def test_bare_fileref_equals_its_path(tmp_path):
     img = _img()
     r = _run([img, "files", "--csv"])
     assert r.returncode in (0, 2), r.stderr[-400:]
-    rows = [row for row in csv.DictReader(io.StringIO(r.stdout.decode("utf-8", "replace"))) if row.get("ObjectRef") == REF]
-    assert rows, "ObjectRef %s: no row" % REF          # 5 rows on the sample: one file with five names (hard links)
+    rows = [row for row in csv.DictReader(io.StringIO(r.stdout.decode("utf-8", "replace"))) if row.get("FileRef") == REF]
+    assert rows, "FileRef %s: no row" % REF          # 5 rows on the sample: one file with five names (hard links)
     path = rows[0]["FullPath"]
     _r1, b_bare = _extract(img, tmp_path, "bare", REF)
     r2, b_path = _extract(img, tmp_path, "path", "/" + path.lstrip("/"))

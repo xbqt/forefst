@@ -1,12 +1,12 @@
-# File IDs — the FileRef that Identifies a File or a Directory
+# File references — the FileRef that identifies a file or a directory
 
-Every object in a ReFS directory tree is identified by its **FileRef**, a 16-byte pair written `HomeOID:FileID`:
+Every object in a ReFS directory tree is identified by its **FileRef**, a 16-byte pair written `HomeOID:FileOrdinal`:
 
 ```text
- FileRef = HomeOID:FileID
-   a file:       HomeOID = the OID of the directory the file was CREATED in
-                 FileID  = the ordinal that directory gave the file at birth
-   a directory:  HomeOID = its own OID, FileID = 0          (OID:0x0)
+ FileRef = HomeOID:FileOrdinal
+   a file:       HomeOID     = the OID of the directory the file was CREATED in
+                 FileOrdinal = the ordinal that directory gave the file at birth
+   a directory:  its own OID, ordinal 0                       (OID:0x0)
 ```
 
 A ReFS file has **no Object ID of its own** (that identifier belongs to directories and system tables — see
@@ -15,8 +15,10 @@ has an OID, and its FileRef is that OID with ordinal 0.
 
 The FileRef is the durable identity. FileRef is the name forefst and these pages give to a value that is Windows'
 own: exactly the 128-bit file ID Windows reports and the **FileReferenceNumber** the
-[USN journal](../structures/usn_journal.md) records, and the value the driver builds with `RefsPackFileId`;
-`forefst.py` prints it in the `ObjectRef` column, with a file's halves in the `HomeOID` and `FileID` columns. An OID
+[USN journal](../structures/usn_journal.md) records, and the value the driver builds with `RefsPackFileId`.
+`forefst.py` prints it in the `FileRef` column, with a file's halves in the `HomeOID` and `FileOrdinal` columns, and
+the same value in Windows' long form (32 hexadecimal digits, as `fsutil file queryfileid` prints it) in the
+`WindowsFileId128` column; `--id` takes either form. An OID
 printed beside a row (`ParentOID`, or the directory a timeline or log row is filed under) names a container of the
 row, never the object.
 
@@ -28,14 +30,14 @@ stays fixed when a file is renamed, moved to another directory, hard-linked, or 
 **HomeOID — the creation directory's OID.** The upper half of the FileRef is an ordinary directory
 [Object ID](object_ids.md): 64-bit, volume-unique, drawn from the monotonic OID counter. It identifies the
 directory in whose B+-tree the file's record was first created. In a split file's directory entry (an index
-entry) it is the *home back-reference* at value+0x08; an embedded record has no such field, because its home is
+entry) it is the field at value+0x08; an embedded record has no such field, because its home is
 its parent.
 
-**FileID — the per-directory child ordinal (`NextFileId`).** The lower half is a separate, much smaller
-counter. Each directory owns a `NextFileId`, kept in its object record (and, on format 3.10 and earlier, also in
+**The file ordinal — the per-directory child ordinal (`NextFileOrdinal`).** The lower half is a separate, much smaller
+counter. Each directory owns a `NextFileOrdinal` counter, kept in its object record (and, on format 3.10 and earlier, also in
 its own [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) at $SI+0x58).
 
-On child creation the driver increments the *creating* directory's `NextFileId` and stamps the new child with the
+On child creation the driver increments the *creating* directory's `NextFileOrdinal` and stamps the new child with the
 assigned ordinal — a small, near-contiguous integer starting from 1 in a directory written by the Windows 10 driver
 (format 3.4), from 2 in one written by a 3.7 to 3.14 driver. In an index entry it is
 the value at value+0x00; an embedded record carries it at value+0x80 (its `$SI+0x58`).
@@ -55,11 +57,11 @@ identity; the lower half alone never identifies a file on its own.
 ## HomeOID is the *creation* directory, not the current parent
 
 This is the single most important thing to get right about the FileRef. `HomeOID` is the OID of the
-directory the file was **first created in** — the directory whose `NextFileId` minted the ordinal. It is
+directory the file was **first created in** — the directory whose `NextFileOrdinal` minted the ordinal. It is
 **not**, in general, the directory the file's name currently sits in.
 
 For the common case they are the same: a file created in a directory and never moved has `HomeOID` equal to
-its current parent. But a file can be moved to another directory, and when it is, `HomeOID` and `FileID`
+its current parent. But a file can be moved to another directory, and when it is, `HomeOID` and `FileOrdinal`
 **do not change** — only the parent changes. That is why the field is called *home*, not *parent*: it
 permanently records the directory the file was created in. On disk, a file whose `HomeOID` differs from its current
 parent is one that has been relocated since birth (or hard-linked into a second directory — see below).
@@ -71,16 +73,16 @@ parents. Matching artifacts on the ordinal alone — or treating it as if it wer
 join events from unrelated files. Always qualify the ordinal with its
 directory OID, i.e. use the *full* FileRef, never just its lower half.
 
-Qualified with its `HomeOID`, the FileID is a unique object identity, and this is guaranteed by the
+Qualified with its `HomeOID`, the file ordinal is a unique object identity, and this is guaranteed by the
 B+-tree, not merely observed. A split file's record — its data and metadata — lives in a **type-0x40 backing
 record** stored in its home directory's B+-tree, keyed by the ordinal; an embedded record lives in its name row in
 that same directory. A B+-tree cannot hold two rows under the same key, so **a home directory owns at most one
 backing per ordinal**.
 
-Across the corpus, every `(HomeOID, FileID)` group resolves to exactly one home-owned backing — there is no case
+Across the corpus, every `(HomeOID, FileOrdinal)` group resolves to exactly one home-owned backing — there is no case
 of two distinct files sharing a FileRef.
 
-The `(HomeOID, FileID)` pair is also far more discriminating than a `(parent, ordinal)` pair would be: because many
+The `(HomeOID, FileOrdinal)` pair is also far more discriminating than a `(parent, ordinal)` pair would be: because many
 hard-linked system files share a common parent and a low ordinal, keying on the current parent produces vastly
 more collisions than keying on the home directory.
 
@@ -88,14 +90,14 @@ more collisions than keying on the home directory.
 
 The FileRef is stable in two independent senses, and both matter for forensics.
 
-**Temporal — never reused after deletion.** `NextFileId` is increment-only: a deleted child's ordinal is
+**Temporal — never reused after deletion.** `NextFileOrdinal` is increment-only: a deleted child's ordinal is
 never handed out again — it stays a permanent gap, with no free-list. So within a directory the ordinal
 permanently belongs to the file that first received it, and a deleted file's FileRef is **never reassigned**
 to a later file. A USN record that references a FileRef therefore always points to the same file across the
 whole journal.
 
 **Spatial — unchanged by rename or move.** The FileRef is an *identity*, not a *location*. Renaming a file
-leaves it untouched. Moving a file to a different directory leaves `HomeOID` and `FileID` unchanged too —
+leaves it untouched. Moving a file to a different directory leaves `HomeOID` and `FileOrdinal` unchanged too —
 **only the parent changes.** This was measured directly: across every real cross-directory move measured, the
 FileRef's home half and its ordinal **never** changed, while the parent reference changed every time.
 
@@ -153,22 +155,22 @@ Two practical consequences:
   link) preserves the original identity. Correlating history by FileRef therefore follows the *same* file through
   moves and renames, while treating a copy as the separate object it represents.
 
-The per-directory ordinal is handed out by a simple counter (`NextFileId`) that only ever counts up: a deleted
+The per-directory ordinal is handed out by a simple counter (`NextFileOrdinal`) that only ever counts up: a deleted
 file's ordinal is never given to a later file, even after thousands of deletions — so ordinals are a permanent,
 gap-leaving record of creation order within a directory.
 
 ## Where the FileRef appears
 
-Every structure that has to name a file uses the same `(HomeOID, FileID)` identity, and all of them refer to
+Every structure that has to name a file uses the same `(HomeOID, FileOrdinal)` identity, and all of them refer to
 the *home* directory:
 
-- the **type-0x30 directory entry** — in an index entry, ordinal at value+0x00 and home back-reference at
+- the **type-0x30 directory entry** — in an index entry, ordinal at value+0x00 and HomeOID at
   value+0x08; in an embedded record, the ordinal at value+0x80, the parent being the home (the name; this is the
   part that moves with the file);
 - the **type-0x40 backing record** — the file object, keyed by `(home dir, ordinal)`, kept in the home
   directory's tree even after the name is moved;
-- the **[type-0x20 FileId-resolution index](../structures/reverse_index.md)** — a per-object row whose
-  value is the home-directory back-reference;
+- the **[type-0x20 reverse index](../structures/reverse_index.md)** — a per-object row whose
+  value gives the file's name or says where its record is;
 - the **reparse index** (OID 0x540) — for a reparse-bearing file, a row whose directory half is likewise
   the home (creation) directory, fixed when the reparse attribute is created (for a directory, a junction or a
   directory symlink, the row holds 0 and the directory's own OID);
@@ -182,7 +184,7 @@ Because they all key on the home directory, they stay consistent through renames
 ## Hard links — one FileRef, several names
 
 A hard-linked file has one object but several names, and **all of its names carry the identical
-`(HomeOID, FileID)`** — that is correct: the FileRef identifies the *object*, which the names share. The
+`(HomeOID, FileOrdinal)`** — that is correct: the FileRef identifies the *object*, which the names share. The
 names live in different directories, so for the extra names `HomeOID` differs from the current parent, just
 as for a moved file. To decide *which object* a name belongs to when ordinals collide, each name is resolved
 to the type-0x40 backing whose recorded size matches that name's own cached size, and the backing's embedded
@@ -195,7 +197,8 @@ the mechanism, including a name whose cached size is stale (the back-pointers th
   and moves while the path does not, correlating [USN journal](../structures/usn_journal.md) and
   `$STANDARD_INFORMATION` records on the FileRef tracks one file through every relocation — where a path- or
   name-based correlation would fragment it. This is how to read the [artifact timeline](artifact_timeline.md)'s
-  rows for one file (an MLog row names the directory its records change, not the FileRef).
+  rows for one file (an MLog row gives the FileRef its records carry, when they carry one, and otherwise the first
+  user table they change).
 - **`HomeOID != parent` is a signal.** A file whose home differs from its current parent has either been
   moved out of its creation directory (a single name — hard-link count 1) or hard-linked into a second
   directory (more than one name — hard-link count above 1). The hard-link count tells the two apart, except that a
@@ -211,13 +214,13 @@ the mechanism, including a name whose cached size is stale (the back-pointers th
   every decided row agrees with the workload logs (moves, hard links made, and directories in or outside their
   creation directory). On a journal whose numbering restarted or that was created again (some of the corpus journals
   are) the rule is not used.
-- **Targeting by identity.** `forefst.py`'s `--id HomeOID:FileID` addresses a file by its FileRef directly,
+- **Targeting by identity.** `forefst.py`'s `--id HomeOID:FileOrdinal` addresses a file by its FileRef directly,
   independent of its current path — which resolves correctly even for a moved file, because the object is
   found through its home directory.
 
 ## Version differences
 
-`NextFileId` persistence is version-gated:
+`NextFileOrdinal` persistence is version-gated:
 
 - a directory's own row carries its counter, and a split file's backing its ordinal, on formats up to 3.10; both
   read **0 on native v3.14**: a persist gate (the volume version `< 0x30b` test) stops writing them, and the
@@ -235,11 +238,11 @@ read the ordinal as a version or write counter — it is a child-creation ordina
 - [USN Journal](../structures/usn_journal.md) — the `FileReferenceNumber` (the FileRef) and the separate
   `ParentFileReferenceNumber` that changes on a move
 - [Directory Entries](../structures/directory_entries.md) — the type-0x30 record where the ordinal
-  (value+0x00) and home back-reference (value+0x08) live
-- [FileId-Resolution Index](../structures/reverse_index.md) — the type-0x20 per-object index keyed by the
-  ordinal, with a home-directory back-reference
+  (value+0x00) and HomeOID (value+0x08) live
+- [Reverse Index](../structures/reverse_index.md) — the type-0x20 per-object index keyed by the
+  ordinal, which says where a file's record is
 - [Hard Links](hard_links.md) — why several names share one FileRef, and how a name resolves to its object
-- [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) — the `$SI+0x58` NextFileId field and its
+- [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) — the `$SI+0x58` NextFileOrdinal field and its
   version-gated persistence
 - [Artifact Timeline](artifact_timeline.md) — correlating a file's events on the FileRef, which survives
   moves and renames
@@ -255,7 +258,7 @@ the identifier recovered from the image are the same number, expressed the same 
 ## Evidence
 
 The two halves are grounded in the driver (E2) and on disk (RD). `RefsPackFileId` builds the 16-byte file reference
-from the ordinal and the directory OID; the ordinal is the `$SI+0x58` `NextFileId`, incremented by `RefsMoveFile` on
+from the ordinal and the directory OID; the ordinal is the `$SI+0x58` `NextFileOrdinal`, incremented by `RefsMoveFile` on
 the creating directory and stamped onto the child. The **increment-only, never-reused-after-deletion** property is
 decoded in the driver (`RefsMoveFile` advances the counter with a literal `+ 1`; `RefsPersistNextFileId` writes it;
 `RefsGetNextFileIdFromObjectTable` reads it back; deletion via `RefsDeleteFileId2` removes only the type-0x20
@@ -263,7 +266,7 @@ resolution entry, with no decrement and no free-list) and confirmed on disk acro
 journal-rich images measured, with no reference ever created after being deleted.
 
 That `HomeOID` is the **creation** directory and is **frozen across rename and move** rests on both axes.
-Statically, `RefsMoveFile` migrates only the type-0x20 FileId-resolution row and never rewrites the FCB's
+Statically, `RefsMoveFile` migrates only the type-0x20 reverse-index row and never rewrites the FCB's
 stored file-reference word, and it is the unified create/move/link path that stamps the home reference once
 at creation. On disk, every real cross-directory move measured on v3.14 volumes left the FileRef's home and
 ordinal halves unchanged, while the `ParentFileReferenceNumber` changed each time; a moved

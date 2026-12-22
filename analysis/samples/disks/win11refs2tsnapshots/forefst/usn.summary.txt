@@ -1,0 +1,4 @@
+# forefst win11refs2tsnapshots.raw usn
+# ----------------------------------------------------------------------------
+No Change Journal found in win11refs2tsnapshots.raw
+  USN Journal: Inactive (the system metadata table, OID 0x520, holds no Change Journal)

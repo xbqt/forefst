@@ -164,7 +164,7 @@ User: CreateFile("E:\folder\newfile.txt", CREATE_NEW, ...)       refs.sys 10.0.2
 ```
 
 Read top to bottom, the upper layer builds the file: `RefsCreateFile` creates the file's own table from a template
-(`MsCreateDurableChildTableFromTemplate`), inserts the row that maps its file id (`RefsCreateFileId2`) and stores the
+(`MsCreateDurableChildTableFromTemplate`), inserts the row that maps its file ordinal (`RefsCreateFileId2`) and stores the
 directory's ordinal counter (`RefsPersistNextFileId`); `RefsCreateDataAttribute` gives it its
 [$DATA](../attributes/DATA.md), and `RefsUpdateStandardInformation` writes its
 [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md). Each `Ms*` call writes a row.
@@ -180,11 +180,12 @@ That split is the foundation of ReFS's crash consistency, covered under
 
 ### A file move, end to end
 
-A move to another directory is a rename: `MoveFileEx`, or `SetFileInformationByHandle` with `FileRenameInfo`, sends
-the driver an `IRP_MJ_SET_INFORMATION`. Read from the same build:
+A move to another directory is a rename. A user-mode call such as `MoveFileEx`, or `SetFileInformationByHandle` with
+`FileRenameInfo`, reaches the driver as an `IRP_MJ_SET_INFORMATION` (general Windows background, not traced in these
+labs). The driver's part, read from the same build:
 
 ```text
-User: MoveFileEx("E:\folder\a.txt", "E:\other\a.txt", 0)        refs.sys 10.0.26100.9818
+User, e.g.: MoveFileEx("E:\folder\a.txt", "E:\other\a.txt", 0)  refs.sys 10.0.26100.9818
  │
  └─ RefsFsdSetInformation                                [Tier 1: IRP_MJ_SET_INFORMATION]
      └─ RefsCommonSetInformation                         [Tier 2]
@@ -203,9 +204,9 @@ User: MoveFileEx("E:\folder\a.txt", "E:\other\a.txt", 0)        refs.sys 10.0.26
 ```
 
 The name leaves the old directory (`RefsRemoveLink`) and is added to the new one (`RefsAddLink`); `RefsMoveFile`
-moves the file's table under its new parent (`MsReparentChildTable`) and replaces the row that maps its file id. The
-file id itself does not change: the FileRef keeps the directory the file was created in
-([File IDs](file_ids.md)). On a volume with hard-link support, the move also splits the file's record out of its name
+moves the file's table under its new parent (`MsReparentChildTable`) and replaces the row that maps its file ordinal. The
+FileRef itself does not change: it keeps the directory the file was created in
+([File references](file_ids.md)). On a volume with hard-link support, the move also splits the file's record out of its name
 row, for good ([Record placement and data residency](placement_and_residency.md)).
 
 ## What changed from v3.4 to v3.14

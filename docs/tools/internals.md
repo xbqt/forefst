@@ -142,7 +142,7 @@ A directory is a table. Its name rows (type 0x30) are read by `_parse_dir_entrie
 whole tree for `files`, `summary` and the other listings, and `_analyze_dir_extents` resolves, for one directory,
 every file's data: what `extract`, `export` and `recyclebin` read.
 
-- **Identity.** A file's reference is `HomeOID:FileID`: the object id of the directory that created it (its home)
+- **Identity.** A file's reference is `HomeOID:FileOrdinal`: the object id of the directory that created it (its home)
   and an ordinal within that home (`_entry_identity`). It does not change when the file is renamed or moved.
 - **Record placement.** A name row either embeds the file's record or points to it: a hard link or a move to another
   directory splits the record out into a type-0x40 backing kept in the home directory. `_home_backings` reads a
@@ -183,12 +183,14 @@ inline extent map, or extents. Three rules decide what is read:
   that reads clusters takes `_hole_mark()` (both registers, `_CONTENT_HOLES` and `_CONTENT_UNDET`) before it makes the
   bytes, so the writer sees an unchecked range as well as a hole (inline bytes come from the record and read no
   cluster); `_bulk_hole_finish` writes `holes.json` and counts the streams `--refuse-holes` withheld by cause.
-- **Integrity streams** (`_verify_inline_integrity`): an integrity file's extent rows carry a CRC-32C per cluster
-  (row flag 0x80; the row's declared size says how many). Each checksummed cluster is read and compared. Clusters
+- **Integrity streams** (`_verify_inline_integrity`): an integrity file's extent rows carry checksums of the volume's
+  type (row flag 0x80, or 0x100; the row's declared size says how many bytes): one CRC-32C per cluster on a 4 KiB-cluster
+  volume. Each checksummed cluster is read and compared. Clusters
   in rows without a CRC-32C are counted apart, by what the row says: never written (no data, nothing to verify) or
-  written without a CRC-32C (not verified). A row whose flags declare a CRC64 per cluster (0x100;
-  `_extent_row_is_crc64`) is stepped over by its own declared size, 24 + 8 x run (`_extent_row_size`), and its clusters
-  are counted as not verified. The rows are walked in key-index order through the same function
+  written without a CRC-32C (not verified). A row that carries another checksum (`_extent_row_cksum_bytes`: 8 bytes per
+  cluster with flag 0x100 alone, not seen on disk; 32 or 128 bytes per cluster on a volume of 64 KiB clusters, four CRC64 values or four
+  SHA-256 digests, one per 16 KiB) is stepped over by its own declared size (`_extent_row_size`), and its clusters are
+  counted as not verified, the size said. The rows are walked in key-index order through the same function
   extraction uses (`_extent_leaf_rows`), so a superseded row in the node is not read in place of the live one.
 
 A large extent-mapped file is written by `_StreamedContent`, in file order and in batches, without being held in
@@ -217,13 +219,13 @@ a file's USN with the records `_journal_moves` already reads for its `IsMoved` l
 to this volume's log when its header carries the volume's signature and the control area's UUID; a record of an
 earlier log left on the disk is shown only by `mlog --earlier-logs`.
 
-The log is read in three layers. A log payload holds up to fifteen merged redo
+The log is read in three layers. A log payload holds a chain of merged redo
 blocks (`iter_redo_blocks`, after `CmsRestarter::ForEachBlockInMergedBlock`); each block's records are budgeted by
 the block header's total size (`CmsRestarter::ForEachRedoInBlock`); and each record's opcode is dispatched by the
 table of the volume's version (`PerformRedo`'s tables, 44 values on 3.14, 29 on 3.4). Each record carries an 8-byte
 integrity value, recomputed as the driver does before replay. A control-area record found inside the data area is
-not read as redo. Log payloads and transaction starts are counted apart (`Log payloads: N (M transaction starts)`): a
-payload can hold more than one merged block.
+not read as redo. Log payloads, transactions and rows are counted apart (`Log payloads: N; transactions: M; rows:
+R`): a payload can hold more than one merged block, and a row is one operation, made of one or more transactions.
 
 An LSN is a generation (high 32 bits) and a block offset (low 32 bits). The generation goes up by one when the
 offset wraps to the start of the data area, and when a log is begun to follow an earlier one, keeping the offset
@@ -241,17 +243,27 @@ own log, so none is in that state. `_mlog_missing_why` words what the image says
 blocks (written, an image hole, a range a bundle does not carry) for both statements.
 
 A record names the table it changes by its key path, whose first component is the table's object id; its `+0x18` and
-`+0x20` are the volume's virtual and allocator clocks when the record was added, not a handle. `mlog --parse` names
-each transaction's action from the records it holds (`classify_mlog_transaction`): a rename or move is the change one
-file's own records pair, and records whose opcode dispatches no handler (0x12 and 0x15) do not decide the class. A
-row's time is the latest time its records carry (`_mlog_extract_timestamp`: the latest of a `$SI` update's or an
-inserted row's times, a row update's volume-information write time first), or, for a rename, a move or a deletion
-that carries none, the time of the next log record's `$SI` update of the same object (`_mlog_next_si_time`: the next
-4 KiB log block of the same log instance, its first redo 0x04 record of the row's object, read by its own value
-offsets; `mlog_time_source` names it).
+`+0x20` are the volume's virtual and allocator clocks when the record was added, not a handle.
+
+`mlog --parse`, `--csv` and `--json` list **log rows**, one per operation. The payloads are put in the log's order
+by their log positions (`_mlog_log_positions`, `mlog_payload_positions`), and the transactions are fed one at a
+time to the rule (`_MlogRowRule`): a transaction that changes a name starts a row, one that changes none joins the
+row before it by its time and its directories, and a row ends where a generation begins or records are missing.
+`_mlog_rows_iter` makes the rows as a stream that holds the open row only; `mlog_rows` is its list form
+(`_mlog_group_rows`) with the order of times added (`mlog_time_order`: the longest run of dated rows whose times go
+forward; a row outside it is behind or ahead, and gets the two times around it). A row's action is named from the
+records it holds (`classify_mlog_transaction`): a rename or move is the change one file's own records pair, and
+records whose opcode dispatches no handler (0x12 and 0x15) do not decide the class. A transaction's time is the
+latest its records carry (`_mlog_extract_timestamp`: the latest of a `$SI` update's or an inserted row's times, a
+row update's volume-information write time first); a row's time is one of its own transactions' (`mlog_time_source`
+names which), never one taken from another row. `_mlog_resolve_txn` gives a row its name, its directories and its
+paths today, and `_mlog_row` its columns (`MLOG_CSV_COLUMNS`).
 `summary`'s MLog section is built by `mlog`'s own functions (`mlog_summary`, `_print_mlog_section`), so the two state
-the same facts. `mlog --json` reads the log in three passes joined by record offset: that assumes the source does
-not change between them, which holds for an image file and would have to be checked by a reader of a live volume.
+the same facts. `mlog --json` reads the log in three passes joined by record offset (the rows, the records, the rows
+again), each as a stream, so memory does not grow with the log: that assumes the source does not change between
+them, which holds for an image file and would have to be checked by a reader of a live volume. When the log cannot
+be streamed in its own order (a block that does not carry the expected log position), the payloads are held and the
+list form is used; the document is the same.
 
 ## Comparing two images: `files --cow-before`
 
@@ -275,8 +287,22 @@ says so.
 - **The old-page scan** (`--full`): metadata pages the live tree no longer references, over the whole volume.
 
 Each row found is checked against the live tree (`_LiveIndex`, built once by `_build_live_identity`) by its identity
-before it is called deleted, renamed or still present (`_classify_remnants`: one entry per name, creation time and
-kind, every copy kept).
+before it is given its status (`_classify_remnants`: one entry per name, creation time and kind, every copy kept;
+the rows of a live file found in a page of its own directory and those found in another directory's page are two
+entries). The entries of files that still exist are dropped from every output after the classification, unless
+`--with-live` is given, and counted (`_not_listed_line`; the export's manifest carries the counts).
+
+What content can be had back is one code per entry (`_deleted_recoverability`), with one sentence of fixed words
+(`_RECOVER_LABEL`) and one word (`_CONTENT_OF`: `exact`, `best-effort`, `none`, `not-applicable`). Three checks
+feed it:
+
+- the wholeness check of a row that holds bytes (`_row_not_whole`, run by the slack scan on each row and each
+  type-0x40 backing): another listed row begins inside its span, or a run of 80 zero bytes or more begins exactly
+  at a 4 KiB block start of its page;
+- where the clusters a row names are now (`_live_map_check` against `_LiveClusterIndex`): all in live files'
+  extents gives `none` and no carve;
+- an earlier version (`_mark_earlier_versions`): among the rows and copies of one deleted file, every row older
+  than the latest modification time found says so.
 
 `_remnant_identity` gives a row's reference:
 
@@ -295,7 +321,9 @@ A carve (`export deleted --carve`) is planned once per remnant (`_carve_plan`, k
 `_entry_carve_plan`) and made by `_carve_extent_backed`: never-written runs are zero-filled, clusters whose row
 carries a CRC-32C are checked, a live file's earlier extent map is not carved (its clusters can hold the live file's
 data), and a refused carve states its reason. Which live file holds a cluster comes from `_LiveClusterIndex` (every
-live stream's clusters, by holder), with each run cut at container boundaries by `_plcn_pieces`.
+live stream's clusters, by holder), with each run cut at container boundaries by `_plcn_pieces`. The index is built
+once per run, when the first entry needs it, and it is the run's own reading: a page of the live files it cannot
+read is counted as the run's damage (exit 2) and said in the reason of each row it bears on.
 
 ## Findings and exit codes
 
@@ -356,8 +384,8 @@ Each rule is a row of the project's claim register, with its static and on-disk 
 
 ## How the rules are kept single
 
-The verification harness (`analysis/verification/`) runs, besides the test suite and the golden outputs of every
-command on every corpus image:
+The verification harness (`analysis/verification/`) runs, besides the test suite and the golden outputs (a fixed set of
+commands on a tier of the corpus, and every form of every command on a few small images):
 
 - `check_single_source.py`: each computed fact of the single-source table has exactly one definition, and no
   checkpoint clock is read, compared or sorted outside `checkpoint_select` (a few display sites are listed by name).
@@ -369,6 +397,26 @@ command on every corpus image:
   be announced by a row of `output_changes.tsv` that points to its changelog or migration entry, and every row
   must match a change.
 
+## Changes in 1.15.0 that change how a result is reached
+
+| What | Where | Why |
+|---|---|---|
+| `deleted`: one word (`Content`) and one sentence (`ContentReason`) per entry replace the two columns that graded it | `_deleted_recoverability`, `_RECOVER_LABEL`, `_CONTENT_OF`, `_content_words` | two columns said one thing in two vocabularies |
+| A deleted row whose clusters are all in live files' extents is `none` and is not carved; the export's manifest keeps the row and names the files | `_live_map_check`, `_LiveClusterIndex`, `_carve_plan`, `_carve_log_lines` | in our tests every carve of such a row held the live files' bytes |
+| The index of the live files' clusters is the run's reading: what it cannot read gives exit 2, whichever entry asked for it first | `_build_live_cluster_index`, `cmd_deleted` | a row's `Content` rests on it |
+| Bytes held in a row are `exact` only when the row passes the wholeness check | `_row_not_whole`, `_scan_page_slack`, `_scan_page_slack_t40` | a row in free space carries no checksum; in our tests three rows given as exact held bytes that were not the file's, each with zeros at a block start of its page |
+| The older rows of one deleted file say they are an earlier version | `_mark_earlier_versions` | each row holds the bytes it held, and nothing said which was the last |
+| The rows of files that still exist are left out of every output unless `--with-live` is given, and counted | `cmd_deleted`, `_not_listed_line` | most rows found are older copies of live files' rows |
+| A live file's rows are split by place; a row found in a page of a directory the file is not in reads `live under another name or place` | `_classify_remnants` | the old name of a moved file read `still present` |
+| The value length of an index node's separator rows is learnt from every listed row, the one without a key included | `_scan_page_slack` | on a node whose only listed row has no key, old separator rows were listed as files |
+| A row of a directory that is gone has no path; `FoundInTable` gives the page's table | `_classify_remnants`, `_entry_block` | the made-up folder name read as a path |
+| `mlog` and `timeline` list one row per operation: the log's transactions that belong together, read in the order of the log positions | `_MlogRowRule`, `_mlog_rows_iter`, `mlog_rows`, `_mlog_log_positions` | a row per log payload cut an operation at a payload's end and joined the operations one payload held; block order is not the log's order after a power-off or on a wrapped log |
+| A row's time is a time its own records carry; a rename or a move takes the time of the updates that follow it in its row, a deletion has none, and no time is taken from another row | `_MlogRowRule`, `mlog_time_source` | the time of the next log record's update could be another object's or another operation's |
+| A row whose time is behind or ahead of the log's order of times says so and gives the two times around it; so does a row without a time | `mlog_time_order`, `_mlog_row` | a record that rewrites a row keeps its earlier times, and a program can set a time forward: read alone, such a time dated the operation wrongly |
+| `timeline` lists every log row; a row without a time, behind or ahead is placed by the log's order; a time earlier than the volume's creation is shown and marked | `cmd_timeline`, `_tl_placed_text`, `MLOG_BEFORE_VOLUME_LABEL` | rows without a time were left out, and an old time was hidden: it is what the records carry |
+| A log payload's chain of merged redo blocks has no fixed count | `iter_redo_blocks` | the driver's walker has none; "up to 15" was the longest chain seen when it was written |
+| Of several backings of one file ordinal in its home directory's tree, the one whose key names the home is taken; with several and none keyed to the home, none (the first one walked was taken) | `_home_streams`, `_home_pick` | the first one walked could be another object's; no test volume holds two backings of one ordinal |
+
 ## Changes in 1.14.3 that change how a result is reached
 
 | What | Where | Why |
@@ -377,27 +425,26 @@ command on every corpus image:
 | The journal statements, the `IsMoved` line and the finding's kind worded by what the bytes show | `_usn_instance_lines`, `_journal_moves`, `_usn_instance_report` | "re-created" named a cause the bytes do not show: a restamp at a mount and `createjournal` over the journal leave a restart too |
 | `usn --json` no longer reports the four 8-byte reads at the start of the `$Max` value and their slice's size | `parse_usn_journal_metadata` | the reads straddled the `$Max` fields (its parameters start at `+0x0c`, after the 12-byte header), so the numbers meant nothing |
 | `structure containers` reads the compression flags word (`+0xe0`): bit 1 prints `Compression: disabled`, bit 0 marks the chunk size as the volume's default | `_st_ct_policy`, `_st_cmd_containers` | the label followed a zero chunk size, not the flag the driver keeps; a disabled compression read as format none |
-| A rename, a move or a deletion without a time of its own takes the time of the next log record's `$SI` update of the same object, read through that record's own value offsets; `UPDATE` rows take none; `TimeSource` names the record | `_mlog_next_si_time`, `_MLOG_PAIRED_TS_ACTIONS`, `_mlog_resolve_txn`, `mlog_time_source` | the 8 bytes at `+0x140` of the next block are that update's Modified time on logs written by Windows 10 and 11, its Created time on logs an Insider build wrote (an entry header 8 bytes longer), and another object's time when the next block holds another update; an `UPDATE` row has no journal reason a borrowed time could be checked against |
 | `details` adds the lowest record's USN when a file's USN with no record lies below it (`BelowLowestSurviving` in JSON) | `_journal_moves`, `_usn_record_text`, `_usn_record_doc` | on a wrapped journal the ring has overwritten what lay there; the note gives the number, not a cause |
 | Each carve records the runs it read, where its clusters are now (the live-cluster index of Q-B, built once per run) and the reading that gave its map when it is the last resort | `_carve_extent_backed` (the account's runs read and map reading), `_decode_holder_extents` (its reading out), `_carve_plan`, `_emit` (where the clusters are now), `_carve_log_lines` | the auditor: a carve's clusters can be a live file's now, and the export gave counts, not addresses; the last-resort reading read like any other |
 | The MLog gap statement reads the record after each run: when its previous-record field (`+0x30`) names a block inside the run, it says a record was written there | `mlog_interior_check` | a block that reads as zeros cannot tell a lost record from a block never written; the next record's own link can |
 | The closing warning when every unread page is a failed copy's whose second copy was read in full | `reparse_index_walk`, `_WALK_DAMAGE_COVERED`, `_walk_damage_summary` | the listing is then complete, though a page of the volume failed (exit 2) |
 | The note on a ReFS 3.7-3.10 volume and the opcode-table comment say what those drivers dispatch | `cmd_mlog`, `_redo_ops_for_version` | their dispatch was read: the 3.14 table's operations up to 0x23 (Windows 11 21H2) or 0x29 (22H2, 23H2), a few under other names, and 0x17 replayed where 3.14 refuses it |
 | No extent map is read from an attribute key: the marker scan (a 0x80000002 marker, then a u32 read as a VLCN and a u64 read as a cluster count) is removed | `_find_extents_in_subrecord`, `_parse_extents_from_type40`, `_decode_holder_extents` | the marker opens a multi-instance attribute's key (marker, type, sub-stream id), so the scan read the type as a cluster address and the sub-stream id as a run length; the carve read zeros or other clusters; such a file is now metadata only |
-| A payload that destroys an object's table and opens and fills it again at the same place in its transaction is `TABLE_REKEYED`, not `DELETE`, and its file is not named as removed | `_redo_rebuilt_tables`, `_mlog_entry_changes`, `classify_mlog_transaction`, `_mlog_resolve_txn` | refs.sys rebuilds an upgraded volume's old object this way (`RekeyEmbeddedTable`) when a writable mount opens it: the object stays, with new keys and a new schema id |
+| A transaction that destroys an object's table and opens and fills it again at the same place is `TABLE_REKEYED`, not `DELETE`, and its file is not named as removed | `_redo_rebuilt_tables`, `_mlog_entry_changes`, `classify_mlog_transaction`, `_mlog_resolve_txn` | refs.sys rebuilds an upgraded volume's old object this way (`RekeyEmbeddedTable`) when a writable mount opens it: the object stays, with new keys and a new schema id |
 | An UpdateDataWithRoot (0x04) record with a second value is read as a write at that offset of the `$SI`, and gives only the time slots its bytes cover | `_mlog_extract_timestamp` | refs.sys reads value 1 as the offset in the table's root data; the 16-byte write of a file's last USN and journal id at `$SI` `+0x40` was read from offset 0, so the journal id dated the row |
-| Records an older log generation left past the log end, out of log order, are marked, not dropped | `mlog_past_end`, `MLOG_PAST_END_LABEL`, `_mlog_row` | after a power-off a mount began a generation below the last one's records, which then followed the current log's rows in block order as ordinary rows; a wrapped log's previous lap is in order and is not marked |
+| Records an older log generation left past the log end are marked, not dropped | `mlog_past_end`, `MLOG_PAST_END_LABEL`, `_mlog_row` | after a power-off a mount began a generation below the last one's records, which then followed the current log's rows in block order as ordinary rows; a wrapped log's previous lap is in order and is not marked |
 | A TABLE_REKEYED row is not dated by the records that write earlier data back | `_mlog_entry_changes`, `_redo_place`, `_mlog_resolve_txn` | the rebuild writes the object's `$SI` root data back unchanged, so the row took the object's old time; measured against the labs' step logs, no row is dated outside its conversion window now |
 | `timeline` marks the MLog rows left past the log end as `mlog` does | `cmd_timeline`, `mlog_past_end`, `MLOG_PAST_END_LABEL` | one piece of information in one form: `timeline` showed those rows unmarked |
 | `details` reads each row's schema id from the table descriptor its value starts with | `_embedded_schema_id`, `cmd_oid_detail`, `_print_oid_detail` | the label was made from the attribute type, so it was wrong on every directory formatted at 3.7 or later, on every name and backing row, and on every system table |
 | Bit 0x8 of a Container Table root's descriptor is read only on a page that carries a descriptor (its size, the u16 at page `+0x54`, is 0x28) | `_root_flag_bit`, `_system_table_copy` | a root page without a descriptor holds other bytes at `+0x58`: on an image whose checkpoint names pages that an older write left, the bit was read from those bytes |
 | A path-less row's value 0 gives a name only in the `$OBJ_LINK` and named-stream key forms; a stream's name does not name the row | `parse_mlog_deep_record`, `_mlog_resolve_txn`, `cmd_mlog` | a scan took the first two printable UTF-16 units of any value: another key form printed as a name, and a stream's name was joined to its directory |
 | `--earlier-logs`: an earlier volume's directories, its root included, are `<earlier volume 0x…>` | `_mlog_path_today`, `_mlog_resolve_txn`, `cmd_mlog`, `cmd_timeline` | user OIDs are issued again on a new volume, and its root is the new volume's |
-| A rename-class row that shows a removed name has no path today | `_mlog_resolve_txn` | that name names nothing after the change; the row's Name and OID stay the old entry's |
+| A rename-class row that shows a removed name has no path today | `_mlog_resolve_txn` | that name names nothing after the change; the row's Name and TableOID stay the old entry's |
 | A row whose records change only system tables has no path today | `_mlog_resolve_txn` | a system table's entry (the change journal, `File System Metadata`) is not in the live tree; its bare name read as an entry of the root; Name and label stay |
 | `usn`'s activity summary counts objects by FileRef (each record's home OID and ordinal), with the names their records carry | `_usn_stats` | keyed by name, it merged files that shared a name and split a renamed or hard-linked file |
 | A type-0x40 backing looked up outside the file's home directory must carry the file's home in its key (`+0x10`) | `fetch_t40_backing` (`home`), `ea_record`, `details` | the lookup matched the ordinal only, so outside the home directory it could return another file's backing |
-| An FS Metadata file's FileRef is read with `embedded_record_ref` and printed (`parentchild -v`) and given (`summary --json`, `fastsummary --json`) | `fs_metadata_read`, `_st_fs_meta_child_text` | its FileID alone, printed as "file id", named no object: as an id, 0x501 is another object's OID |
+| An FS Metadata file's FileRef is read with `embedded_record_ref` and printed (`parentchild -v`) and given (`summary --json`, `fastsummary --json`) | `fs_metadata_read`, `_st_fs_meta_child_text` | its ordinal alone, printed as "file id" until 1.14.2, named no object: as an id, 0x501 is another object's OID |
 
 ## Changes in 1.14.2 that change how a result is reached
 
@@ -421,7 +468,7 @@ command on every corpus image:
 | A redo record is dated only where its value's form holds a time: an UpdateRow of a whole row by its key (the volume-information row, a name row's record or a directory's own row, an index entry), an inserted row at the record offsets only when it holds a record | `_mlog_extract_timestamp`, `_mlog_row_key_type` | a three-value UpdateRow writes part of a row (`RedoUpdateRow` passes its third value to `UpdateInIndex` as the offset in the row), and the fixed-offset fallback read a file's inline bytes as a time |
 | `details`' target read as an id when it reads as one, as a path from the root otherwise | `_ID_TARGET` (the pattern), the `details` branch of `main` | a FileRef was refused, and a path without its leading slash, which `extract` takes |
 | `usn --id` filters the records shown and exported, not those the journal's state is checked over | `cmd_usn` | the state (a re-creation, records missing) is a fact of the whole journal |
-| `mlog --id` / `timeline --id` keep the log payloads whose records name the object: its table; a file's rows keyed by its file id in its home directory, or one of its names (from the live tree and its journal records) in a directory that held it | `mlog_id_matcher`, `mlog_id_setup` (a held reading: what it meets is not the run's), `_mlog_record_keys` | a record names a directory's table and, in it, a row: never the file itself |
+| `mlog --id` / `timeline --id` keep the rows whose records name the object: its table; a file's rows keyed by its file ordinal in its home directory, or one of its names (from the live tree and its journal records) in a directory that held it | `mlog_id_matcher`, `mlog_id_setup` (a held reading: what it meets is not the run's), `_mlog_record_keys` | a record names a directory's table and, in it, a row: never the file itself |
 | `export recyclebin` reads each payload's named streams as `export ads` reads one, and counts a recycled folder's files | `cmd_export_recyclebin` | the streams were not written; a folder's files keep their own names, which the `$R` rule does not take |
 
 ## Changes in 1.14.0 that change how a result is reached

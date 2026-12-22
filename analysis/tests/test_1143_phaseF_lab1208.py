@@ -40,7 +40,9 @@ from test_1132_g1b_mlog import _parse, _csv, _blocks, table_path, _volume_inform
 from test_1132_g1_mlog import comp_table, dir_key, DIR_A, DIR_B  # noqa: E402
 
 FOREFST = os.path.join(REPO, "forefst.py")
-LABEL = "past the log end: left by an older log generation, out of log order"
+# 1.15.0 (one row per operation, in the log's order): the rows are listed at their place in the log's order, so the
+# label no longer says "out of log order" (it did while the rows were listed in the blocks' order)
+LABEL = "past the log end: left by an older log generation"
 
 
 def _img(rel):
@@ -200,7 +202,9 @@ def test_d2_a_file_rekey_removes_no_entry(monkeypatch, tmp_path):
 
 def test_d2_a_genuine_delete_stays_delete(monkeypatch, tmp_path):
     rows, out = _parse(monkeypatch, tmp_path, _blocks(_delete_file("x.txt")))
-    assert rows[0][0] == "DELETE" and "(object table destroyed; also removed x.txt (0x700))" in rows[0][1], rows
+    # 1.15.0 (one row per operation): a deletion's row is the entry it removes (it was in the "also ..." sentence)
+    assert rows[0][0] == "DELETE" and rows[0][1].startswith("dirA → x.txt  (object table destroyed)") \
+        and "also" not in rows[0][1], rows
 
 
 def test_d2_a_reopen_in_another_transaction_is_delete(monkeypatch, tmp_path):
@@ -229,7 +233,7 @@ def test_d2_a_rekey_beside_a_genuine_delete_is_delete(monkeypatch, tmp_path):
 
 
 def test_d2_the_class_is_low_level_and_not_paired():
-    assert "TABLE_REKEYED" in F.MLOG_LOW_LEVEL and "TABLE_REKEYED" not in F._MLOG_PAIRED_TS_ACTIONS
+    assert "TABLE_REKEYED" in F.MLOG_LOW_LEVEL and not hasattr(F, "_MLOG_PAIRED_TS_ACTIONS")   # 1.15.0: no time is borrowed
     assert "TABLE_REKEYED" in F._MLOG_INFO_TEXT and "TABLE_REKEYED" in " ".join(F.CMD_HELP["mlog"]["desc"])
 
 
@@ -244,12 +248,16 @@ def test_d2b_the_written_back_time_does_not_date_the_row(monkeypatch, tmp_path):
 
 
 def test_d2b_another_record_of_the_payload_dates_the_row(monkeypatch, tmp_path):
-    """A dated record outside the rebuild (another transaction's `$SI` update) dates the row, though the written-back
-    time is later."""
+    """A dated transaction after the rebuild (a `$SI` update) dates the row when it is the same directory's, though
+    the written-back time is later. 1.15.0 (one row per operation): an update of ANOTHER directory is a row of its
+    own, and the rebuild's row then has no time (until 1.15.0 any record of the payload dated it)."""
     later_old = WB.filetime(2026, 12, 9, 0, 0, 0, 0)
-    rows = _csv(monkeypatch, tmp_path, _blocks(_rekey_dir(ft=later_old), [(0x04, [comp_table(DIR_B)], [_si(FT_NEW)])]))
+    rows = _csv(monkeypatch, tmp_path, _blocks(_rekey_dir(ft=later_old), [(0x04, [comp_table(DIR_A)], [_si(FT_NEW)])]))
     assert [(r["DerivedAction"], r["Timestamp"]) for r in rows] == [("TABLE_REKEYED", FT_NEW_ISO)], rows
-    assert rows[0]["TimeSource"] == "latest FILETIME of the log payload"
+    assert rows[0]["TimeSource"] == "the row's own records" and rows[0]["Transactions"] == "2"
+    rows = _csv(monkeypatch, tmp_path, _blocks(_rekey_dir(ft=later_old), [(0x04, [comp_table(DIR_B)], [_si(FT_NEW)])]))
+    assert [(r["DerivedAction"], r["Timestamp"], r["TableOID"]) for r in rows] == [
+        ("TABLE_REKEYED", "", "0x700"), ("MODIFY", FT_NEW_ISO, "0x800")], rows
 
 
 def test_d2b_an_entry_written_back_does_not_date_the_row(monkeypatch, tmp_path):
@@ -261,8 +269,12 @@ def test_d2b_an_entry_written_back_does_not_date_the_row(monkeypatch, tmp_path):
 
 
 def test_d2b_control_a_delete_keeps_its_own_time(monkeypatch, tmp_path):
+    """1.15.0 (one row per operation, rule 5): a deletion carries no time -- nothing joins it, and a time among its
+    own transaction's records (here another directory's `$SI` update) is not the deletion's. Until 1.15.0 the
+    payload's latest time dated the row. Its class and name stay."""
     rows = _csv(monkeypatch, tmp_path, _blocks(_delete_file("x.txt") + [(0x04, [comp_table(DIR_B)], [_si(FT_NEW)])]))
-    assert [(r["DerivedAction"], r["Timestamp"]) for r in rows] == [("DELETE", FT_NEW_ISO)], rows
+    assert [(r["DerivedAction"], r["FileName"], r["Timestamp"], r["TimeSource"]) for r in rows] == [
+        ("DELETE", "x.txt", "", "")], rows
 
 
 def test_d2b_written_back_names_the_rebuild_and_the_entry():
@@ -330,16 +342,18 @@ def test_d3_si_update_time_slots(rec, want):
 
 
 def test_d3_labW_A3_the_journal_id_dates_no_row():
-    """labW_A3 rows 133 (MODIFY labW/d1) and 160 (DELETE SVI/EFS0.LOG) were dated 14:57:11.4969987Z, the journal id
-    their 16-byte write at `$SI` +0x40 carries; the change journal puts both changes later."""
+    """labW_A3: a MODIFY of labW/d1 and the DELETE of SVI/EFS0.LOG were dated 14:57:11.4969987Z, the journal id
+    their 16-byte write at `$SI` +0x40 carries; the change journal puts both changes later. 1.15.0 (one row per
+    operation): the rows are found by what they are, not by their old numbers -- no row but the journal's own
+    creation carries that time."""
     img = _img("step8v2/labW_A3.raw")
     rc, out, err = _run(img, "mlog", "--parse", "--csv", "-")
     assert rc in (0, 2), err[-600:]
-    rows = {r["Seq"]: r for r in csv.DictReader(io.StringIO(out))}
-    assert rows["133"]["DerivedAction"] == "MODIFY" and rows["133"]["Timestamp"] == "", rows["133"]
-    assert rows["160"]["DerivedAction"] == "DELETE" and rows["160"]["Timestamp"] == "", rows["160"]
-    # control: the journal's own creation (rows 108 / 109, the Change Journal created then) keeps that time
-    assert rows["108"]["Timestamp"] == "2026-12-08T14:57:11.4969987Z", rows["108"]
+    rows = list(csv.DictReader(io.StringIO(out)))
+    jid = "2026-12-08T14:57:11.4969987Z"
+    assert [(r["DerivedAction"], r["FileName"]) for r in rows if r["Timestamp"] == jid] == [("CREATE", "Change Journal")]
+    efs = [r for r in rows if r["FileName"] == "EFS0.LOG" and r["DerivedAction"] == "DELETE"]
+    assert len(efs) == 1 and efs[0]["Timestamp"] == "" and efs[0]["TimeBefore"] > jid, efs
 
 
 # ═══ D4 / D4 label / D4b: records left past the log end ═══════════════════════════════════════════════════════════
@@ -375,10 +389,11 @@ def test_d4_mlog_past_end_rule(recs, end, want):
 
 
 def test_d4_label_wording():
-    """F1210 D4 label: what sets the rows apart is that they are out of log order (unmarked older-generation records
-    past the log end exist too, in order); the label must not imply the unmarked rows are the current log."""
+    """F1210 D4 label: the rows lie past the log end and an older generation left them there (unmarked
+    older-generation records past the log end exist too, in order); the label must not imply the unmarked rows are
+    the current log, and (1.15.0) no longer says "out of log order": the rows are listed at their log position."""
     assert F.MLOG_PAST_END_LABEL == LABEL
-    assert "current log" not in F.MLOG_PAST_END_LABEL
+    assert "current log" not in F.MLOG_PAST_END_LABEL and "out of log order" not in F.MLOG_PAST_END_LABEL
 
 
 def test_d4_power_off_image_marks_rows_324_to_326():
@@ -386,8 +401,10 @@ def test_d4_power_off_image_marks_rows_324_to_326():
     rc, out, err = _run(img, "mlog", "--parse", "--csv", "-")
     assert rc == 0, err[-600:]
     rows = list(csv.DictReader(io.StringIO(out)))
-    assert len(rows) == 326
-    assert [r["Seq"] for r in rows if r["PastLogEnd"]] == ["324", "325", "326"]
+    # 1.15.0 (one row per operation, in the log's order): the 326 payloads are 252 rows; the three rows left past the
+    # log end are listed at their place in the log's order (payloads 318 to 320 there), before the newer generation
+    assert len(rows) == 252 and rows[-1]["Seq"] == "326"
+    assert [r["Seq"] for r in rows if r["PastLogEnd"]] == ["318", "319", "320"]
     assert {r["PastLogEnd"] for r in rows if r["PastLogEnd"]} == {LABEL}
     assert "3 log block(s) past the log end 0x0000000f00000144" in err
 
@@ -396,17 +413,21 @@ def test_d4_control_no_column_where_nothing_is_left_behind():
     img = _img("step8v2/labWto20_poweroff.raw")              # its newest record sits at its log end
     rc, out, err = _run(img, "mlog", "--parse", "--csv", "-")
     assert rc == 0, err[-600:]
-    assert "PastLogEnd" not in out.splitlines()[0] and "past the log end" not in err
+    # 1.15.0: the column is always there (one set of columns); no row carries the label, and nothing is stated
+    rows = list(csv.DictReader(io.StringIO(out)))
+    assert "PastLogEnd" in rows[0] and not [r for r in rows if r["PastLogEnd"]] and "past the log end" not in err
 
 
 def test_d4b_timeline_marks_the_same_rows():
     img = _img("step8v2/labWto20_poweroff_afterrebootreadonly.raw")
     rc, out, err = _run(img, "timeline", "--source", "MLOG", "--csv", "-")
     rows = list(csv.DictReader(io.StringIO(out)))
-    marked = [r for r in rows if r["Event"].endswith(" [%s]" % LABEL)]
+    marked = [r for r in rows if "[%s]" % LABEL in r["Event"]]
+    # 1.15.0: the three rows of `mlog` (every row is listed, the one without a time too, placed by the log's order)
     assert [(r["Timestamp"], r["Event"].split(" ")[0]) for r in marked] == [
-        ("2026-12-08T16:00:55.1932909Z", "MODIFY"), ("2026-12-08T16:00:55.1932909Z", "DATA_OR_REPARSE_WRITE")], marked
-    assert sum(1 for r in rows if LABEL in r["Event"]) == 2
+        ("2026-12-08T16:00:55.1932909Z", "DATA_OR_REPARSE_WRITE"), ("2026-12-08T16:00:55.1911513Z", "MODIFY"),
+        ("", "MODIFY")], marked
+    assert all(r["TimeBefore"] and r["TimeAfter"] for r in marked[1:]) and sum(1 for r in rows if LABEL in r["Event"]) == 3
     assert "3 log block(s) past the log end 0x0000000f00000144" in err
     assert LABEL.split(",")[0] in " ".join(F.CMD_HELP["timeline"]["desc"])          # the help names the suffix
 
@@ -420,32 +441,42 @@ def test_d4b_control_no_mark_where_nothing_is_left_behind():
 # ═══ D2 / D2b on images ═══════════════════════════════════════════════════════════════════════════════════════════
 
 def test_d2_d2b_upgraded_corpus_volume():
-    """win10to11refs4g (3.4 -> 3.14): the 5 re-key payloads are TABLE_REKEYED, DELETE 113; no key gives their
-    conversion time and their records carry only the times they write back: no time."""
+    """win10to11refs4g (3.4 -> 3.14): the 5 rebuilds are TABLE_REKEYED; the records they write back carry the
+    objects' earlier times (11:28 to 11:29, the format on Windows 10), which date no row. 1.15.0 (one row per
+    operation): 4 rows (one holds two rebuilds), DELETE 120. Two rows hold a transaction of the mount's own moment
+    (13:34:58, 13:34:59) and take its time; the two others have none and give the two times around them."""
     img = _img("step3/win10to11refs4g.raw")
     rc, out, err = _run(img, "mlog", "--parse", "--csv", "-")
     rows = list(csv.DictReader(io.StringIO(out)))
     rk = [r for r in rows if r["DerivedAction"] == "TABLE_REKEYED"]
-    assert len(rk) == 5 and sum(1 for r in rows if r["DerivedAction"] == "DELETE") == 113
-    assert all(r["Timestamp"] == "" and r["TimeSource"] == "" for r in rk), rk
+    assert len(rk) == 4 and sum(1 for r in rows if r["DerivedAction"] == "DELETE") == 120
+    assert not [r for r in rk if r["Timestamp"].startswith("2026-05-16T11:")], rk
+    assert sorted(r["Timestamp"] for r in rk) == ["", "", "2026-05-16T13:34:58.4527199Z", "2026-05-16T13:34:59.9575457Z"]
+    assert all(r["TimeSource"] == "the row's own records" for r in rk if r["Timestamp"])
+    assert all(r["TimeBefore"] >= "2026-05-16T13:34:58" and r["TimeAfter"] for r in rk if not r["Timestamp"]), rk
 
 
 def test_d2_d2b_lab_m_rebuilt():
-    """labM_after_rebuilt: 14 TABLE_REKEYED rows; the two dated by another record of their payload keep 21:10:08 (the
-    lab's inventory ran at 21:10:07, the disk went offline at 21:10:30); the 12 others have no time; `coucou →
-    fsutil.txt` is named by the table it rebuilds; `timeline` places no TABLE_REKEYED event in May 2026."""
+    """labM_after_rebuilt: 14 rebuilds; the lab's volume was writable on 2026-11-05 from about 20:50 to 21:10:30.79
+    (the key of F1210_D2B.md), and the objects' earlier times are of May 2026. 1.15.0 (one row per operation): 10
+    TABLE_REKEYED rows (four hold two rebuilds); two hold a transaction of that evening and take its time (20:57:45,
+    21:01:19, inside the window); the 8 others have no time and give the two times around them, inside the window
+    too; `coucou → fsutil.txt` is named by the table it rebuilds; `timeline` lists the 10, none in May 2026."""
     img = _img("step8/labM_after_rebuilt.raw")
     rc, out, err = _run(img, "mlog", "--parse", "--csv", "-")
     rk = [r for r in csv.DictReader(io.StringIO(out)) if r["DerivedAction"] == "TABLE_REKEYED"]
-    assert len(rk) == 14
-    dated = sorted((r["PathToday"], r["Timestamp"]) for r in rk if r["Timestamp"])
-    assert dated == [("coucou/arg.txt", "2026-11-05T21:10:08.8145104Z"),
-                     ("test/intest/bbb.txt", "2026-11-05T21:10:08.8145104Z")], dated
-    assert any(r["PathToday"] == "coucou/fsutil.txt" and r["Timestamp"] == "" for r in rk)
+    assert len(rk) == 10
+    lo, hi = "2026-11-05T20:50", "2026-11-05T21:10:30.8"
+    dated = sorted((r["FileName"], r["Timestamp"]) for r in rk if r["Timestamp"])
+    assert dated == [("File System Metadata", "2026-11-05T20:57:45.4632262Z"),
+                     ("WPSettings.dat", "2026-11-05T21:01:19.9367563Z")], dated
+    rest = [r for r in rk if not r["Timestamp"]]
+    assert len(rest) == 8 and all(lo < r["TimeBefore"] <= r["TimeAfter"] < hi for r in rest), rest
+    assert any(r["FileName"] == "fsutil.txt" and r["ParentPathToday"] == "coucou" and r["Timestamp"] == "" for r in rk)
     rc, out, err = _run(img, "timeline", "--source", "MLOG", "--csv", "-")
     ev = [r for r in csv.DictReader(io.StringIO(out)) if r["Event"].startswith("TABLE_REKEYED")]
-    assert len(ev) == 2 and all(r["Timestamp"].startswith("2026-11-05T21:10:08") for r in ev), ev
-    assert "12 table rebuild(s) (TABLE_REKEYED) carry only the object's earlier times" in err
+    assert len(ev) == 10 and not [r for r in ev if (r["Timestamp"] or r["TimeBefore"]).startswith("2026-05")], ev
+    assert "8 of them table rebuilds, TABLE_REKEYED, whose records carry only the object's earlier times" in err
 
 
 # ═══ D5: the schema id each row's descriptor carries ═════════════════════════════════════════════════════════════
@@ -543,7 +574,9 @@ def test_f1210b_name_a_streams_key_does_not_name_the_row(monkeypatch, tmp_path):
             rec(0x01, [], [_stream_key("hidden_1514"), b"\0" * 40, b"\0" * 4, b"\x04\0"], flags=2)]]
     rc, out, err = _g1run(monkeypatch, _log_of(tmp_path, [blk]), "mlog", "--csv", paths=PATHS)
     rows = csv_rows(out)
-    assert len(rows) == 1 and rows[0]["Name"] == "" and rows[0]["PathToday"] == "dirA", rows
+    # 1.15.0: the row has no name; its table is the directory (TableOID, TablePathToday), and it has no ParentOID
+    assert len(rows) == 1 and rows[0]["FileName"] == "" and rows[0]["TableOID"] == "0x700" \
+        and rows[0]["TablePathToday"] == "dirA" and rows[0]["ParentOID"] == "" and rows[0]["ParentPathToday"] == "", rows
     rc, out, err = _g1run(monkeypatch, _log_of(tmp_path, [blk]), "mlog", "--parse", paths=PATHS)
     assert 'name: "hidden_1514" (a named stream, in a table embedded in a row of dirA)' in out, out[-1500:]
 
@@ -551,10 +584,11 @@ def test_f1210b_name_a_streams_key_does_not_name_the_row(monkeypatch, tmp_path):
 def test_f1210b_name_labw_a3_seq_121():
     img = _img("step8v2/labW_A3.raw")
     rc, out, err = _run(img, "mlog", "--csv", "-")
-    rows = {r["Seq"]: r for r in csv.DictReader(io.StringIO(out))}
-    r = rows["121"]
-    assert (r["DerivedAction"], r["Name"], r["PathToday"], r["ParentPathToday"]) == ("STREAM_UPD", "", "labW/d1",
-                                                                                     "labW"), r
+    # 1.15.0 (one row per operation): the rows of the directory labW/d1 (table 0x703) that write a stream have no
+    # name -- never the stream's key -- and give the directory's own path
+    rows = [r for r in csv.DictReader(io.StringIO(out)) if r["TableOID"] == "0x703" and r["DerivedAction"] == "STREAM_UPD"]
+    assert len(rows) >= 4 and all((r["FileName"], r["ParentOID"], r["ParentPathToday"], r["TablePathToday"])
+                                  == ("", "", "", "labW/d1") for r in rows), rows
     rc, out, err = _run(img, "mlog", "--parse", "-v")
     assert "Ȁ" not in out
 
@@ -574,43 +608,57 @@ def test_f1210b_earlier_volume_rows_take_no_path_from_todays_tree():
     img = _img("step6/win11refs2gtargeted_reformated.raw")
     rc, out, err = _run(img, "mlog", "--earlier-logs", "--csv", "-")
     rows = list(csv.DictReader(io.StringIO(out)))
-    assert len(rows) == 119 and {r["EarlierLogOf"] for r in rows} == {"earlier volume"}
-    link1 = [r for r in rows if r["Name"] == "link1_to_file1.txt"]
-    assert [(r["PathToday"], r["ParentPathToday"]) for r in link1] == [
-        ("<earlier volume 0x705>/link1_to_file1.txt", "<earlier volume 0x705>")], link1
-    assert not [r for r in rows if r["PathToday"].startswith(("test/", "System Volume Information"))]
-    assert any(r["PathToday"] == "<earlier volume 0x600>/hardlinktests" and r["DerivedAction"] == "CREATE"
-               for r in rows)                                          # the earlier root, not today's "."
+    # 1.15.0 (one row per operation; in this view a row ends at its payload's end): 164 rows in the 119 payloads
+    assert len(rows) == 164 and len({(r["PLCN"], r["Block"]) for r in rows}) == 119 \
+        and {r["EarlierLogOf"] for r in rows} == {"earlier volume"}
+    link1 = [r for r in rows if r["FileName"] == "link1_to_file1.txt"]
+    assert link1 and {(r["ParentOID"], r["ParentPathToday"]) for r in link1} == {("0x705", "<earlier volume 0x705>")}, link1
+    paths = [r[c] for r in rows for c in ("ParentPathToday", "NewParentPathToday", "TablePathToday")]
+    assert not [p for p in paths if p.startswith(("test", "System Volume Information", "."))]
+    assert any(r["FileName"] == "hardlinktests" and r["ParentPathToday"] == "<earlier volume 0x600>"
+               and r["DerivedAction"] == "CREATE" for r in rows)       # the earlier root, not today's "."
     rc, out, err = _run(img, "mlog", "--earlier-logs", "--parse")
-    assert '"testfifo" (Directory)' in out and "ClientRecoveryPasswordRotation, Directory" not in out
+    # 1.15.0 (items 1-7, the name line): the earlier volume's directory is named by its label in the name line
+    assert '"testfifo" (in <earlier volume 0x' in out and '"testfifo" (Directory)' not in out \
+        and "ClientRecoveryPasswordRotation, Directory" not in out
     rc, out, err = _run(img, "mlog", "--csv", "-")
     assert "<earlier volume" not in out                                    # the log in use is today's volume
 
 
 def test_f1210b_pathtoday_a_moved_files_row_has_no_path(monkeypatch, tmp_path):
-    """The row shows the old entry (Name t.bin, OID dirA, the text label); the old name names nothing after the move,
-    so PathToday / ParentPathToday are empty (they read dirA/t.bin, dirA); the new name and directory are in the text
-    detail and `--json` Entries.Pairs."""
+    """The row shows the old entry (FileName t.bin, in dirA: the text label); the old name names nothing after the
+    move, so no path of the file is given (PathToday, which read dirA/t.bin, is gone in 1.15.0). The row gives the
+    directory the name was in (ParentOID, ParentPathToday: the directory is there) and the name and directory after
+    (NewFileName, NewParentOID, NewParentPathToday), with the file's FileRef."""
     blk = _blocks(split_txn(DIR_A, "t.bin", 4), change_txn(DIR_A, "t.bin", 4, DIR_B, "u.bin"))
     rows = _csv(monkeypatch, tmp_path, blk)
     assert len(rows) == 1 and rows[0]["DerivedAction"] == "MOVE_AND_RENAME", rows
-    assert (rows[0]["PathToday"], rows[0]["ParentPathToday"], rows[0]["Name"], rows[0]["OID"]) == (
-        "", "", "t.bin", "0x700"), rows[0]
+    assert "PathToday" not in rows[0] and (rows[0]["FileName"], rows[0]["ParentOID"], rows[0]["ParentPathToday"],
+                                           rows[0]["NewFileName"], rows[0]["NewParentOID"], rows[0]["NewParentPathToday"],
+                                           rows[0]["FileRef"], rows[0]["TableOID"]) == (
+        "t.bin", "0x700", "dirA", "u.bin", "0x800", "dirB", "0x700:0x4", "0x700"), rows[0]
     prow, out = _parse(monkeypatch, tmp_path, blk)
-    assert prow == [("MOVE_AND_RENAME", "dirA → t.bin  (parent 0x700 → 0x800: t.bin → u.bin)")], prow
+    assert len(prow) == 1 and prow[0][0] == "MOVE_AND_RENAME" and prow[0][1].startswith(
+        "dirA → t.bin  (parent 0x700 → 0x800: t.bin → u.bin)"), prow
 
 
 def test_f1210b_pathtoday_labw_a3_b01_b02_b06_b07():
     img = _img("step8v2/labW_A3.raw")
     rc, out, err = _run(img, "mlog", "--csv", "-")
-    rows = {r["Seq"]: r for r in csv.DictReader(io.StringIO(out))}
-    got = {s: (rows[s]["DerivedAction"], rows[s]["PathToday"], rows[s]["ParentPathToday"], rows[s]["Name"],
-               rows[s]["OID"]) for s in ("200", "202", "204", "205")}
-    assert got == {"200": ("RENAME", "", "", "f1.txt", "0x70c"),               # B01 p1\f1 -> p1\g1
-                   "202": ("MOVE", "", "", "f2.txt", "0x70c"),                 # B02 p1\f2 -> p2\f2
-                   "204": ("RENAME", "", "", "p1", "0x70b"),                   # B06 the directory p1 -> q1
-                   "205": ("MOVE", "", "", "q1", "0x70b")}, got                # B07 q1 into p2
-    assert rows["203"]["PathToday"] == "<unlinked 0x70c>/f3.txt"               # DELETE (its move only after `also`)
+    # 1.15.0 (one row per operation): each step of the lab is a row of its own, found by what it is; the row gives
+    # the name before and after and the two directories (the lab's steps B01, B02, B03, B06, B07: LABS_2026-12-08).
+    # 0x70c is p1 (renamed q1, moved, then deleted: unlinked today), 0x70b the directory b, 0x70d p2.
+    rows = [r for r in csv.DictReader(io.StringIO(out))
+            if r["DerivedAction"] in ("RENAME", "MOVE", "MOVE_AND_RENAME") and r["FileName"] in ("f1.txt", "f2.txt", "f3.txt", "p1", "q1")]
+    got = [(r["DerivedAction"], r["FileName"], r["ParentOID"], r["NewFileName"], r["NewParentOID"], r["NewParentPathToday"])
+           for r in rows]
+    assert got == [("RENAME", "f1.txt", "0x70c", "g1.txt", "0x70c", "<unlinked 0x70c>"),            # B01 p1\f1 -> p1\g1
+                   ("MOVE", "f2.txt", "0x70c", "f2.txt", "0x70d", "labW/d3/b/p2"),                  # B02 p1\f2 -> p2\f2
+                   ("MOVE_AND_RENAME", "f3.txt", "0x70c", "h3.txt", "0x70d", "labW/d3/b/p2"),       # B03 p1\f3 -> p2\h3
+                   ("RENAME", "p1", "0x70b", "q1", "0x70b", "labW/d3/b"),                           # B06 p1 -> q1
+                   ("MOVE", "q1", "0x70b", "q1", "0x70d", "labW/d3/b/p2")], got                     # B07 q1 into p2
+    assert all(r["ParentPathToday"] == ("<unlinked 0x70c>" if r["ParentOID"] == "0x70c" else "labW/d3/b") for r in rows)
+    assert [r["FileRef"] for r in rows[:3]] == ["0x70c:0x2", "0x70c:0x3", "0x70c:0x4"]            # the three files
 
 
 def test_f1210b_pathtoday_unpaired_rename_has_no_path():
@@ -618,7 +666,9 @@ def test_f1210b_pathtoday_unpaired_rename_has_no_path():
     img = _img("step1/win10refsmini.raw")
     rc, out, err = _run(img, "mlog", "--csv", "-")
     r = [r for r in csv.DictReader(io.StringIO(out)) if r["DerivedAction"] == "RENAME"]
-    assert [(x["PathToday"], x["ParentPathToday"], x["Name"]) for x in r] == [("", "", "cia")], r
+    # 1.15.0: the old name `cia`, with no new name (no record pairs the two names on a 3.4 log)
+    assert [(x["FileName"], x["NewFileName"], x["NewParentOID"]) for x in r] == [("cia", "", "")], r
+    assert "PathToday" not in r[0]
 
 
 def test_f1210b_review_tool_texts():

@@ -25,7 +25,7 @@ The first two bytes of a row's key name the row's type. A user directory's tree 
 | Row type | What it is |
 |----------|------------|
 | 0x10 | The directory's **own row**: its `$STANDARD_INFORMATION` and its own attributes |
-| 0x20 | The [FileId reverse index](../structures/reverse_index.md): a FileId mapped to a name or to a home directory |
+| 0x20 | The [reverse index](../structures/reverse_index.md): a file ordinal mapped to a name or to a home directory |
 | 0x30 | A [directory entry](../structures/directory_entries.md), one per child name. When the row embeds the file's record (key flags 0x01), its value **is** the file's record |
 | 0x40 | A **backing record**: the record of a file split out of its name row by a move or a hard link (key flags 0x02 in the name row), kept in the file's home directory |
 

@@ -3,225 +3,230 @@
 ==============================================================================
 ReFS Super-Timeline — wininsiderrefs8gtest2.raw
 ==============================================================================
-  Sources merged: USN=0  MLog=1982  $SI-MACB=3576  (sorted by time; rows are not joined across sources:
-                  a file is listed under its HOME directory's OID in $SI and USN -- the
-                  FileRef high half, kept after a move or hard link -- and an MLog row under
-                  the first user table its records change; the OID column never names the file)
+  Sources merged: USN=0  MLog=4464  $SI-MACB=3576  (sorted by time; rows are not joined across sources:
+                  the third column is the row's FileRef -- its home directory's OID and its
+                  file ordinal, kept after a move or hard link -- or, for an MLog row that
+                  names no one file, `t` and the first user table its records change)
   NOTE: USN Journal: Inactive — timeline is $SI + MLog only.
-  Caveat: USN and $SI carry exact FILETIMEs. MLog has NO wall-clock time — an MLog row's time is
-          the latest time its log payload's records carry (a payload can merge up to 15 redo
-          blocks, whose own times can differ), or, for a rename or delete that embeds none, the
-          time of the next log record's $SI update of the same object. MLog times that predate the
-          volume are undated + marked.
+  Caveat: USN and $SI carry exact FILETIMEs. MLog has NO wall-clock time — an MLog row is one
+          operation (`mlog --parse`), and its time is the latest time its own records carry (a name
+          change or a table move: the time of the updates that follow it; a deletion: none). A row
+          with no time, or whose time is behind or ahead of the log's order of times, is placed by
+          the log's order and shows the two times around it. An MLog time earlier than the volume's
+          creation is shown and marked: it is what the records carry, not the moment of the change.
           An $SI Accessed event exists only while last-access updating was on.
-          An MLog row's event is DERIVED from its records (`mlog --info`). A $SI or
-          MLog row shows the live tree's path TODAY (PathToday), not the path at the event; a USN row,
-          and an MLog row with no path today (a rename or move, or a row that changes only system
-          tables), the name its record carries (its path at the event is not read).
-  57 MLog row(s) are left out: their log payloads carry no embedded time (an undated payload cannot
-  be placed on a timeline; `mlog --parse` lists it).
+          An MLog row's event is DERIVED from its records (`mlog --info`). Each row gives a name
+          (FileName) and the path TODAY of the directory that holds it (ParentPathToday, with
+          ParentOID), shown as `directory → name`: a $SI row's file and its directory now; a USN or
+          MLog row the name its records carry and the directory they name, as that directory is
+          today. Whether the name is still there is not checked; the path at the event is not read.
+  1432 MLog row(s) are placed by the log's order, each after the last MLog row before it whose time
+  is in the log's order (before the next such row when none comes before it): 1121 have no time, 311
+  carry a time behind the log's order and 0 a time ahead of it. Each keeps the time its records
+  carry in Timestamp and gives the two times around it (TimeBefore, TimeAfter), which are read from
+  other rows and are not a proof of an interval.
 ------------------------------------------------------------------------------
-  Timestamp (UTC)               Src    OID         Path today / name           Event
+  Timestamp (UTC)               Src    FileRef/table   Directory today → name      Event
   ----------------------------------------------------------------------------
-  2021-05-18T07:16:04.9990009Z  $SI    0x76f       testintegrity/elvis_dir_…   Created
-  2021-06-01T19:58:21.1525863Z  $SI    0x710       testspecials/dir_oscar_2…   Created
-  2021-06-01T19:58:21.1525863Z  $SI    0x710       testspecials/dir_oscar_2…   Modified
-  2021-06-01T19:58:21.1525863Z  $SI    0x710       testspecials/dir_oscar_2…   Accessed
-  2021-09-26T07:16:24.5409194Z  $SI    0x778       testintegrity/elvis_dir_…   Created
-  2021-09-29T07:16:41.2004512Z  $SI    0x76f       testintegrity/elvis_dir_…   Created
-  2021-10-04T07:16:49.6636174Z  $SI    0x784       testintegrity/elvis_dir_…   Created
-  2021-10-04T07:16:49.6636174Z  $SI    0x784       testintegrity/elvis_dir_…   Modified
-  2021-10-04T07:16:49.6636174Z  $SI    0x784       testintegrity/elvis_dir_…   Accessed
-  2021-10-14T07:17:10.8947266Z  $SI    0x773       testintegrity/elvis_dir_…   Created
-  2021-10-14T07:17:10.8947266Z  $SI    0x773       testintegrity/elvis_dir_…   Modified
-  2021-10-14T07:17:10.8947266Z  $SI    0x773       testintegrity/elvis_dir_…   Accessed
-  2021-10-15T07:17:19.9400574Z  $SI    0x76f       testintegrity/xbpt_confi…   Created
-  2021-10-15T07:17:19.9400574Z  $SI    0x76f       testintegrity/xbpt_confi…   Modified
-  2021-10-15T07:17:19.9400574Z  $SI    0x76f       testintegrity/xbpt_confi…   Accessed
-  2021-10-19T07:16:21.7425212Z  $SI    0x77d       testintegrity/elvis_dir_…   Modified
-  2021-10-19T07:16:21.7425212Z  $SI    0x770       testintegrity/elvis_dir_…   Created
-  2021-10-19T07:16:21.7425212Z  $SI    0x770       testintegrity/elvis_dir_…   Modified
-  2021-10-19T07:16:21.7425212Z  $SI    0x770       testintegrity/elvis_dir_…   Accessed
-  2022-02-07T07:16:33.0361865Z  $SI    0x78f       testintegrity/elvis_dir_…   Modified
-  2022-02-07T07:16:33.0361865Z  $SI    0x790       testintegrity/elvis_dir_…   Modified
-  2022-02-07T07:16:33.0361865Z  $SI    0x77d       testintegrity/elvis_dir_…   Created
-  2022-02-07T07:16:33.0361865Z  $SI    0x77d       testintegrity/elvis_dir_…   Modified
-  2022-02-07T07:16:33.0361865Z  $SI    0x77d       testintegrity/elvis_dir_…   Accessed
-  2022-02-12T07:16:16.9171874Z  $SI    0x76f       testintegrity/xbpt_yanke…   Created
-  2022-02-12T07:16:16.9171874Z  $SI    0x76f       testintegrity/xbpt_yanke…   Modified
-  2022-02-12T07:16:16.9171874Z  $SI    0x76f       testintegrity/xbpt_yanke…   Accessed
-  2022-02-28T07:17:26.7141564Z  $SI    0x774       testintegrity/elvis_dir_…   Created
-  2022-02-28T07:17:26.7141564Z  $SI    0x774       testintegrity/elvis_dir_…   Modified
-  2022-02-28T07:17:26.7141564Z  $SI    0x774       testintegrity/elvis_dir_…   Accessed
-  2022-03-06T07:16:22.2090777Z  $SI    0x774       testintegrity/elvis_dir_…   Created
-  2022-03-06T07:16:22.2090777Z  $SI    0x774       testintegrity/elvis_dir_…   Modified
-  2022-03-06T07:16:22.2090777Z  $SI    0x774       testintegrity/elvis_dir_…   Accessed
-  2022-04-19T07:16:47.0726903Z  $SI    0x771       testintegrity/elvis_dir_…   Created
-  2022-04-19T07:16:47.0726903Z  $SI    0x771       testintegrity/elvis_dir_…   Modified
-  2022-04-19T07:16:47.0726903Z  $SI    0x771       testintegrity/elvis_dir_…   Accessed
-  2022-05-20T07:16:16.7264974Z  $SI    0x77e       testintegrity/elvis_dir_…   Created
-  2022-05-20T07:16:16.7264974Z  $SI    0x77e       testintegrity/elvis_dir_…   Modified
-  2022-05-20T07:16:16.7264974Z  $SI    0x77e       testintegrity/elvis_dir_…   Accessed
-  2022-05-31T07:17:29.8718970Z  $SI    0x784       testintegrity/elvis_dir_…   Created
-  2022-05-31T07:17:29.8718970Z  $SI    0x784       testintegrity/elvis_dir_…   Modified
-  2022-05-31T07:17:29.8718970Z  $SI    0x784       testintegrity/elvis_dir_…   Accessed
-  2022-06-11T07:16:28.0969336Z  $SI    0x77c       testintegrity/elvis_dir_…   Created
-  2022-06-17T07:16:38.2016426Z  $SI    0x77e       testintegrity/elvis_dir_…   Created
-  2022-06-17T07:16:38.2016426Z  $SI    0x77e       testintegrity/elvis_dir_…   Modified
-  2022-06-17T07:16:38.2016426Z  $SI    0x77e       testintegrity/elvis_dir_…   Accessed
-  2022-08-02T07:16:28.1705690Z  $SI    0x770       testintegrity/elvis_dir_…   Created
-  2022-12-26T07:16:15.5489447Z  $SI    0x774       testintegrity/elvis_dir_…   Created
-  2022-12-26T07:16:15.5489447Z  $SI    0x774       testintegrity/elvis_dir_…   Modified
-  2022-12-26T07:16:15.5489447Z  $SI    0x774       testintegrity/elvis_dir_…   Accessed
-  2023-06-05T19:57:51.0855466Z  $SI    0x703       testspecials/dir_record_…   Created
-  2023-08-26T07:16:12.5023383Z  $SI    0x778       testintegrity/elvis_dir_…   Created
-  2023-08-26T07:16:12.5023383Z  $SI    0x778       testintegrity/elvis_dir_…   Modified
-  2023-08-26T07:16:12.5023383Z  $SI    0x778       testintegrity/elvis_dir_…   Accessed
-  2023-09-14T19:58:48.8959121Z  $SI    0x727       testspecials/dir_config_…   Created
-  2023-09-14T19:58:48.8959121Z  $SI    0x727       testspecials/dir_config_…   Modified
-  2023-09-14T19:58:48.8959121Z  $SI    0x727       testspecials/dir_config_…   Accessed
-  2023-10-15T07:17:00.9306544Z  $SI    0x770       testintegrity/elvis_dir_…   Created
-  2023-10-15T07:17:00.9306544Z  $SI    0x770       testintegrity/elvis_dir_…   Modified
-  2023-10-15T07:17:00.9306544Z  $SI    0x770       testintegrity/elvis_dir_…   Accessed
-  2023-11-21T07:17:13.8768248Z  $SI    0x770       testintegrity/elvis_dir_…   Created
-  2023-11-21T07:17:13.8768248Z  $SI    0x770       testintegrity/elvis_dir_…   Modified
-  2023-11-21T07:17:13.8768248Z  $SI    0x770       testintegrity/elvis_dir_…   Accessed
-  2023-11-27T07:16:30.1657183Z  $SI    0x771       testintegrity/elvis_dir_…   Created
-  2023-11-27T07:16:30.1657183Z  $SI    0x771       testintegrity/elvis_dir_…   Modified
-  2023-11-27T07:16:30.1657183Z  $SI    0x771       testintegrity/elvis_dir_…   Accessed
-  2024-01-13T07:17:04.4473965Z  $SI    0x77d       testintegrity/elvis_dir_…   Created
-  2024-01-13T07:17:04.4473965Z  $SI    0x77d       testintegrity/elvis_dir_…   Modified
-  2024-01-13T07:17:04.4473965Z  $SI    0x77d       testintegrity/elvis_dir_…   Accessed
-  2024-04-02T07:16:32.8669648Z  $SI    0x773       testintegrity/xbpt_india…   Created
-  2024-04-02T07:16:32.8669648Z  $SI    0x773       testintegrity/xbpt_india…   Modified
-  2024-04-02T07:16:32.8669648Z  $SI    0x773       testintegrity/xbpt_india…   Accessed
-  2024-04-04T07:17:02.6780853Z  $SI    0x771       testintegrity/elvis_dir_…   Created
-  2024-05-06T07:17:31.2960857Z  $SI    0x76f       testintegrity/elvis_dir_…   Created
-  2024-05-06T07:17:31.2960857Z  $SI    0x76f       testintegrity/elvis_dir_…   Modified
-  2024-05-06T07:17:31.2960857Z  $SI    0x76f       testintegrity/elvis_dir_…   Accessed
-  2024-06-07T07:17:11.2423573Z  $SI    0x77f       testintegrity/elvis_dir_…   Created
-  2024-06-07T07:17:11.2423573Z  $SI    0x77f       testintegrity/elvis_dir_…   Modified
-  2024-06-07T07:17:11.2423573Z  $SI    0x77f       testintegrity/elvis_dir_…   Accessed
-  2024-08-03T07:17:33.0580290Z  $SI    0x79e       testintegrity/elvis_dir_…   Created
-  2024-08-03T07:17:33.0580290Z  $SI    0x79e       testintegrity/elvis_dir_…   Modified
-  2024-08-03T07:17:33.0580290Z  $SI    0x79e       testintegrity/elvis_dir_…   Accessed
-  2024-10-12T19:57:49.7356276Z  $SI    0x702       testspecials/dir_record_…   Created
-  2024-10-12T19:57:49.7356276Z  $SI    0x702       testspecials/hardlink_wh…   Created
-  2024-10-12T19:57:49.7356276Z  $SI    0x702       testspecials/temp_record…   Created
-  2024-10-16T07:17:27.5521698Z  $SI    0x774       testintegrity/elvis_dir_…   Created
-  2024-10-16T19:59:02.0629892Z  $SI    0x702       testspecials/dir_config_…   Created
-  2024-10-16T19:59:02.0629892Z  $SI    0x702       testspecials/dir_oscar_2…   Created
-  2024-10-16T19:59:02.0629892Z  $SI    0x702       testspecials/dir_oscar_2…   Created
-  2024-10-16T19:59:02.0629892Z  $SI    0x702       testspecials/dir_record_…   Created
-  2024-10-16T19:59:02.0629892Z  $SI    0x702       testspecials/dir_record_…   Created
-  2024-10-16T19:59:02.0629892Z  $SI    0x702       testspecials/dir_record_…   Created
-  2024-10-16T19:59:02.0629892Z  $SI    0x702       testspecials/hardlink_qu…   Created
-  2024-11-23T07:17:31.6060620Z  $SI    0x785       testintegrity/elvis_dir_…   Created
-  2024-11-23T07:17:31.6060620Z  $SI    0x785       testintegrity/elvis_dir_…   Modified
-  2024-11-23T07:17:31.6060620Z  $SI    0x785       testintegrity/elvis_dir_…   Accessed
-  2024-12-01T19:59:05.6175585Z  $SI    0x724       testspecials/dir_record_…   Created
-  2024-12-01T19:59:05.6175585Z  $SI    0x724       testspecials/dir_record_…   Modified
-  2024-12-01T19:59:05.6175585Z  $SI    0x724       testspecials/dir_record_…   Accessed
-  2024-12-01T19:59:05.6175585Z  $SI    0x724       testspecials/dir_record_…   Created
-  2024-12-01T19:59:05.6175585Z  $SI    0x724       testspecials/dir_record_…   Modified
-  2024-12-01T19:59:05.6175585Z  $SI    0x724       testspecials/dir_record_…   Accessed
-  2024-12-01T19:59:05.6175585Z  $SI    0x724       testspecials/dir_record_…   Created
-  2024-12-01T19:59:05.6175585Z  $SI    0x724       testspecials/dir_record_…   Modified
-  2024-12-01T19:59:05.6175585Z  $SI    0x724       testspecials/dir_record_…   Accessed
-  2024-12-12T07:16:57.7860609Z  $SI    0x770       testintegrity/elvis_dir_…   Created
-  2025-02-09T07:17:09.6819863Z  $SI    0x77c       testintegrity/elvis_dir_…   Created
-  2025-02-23T07:17:23.7743638Z  $SI    0x773       testintegrity/elvis_dir_…   Created
-  2025-02-23T07:17:23.7743638Z  $SI    0x773       testintegrity/elvis_dir_…   Modified
-  2025-02-23T07:17:23.7743638Z  $SI    0x773       testintegrity/elvis_dir_…   Accessed
-  2025-03-31T07:17:11.8319740Z  $SI    0x773       testintegrity/elvis_dir_…   Created
-  2025-03-31T07:17:11.8319740Z  $SI    0x773       testintegrity/elvis_dir_…   Modified
-  2025-03-31T07:17:11.8319740Z  $SI    0x773       testintegrity/elvis_dir_…   Accessed
-  2025-04-01T07:16:26.2947244Z  $SI    0x79d       testintegrity/elvis_dir_…   Modified
-  2025-04-01T07:16:26.2947244Z  $SI    0x77e       testintegrity/elvis_dir_…   Created
-  2025-04-02T07:16:24.8031332Z  $SI    0x782       testintegrity/elvis_dir_…   Created
-  2025-04-08T07:17:35.0852677Z  $SI    0x78e       testintegrity/elvis_dir_…   Created
-  2025-04-08T07:17:35.0852677Z  $SI    0x78e       testintegrity/elvis_dir_…   Modified
-  2025-04-08T07:17:35.0852677Z  $SI    0x78e       testintegrity/elvis_dir_…   Accessed
-  2025-04-19T07:17:09.2149813Z  $SI    0x784       testintegrity/elvis_dir_…   Created
-  2025-04-19T07:17:09.2149813Z  $SI    0x784       testintegrity/elvis_dir_…   Modified
-  2025-04-19T07:17:09.2149813Z  $SI    0x784       testintegrity/elvis_dir_…   Accessed
-  2025-05-12T07:17:04.3504532Z  $SI    0x775       testintegrity/elvis_dir_…   Created
-  2025-06-06T07:17:11.5639166Z  $SI    0x76f       testintegrity/xbpt_index…   Created
-  2025-06-06T07:17:11.5639166Z  $SI    0x76f       testintegrity/xbpt_index…   Modified
-  2025-06-06T07:17:11.5639166Z  $SI    0x76f       testintegrity/xbpt_index…   Accessed
-  2025-06-11T07:16:10.1388255Z  $SI    0x771       testintegrity/elvis_dir_…   Created
-  2025-06-11T07:16:10.1388255Z  $SI    0x771       testintegrity/elvis_dir_…   Modified
-  2025-06-11T07:16:10.1388255Z  $SI    0x771       testintegrity/elvis_dir_…   Accessed
-  2025-07-16T07:17:35.7846153Z  $SI    0x77d       testintegrity/elvis_dir_…   Created
-  2025-07-16T07:17:35.7846153Z  $SI    0x77d       testintegrity/elvis_dir_…   Modified
-  2025-07-16T07:17:35.7846153Z  $SI    0x77d       testintegrity/elvis_dir_…   Accessed
-  2025-08-11T07:17:32.2206252Z  $SI    0x76f       testintegrity/xbpt_india…   Created
-  2025-08-11T07:17:32.2206252Z  $SI    0x76f       testintegrity/xbpt_india…   Modified
-  2025-08-11T07:17:32.2206252Z  $SI    0x76f       testintegrity/xbpt_india…   Accessed
-  2025-09-04T07:16:57.5507155Z  $SI    0x784       testintegrity/elvis_dir_…   Created
-  2025-09-04T07:16:57.5507155Z  $SI    0x784       testintegrity/elvis_dir_…   Modified
-  2025-09-04T07:16:57.5507155Z  $SI    0x784       testintegrity/elvis_dir_…   Accessed
-  2025-11-04T19:59:09.3311001Z  $SI    0x715       testspecials/dir_record_…   Created
-  2025-11-04T19:59:09.3311001Z  $SI    0x715       testspecials/dir_record_…   Modified
-  2025-11-04T19:59:09.3311001Z  $SI    0x715       testspecials/dir_record_…   Accessed
-  2025-11-05T07:16:31.4941888Z  $SI    0x76f       testintegrity/xbpt_foxtr…   Created
-  2025-12-01T07:17:11.3472066Z  $SI    0x784       testintegrity/elvis_dir_…   Created
-  2025-12-01T07:17:11.3472066Z  $SI    0x784       testintegrity/elvis_dir_…   Modified
-  2025-12-01T07:17:11.3472066Z  $SI    0x784       testintegrity/elvis_dir_…   Accessed
-  2025-12-30T07:17:16.4645071Z  $SI    0x77e       testintegrity/elvis_dir_…   Created
-  2025-12-30T07:17:16.4645071Z  $SI    0x77e       testintegrity/elvis_dir_…   Modified
-  2025-12-30T07:17:16.4645071Z  $SI    0x77e       testintegrity/elvis_dir_…   Accessed
-  2026-01-01T07:16:17.1671215Z  $SI    0x778       testintegrity/elvis_dir_…   Created
-  2026-01-01T19:57:30.3178321Z  $SI    0x71a       testspecials/dir_config_…   Modified
-  2026-01-01T19:57:30.3178321Z  $SI    0x708       testspecials/dir_gamma_6…   Created
-  2026-01-01T19:57:30.3178321Z  $SI    0x708       testspecials/dir_oscar_7…   Created
-  2026-01-01T19:57:30.3178321Z  $SI    0x708       testspecials/dir_record_…   Created
-  2026-01-01T19:57:30.3178321Z  $SI    0x708       testspecials/dir_record_…   Created
-  2026-01-27T19:59:19.3924577Z  $SI    0x703       testspecials/dir_record_…   Created
-  2026-01-27T19:59:19.3924577Z  $SI    0x703       testspecials/dir_record_…   Modified
-  2026-01-27T19:59:19.3924577Z  $SI    0x703       testspecials/dir_record_…   Accessed
-  2026-01-27T19:59:19.3924577Z  $SI    0x703       testspecials/dir_record_…   Created
-  2026-01-27T19:59:19.3924577Z  $SI    0x703       testspecials/dir_record_…   Modified
-  2026-01-27T19:59:19.3924577Z  $SI    0x703       testspecials/dir_record_…   Accessed
-  2026-02-23T07:17:05.2859306Z  $SI    0x773       testintegrity/elvis_dir_…   Created
-  2026-03-01T07:16:07.6076372Z  $SI    0x771       testintegrity/elvis_dir_…   Created
-  2026-03-01T07:16:07.6076372Z  $SI    0x771       testintegrity/elvis_dir_…   Modified
-  2026-03-01T07:16:07.6076372Z  $SI    0x771       testintegrity/elvis_dir_…   Accessed
-  2026-05-19T19:56:47.3896445Z  MLog   —                                       MODIFY (derived)
-  2026-05-19T19:56:47.3896445Z  MLog   —                                       MODIFY (derived)
-  2026-05-19T19:56:47.3913860Z  MLog   0x600       .                           DATA_OR_REPARSE_WRITE (derived)
-  2026-05-19T19:56:47.3928478Z  MLog   0x600       .                           DATA_OR_REPARSE_WRITE (derived)
-  2026-05-19T19:56:47.3928478Z  MLog   0x600       .                           DATA_OR_REPARSE_WRITE (derived)
-  2026-05-19T19:56:47.6680427Z  $SI    0x701       System Volume Information   Created
-  2026-05-19T19:56:47.6680427Z  $SI    0x701       System Volume Information   Modified
-  2026-05-19T19:56:47.6680427Z  $SI    0x701       System Volume Information   Metadata-Changed
-  2026-05-19T19:56:47.6680427Z  $SI    0x701       System Volume Information   Accessed
-  2026-05-19T19:56:47.6680427Z  $SI    0x701       System Volume Informatio…   Created
-  2026-05-19T19:56:47.6680427Z  MLog   0x701       System Volume Information   CREATE (derived)
-  2026-05-19T19:56:47.6680427Z  MLog   0x701       System Volume Informatio…   CREATE (derived)
-  2026-05-19T19:56:47.6715199Z  $SI    0x701       System Volume Informatio…   Modified
-  2026-05-19T19:56:47.6715199Z  $SI    0x701       System Volume Informatio…   Metadata-Changed
-  2026-05-19T19:56:47.6715199Z  $SI    0x701       System Volume Informatio…   Accessed
-  2026-05-19T19:56:47.6715199Z  MLog   0x701       System Volume Information   DATA_OR_REPARSE_WRITE (derived)
-  2026-05-19T19:57:27.8368767Z  $SI    0x702       testspecials                Created
-  2026-05-19T19:57:27.8368767Z  MLog   0x702       testspecials                CREATE (derived)
-  2026-05-19T19:57:27.8368767Z  MLog   0x600       .                           MODIFY (derived)
-  2026-05-19T19:57:27.8977735Z  $SI    0x702       testspecials/archive_alp…   Created
-  2026-05-19T19:57:27.8977735Z  MLog   0x702       testspecials/archive_alp…   CREATE (derived)
-  2026-05-19T19:57:27.9236006Z  $SI    0x707       testspecials/dir_record_…   Modified
-  2026-05-19T19:57:27.9236006Z  $SI    0x707       testspecials/dir_record_…   Metadata-Changed
-  2026-05-19T19:57:27.9236006Z  MLog   0x702       testspecials                STREAM_UPD (derived)
-  2026-05-19T19:57:27.9430160Z  $SI    0x702       testspecials/dir_gamma_6…   Created
-  2026-05-19T19:57:27.9430160Z  $SI    0x702       testspecials/dir_record_…   Created
-  2026-05-19T19:57:27.9430160Z  $SI    0x702       testspecials/mike_mike_6…   Created
-  2026-05-19T19:57:27.9430160Z  MLog   0x702       testspecials/mike_mike_6…   CREATE (derived)
-  2026-05-19T19:57:27.9551930Z  $SI    0x702       testspecials/dir_record_…   Created
-  2026-05-19T19:57:27.9551930Z  MLog   0x702       testspecials/temp_record…   CREATE (derived)
-  2026-05-19T19:57:27.9566489Z  MLog   0x702       testspecials                STREAM_UPD (derived)
-  2026-05-19T19:57:27.9952214Z  $SI    0x702       testspecials/dir_config_…   Created
-  2026-05-19T19:57:27.9952214Z  $SI    0x702       testspecials/dir_record_…   Created
-  2026-05-19T19:57:27.9952214Z  $SI    0x702       testspecials/dir_record_…   Created
-  2026-05-19T19:57:27.9952214Z  $SI    0x702       testspecials/temp_draft_…   Created
-  2026-05-19T19:57:27.9952214Z  MLog   0x702       testspecials/temp_draft_…   CREATE (derived)
+  2021-05-18T07:16:04.9990009Z  $SI    0x76f:0x3       testintegrity/elvis_dir_…   Created
+  2021-06-01T19:58:21.1525863Z  $SI    0x710:0x4       testspecials/dir_oscar_2…   Created
+  2021-06-01T19:58:21.1525863Z  $SI    0x710:0x4       testspecials/dir_oscar_2…   Modified
+  2021-06-01T19:58:21.1525863Z  $SI    0x710:0x4       testspecials/dir_oscar_2…   Accessed
+  2021-09-26T07:16:24.5409194Z  $SI    0x778:0x5       testintegrity/elvis_dir_…   Created
+  2021-09-29T07:16:41.2004512Z  $SI    0x76f:0xc       testintegrity/elvis_dir_…   Created
+  2021-10-04T07:16:49.6636174Z  $SI    0x784:0x8       testintegrity/elvis_dir_…   Created
+  2021-10-04T07:16:49.6636174Z  $SI    0x784:0x8       testintegrity/elvis_dir_…   Modified
+  2021-10-04T07:16:49.6636174Z  $SI    0x784:0x8       testintegrity/elvis_dir_…   Accessed
+  2021-10-14T07:17:10.8947266Z  $SI    0x773:0x14      testintegrity/elvis_dir_…   Created
+  2021-10-14T07:17:10.8947266Z  $SI    0x773:0x14      testintegrity/elvis_dir_…   Modified
+  2021-10-14T07:17:10.8947266Z  $SI    0x773:0x14      testintegrity/elvis_dir_…   Accessed
+  2021-10-15T07:17:19.9400574Z  $SI    0x76f:0x21      testintegrity → xbpt_con…   Created
+  2021-10-15T07:17:19.9400574Z  $SI    0x76f:0x21      testintegrity → xbpt_con…   Modified
+  2021-10-15T07:17:19.9400574Z  $SI    0x76f:0x21      testintegrity → xbpt_con…   Accessed
+  2021-10-19T07:16:21.7425212Z  $SI    0x77d:0x19      testintegrity/elvis_dir_…   Modified
+  2021-10-19T07:16:21.7425212Z  $SI    0x770:0x5       testintegrity/elvis_dir_…   Created
+  2021-10-19T07:16:21.7425212Z  $SI    0x770:0x5       testintegrity/elvis_dir_…   Modified
+  2021-10-19T07:16:21.7425212Z  $SI    0x770:0x5       testintegrity/elvis_dir_…   Accessed
+  2022-02-07T07:16:33.0361865Z  $SI    0x78f:0x8       testintegrity/elvis_dir_…   Modified
+  2022-02-07T07:16:33.0361865Z  $SI    0x790:0xb       testintegrity/elvis_dir_…   Modified
+  2022-02-07T07:16:33.0361865Z  $SI    0x77d:0x8       testintegrity/elvis_dir_…   Created
+  2022-02-07T07:16:33.0361865Z  $SI    0x77d:0x8       testintegrity/elvis_dir_…   Modified
+  2022-02-07T07:16:33.0361865Z  $SI    0x77d:0x8       testintegrity/elvis_dir_…   Accessed
+  2022-02-12T07:16:16.9171874Z  $SI    0x76f:0xa       testintegrity → xbpt_yan…   Created
+  2022-02-12T07:16:16.9171874Z  $SI    0x76f:0xa       testintegrity → xbpt_yan…   Modified
+  2022-02-12T07:16:16.9171874Z  $SI    0x76f:0xa       testintegrity → xbpt_yan…   Accessed
+  2022-02-28T07:17:26.7141564Z  $SI    0x774:0x12      testintegrity/elvis_dir_…   Created
+  2022-02-28T07:17:26.7141564Z  $SI    0x774:0x12      testintegrity/elvis_dir_…   Modified
+  2022-02-28T07:17:26.7141564Z  $SI    0x774:0x12      testintegrity/elvis_dir_…   Accessed
+  2022-03-06T07:16:22.2090777Z  $SI    0x774:0x5       testintegrity/elvis_dir_…   Created
+  2022-03-06T07:16:22.2090777Z  $SI    0x774:0x5       testintegrity/elvis_dir_…   Modified
+  2022-03-06T07:16:22.2090777Z  $SI    0x774:0x5       testintegrity/elvis_dir_…   Accessed
+  2022-04-19T07:16:47.0726903Z  $SI    0x771:0x15      testintegrity/elvis_dir_…   Created
+  2022-04-19T07:16:47.0726903Z  $SI    0x771:0x15      testintegrity/elvis_dir_…   Modified
+  2022-04-19T07:16:47.0726903Z  $SI    0x771:0x15      testintegrity/elvis_dir_…   Accessed
+  2022-05-20T07:16:16.7264974Z  $SI    0x77e:0x5       testintegrity/elvis_dir_…   Created
+  2022-05-20T07:16:16.7264974Z  $SI    0x77e:0x5       testintegrity/elvis_dir_…   Modified
+  2022-05-20T07:16:16.7264974Z  $SI    0x77e:0x5       testintegrity/elvis_dir_…   Accessed
+  2022-05-31T07:17:29.8718970Z  $SI    0x784:0x15      testintegrity/elvis_dir_…   Created
+  2022-05-31T07:17:29.8718970Z  $SI    0x784:0x15      testintegrity/elvis_dir_…   Modified
+  2022-05-31T07:17:29.8718970Z  $SI    0x784:0x15      testintegrity/elvis_dir_…   Accessed
+  2022-06-11T07:16:28.0969336Z  $SI    0x77c:0x4       testintegrity/elvis_dir_…   Created
+  2022-06-17T07:16:38.2016426Z  $SI    0x77e:0x6       testintegrity/elvis_dir_…   Created
+  2022-06-17T07:16:38.2016426Z  $SI    0x77e:0x6       testintegrity/elvis_dir_…   Modified
+  2022-06-17T07:16:38.2016426Z  $SI    0x77e:0x6       testintegrity/elvis_dir_…   Accessed
+  2022-08-02T07:16:28.1705690Z  $SI    0x770:0x8       testintegrity/elvis_dir_…   Created
+  2022-12-26T07:16:15.5489447Z  $SI    0x774:0x4       testintegrity/elvis_dir_…   Created
+  2022-12-26T07:16:15.5489447Z  $SI    0x774:0x4       testintegrity/elvis_dir_…   Modified
+  2022-12-26T07:16:15.5489447Z  $SI    0x774:0x4       testintegrity/elvis_dir_…   Accessed
+  2023-06-05T19:57:51.0855466Z  $SI    0x703:0x4       testspecials/dir_record_…   Created
+  2023-08-26T07:16:12.5023383Z  $SI    0x778:0x3       testintegrity/elvis_dir_…   Created
+  2023-08-26T07:16:12.5023383Z  $SI    0x778:0x3       testintegrity/elvis_dir_…   Modified
+  2023-08-26T07:16:12.5023383Z  $SI    0x778:0x3       testintegrity/elvis_dir_…   Accessed
+  2023-09-14T19:58:48.8959121Z  $SI    0x727:0x3       testspecials/dir_config_…   Created
+  2023-09-14T19:58:48.8959121Z  $SI    0x727:0x3       testspecials/dir_config_…   Modified
+  2023-09-14T19:58:48.8959121Z  $SI    0x727:0x3       testspecials/dir_config_…   Accessed
+  2023-10-15T07:17:00.9306544Z  $SI    0x770:0xf       testintegrity/elvis_dir_…   Created
+  2023-10-15T07:17:00.9306544Z  $SI    0x770:0xf       testintegrity/elvis_dir_…   Modified
+  2023-10-15T07:17:00.9306544Z  $SI    0x770:0xf       testintegrity/elvis_dir_…   Accessed
+  2023-11-21T07:17:13.8768248Z  $SI    0x770:0x6       testintegrity/elvis_dir_…   Created
+  2023-11-21T07:17:13.8768248Z  $SI    0x770:0x6       testintegrity/elvis_dir_…   Modified
+  2023-11-21T07:17:13.8768248Z  $SI    0x770:0x6       testintegrity/elvis_dir_…   Accessed
+  2023-11-27T07:16:30.1657183Z  $SI    0x771:0x19      testintegrity/elvis_dir_…   Created
+  2023-11-27T07:16:30.1657183Z  $SI    0x771:0x19      testintegrity/elvis_dir_…   Modified
+  2023-11-27T07:16:30.1657183Z  $SI    0x771:0x19      testintegrity/elvis_dir_…   Accessed
+  2024-01-13T07:17:04.4473965Z  $SI    0x77d:0xe       testintegrity/elvis_dir_…   Created
+  2024-01-13T07:17:04.4473965Z  $SI    0x77d:0xe       testintegrity/elvis_dir_…   Modified
+  2024-01-13T07:17:04.4473965Z  $SI    0x77d:0xe       testintegrity/elvis_dir_…   Accessed
+  2024-04-02T07:16:32.8669648Z  $SI    0x773:0x6       testintegrity → xbpt_ind…   Created
+  2024-04-02T07:16:32.8669648Z  $SI    0x773:0x6       testintegrity → xbpt_ind…   Modified
+  2024-04-02T07:16:32.8669648Z  $SI    0x773:0x6       testintegrity → xbpt_ind…   Accessed
+  2024-04-04T07:17:02.6780853Z  $SI    0x771:0x1a      testintegrity/elvis_dir_…   Created
+  2024-05-06T07:17:31.2960857Z  $SI    0x76f:0x6       testintegrity/elvis_dir_…   Created
+  2024-05-06T07:17:31.2960857Z  $SI    0x76f:0x6       testintegrity/elvis_dir_…   Modified
+  2024-05-06T07:17:31.2960857Z  $SI    0x76f:0x6       testintegrity/elvis_dir_…   Accessed
+  2024-06-07T07:17:11.2423573Z  $SI    0x77f:0x3       testintegrity/elvis_dir_…   Created
+  2024-06-07T07:17:11.2423573Z  $SI    0x77f:0x3       testintegrity/elvis_dir_…   Modified
+  2024-06-07T07:17:11.2423573Z  $SI    0x77f:0x3       testintegrity/elvis_dir_…   Accessed
+  2024-08-03T07:17:33.0580290Z  $SI    0x79e:0x4       testintegrity/elvis_dir_…   Created
+  2024-08-03T07:17:33.0580290Z  $SI    0x79e:0x4       testintegrity/elvis_dir_…   Modified
+  2024-08-03T07:17:33.0580290Z  $SI    0x79e:0x4       testintegrity/elvis_dir_…   Accessed
+  2024-10-12T19:57:49.7356276Z  $SI    0x702:0x4       testspecials/dir_record_…   Created
+  2024-10-12T19:57:49.7356276Z  $SI    0x702:0x4       testspecials → hardlink_…   Created
+  2024-10-12T19:57:49.7356276Z  $SI    0x702:0x4       testspecials → temp_reco…   Created
+  2024-10-16T07:17:27.5521698Z  $SI    0x774:0xd       testintegrity/elvis_dir_…   Created
+  2024-10-16T19:59:02.0629892Z  $SI    0x702:0x4       testspecials/dir_config_…   Created
+  2024-10-16T19:59:02.0629892Z  $SI    0x702:0x4       testspecials/dir_oscar_2…   Created
+  2024-10-16T19:59:02.0629892Z  $SI    0x702:0x4       testspecials/dir_oscar_2…   Created
+  2024-10-16T19:59:02.0629892Z  $SI    0x702:0x4       testspecials/dir_record_…   Created
+  2024-10-16T19:59:02.0629892Z  $SI    0x702:0x4       testspecials/dir_record_…   Created
+  2024-10-16T19:59:02.0629892Z  $SI    0x702:0x4       testspecials/dir_record_…   Created
+  2024-10-16T19:59:02.0629892Z  $SI    0x702:0x4       testspecials → hardlink_…   Created
+  2024-11-23T07:17:31.6060620Z  $SI    0x785:0x2       testintegrity/elvis_dir_…   Created
+  2024-11-23T07:17:31.6060620Z  $SI    0x785:0x2       testintegrity/elvis_dir_…   Modified
+  2024-11-23T07:17:31.6060620Z  $SI    0x785:0x2       testintegrity/elvis_dir_…   Accessed
+  2024-12-01T19:59:05.6175585Z  $SI    0x724:0x3       testspecials/dir_record_…   Created
+  2024-12-01T19:59:05.6175585Z  $SI    0x724:0x3       testspecials/dir_record_…   Modified
+  2024-12-01T19:59:05.6175585Z  $SI    0x724:0x3       testspecials/dir_record_…   Accessed
+  2024-12-01T19:59:05.6175585Z  $SI    0x724:0x3       testspecials/dir_record_…   Created
+  2024-12-01T19:59:05.6175585Z  $SI    0x724:0x3       testspecials/dir_record_…   Modified
+  2024-12-01T19:59:05.6175585Z  $SI    0x724:0x3       testspecials/dir_record_…   Accessed
+  2024-12-01T19:59:05.6175585Z  $SI    0x724:0x3       testspecials/dir_record_…   Created
+  2024-12-01T19:59:05.6175585Z  $SI    0x724:0x3       testspecials/dir_record_…   Modified
+  2024-12-01T19:59:05.6175585Z  $SI    0x724:0x3       testspecials/dir_record_…   Accessed
+  2024-12-12T07:16:57.7860609Z  $SI    0x770:0x10      testintegrity/elvis_dir_…   Created
+  2025-02-09T07:17:09.6819863Z  $SI    0x77c:0xb       testintegrity/elvis_dir_…   Created
+  2025-02-23T07:17:23.7743638Z  $SI    0x773:0xb       testintegrity/elvis_dir_…   Created
+  2025-02-23T07:17:23.7743638Z  $SI    0x773:0xb       testintegrity/elvis_dir_…   Modified
+  2025-02-23T07:17:23.7743638Z  $SI    0x773:0xb       testintegrity/elvis_dir_…   Accessed
+  2025-03-31T07:17:11.8319740Z  $SI    0x773:0x11      testintegrity/elvis_dir_…   Created
+  2025-03-31T07:17:11.8319740Z  $SI    0x773:0x11      testintegrity/elvis_dir_…   Modified
+  2025-03-31T07:17:11.8319740Z  $SI    0x773:0x11      testintegrity/elvis_dir_…   Accessed
+  2025-04-01T07:16:26.2947244Z  $SI    0x79d:0x4       testintegrity/elvis_dir_…   Modified
+  2025-04-01T07:16:26.2947244Z  $SI    0x77e:0x3       testintegrity/elvis_dir_…   Created
+  2025-04-02T07:16:24.8031332Z  $SI    0x782:0x6       testintegrity/elvis_dir_…   Created
+  2025-04-08T07:17:35.0852677Z  $SI    0x78e:0xf       testintegrity/elvis_dir_…   Created
+  2025-04-08T07:17:35.0852677Z  $SI    0x78e:0xf       testintegrity/elvis_dir_…   Modified
+  2025-04-08T07:17:35.0852677Z  $SI    0x78e:0xf       testintegrity/elvis_dir_…   Accessed
+  2025-04-19T07:17:09.2149813Z  $SI    0x784:0x6       testintegrity/elvis_dir_…   Created
+  2025-04-19T07:17:09.2149813Z  $SI    0x784:0x6       testintegrity/elvis_dir_…   Modified
+  2025-04-19T07:17:09.2149813Z  $SI    0x784:0x6       testintegrity/elvis_dir_…   Accessed
+  2025-05-12T07:17:04.3504532Z  $SI    0x775:0x3       testintegrity/elvis_dir_…   Created
+  2025-06-06T07:17:11.5639166Z  $SI    0x76f:0x15      testintegrity → xbpt_ind…   Created
+  2025-06-06T07:17:11.5639166Z  $SI    0x76f:0x15      testintegrity → xbpt_ind…   Modified
+  2025-06-06T07:17:11.5639166Z  $SI    0x76f:0x15      testintegrity → xbpt_ind…   Accessed
+  2025-06-11T07:16:10.1388255Z  $SI    0x771:0x8       testintegrity/elvis_dir_…   Created
+  2025-06-11T07:16:10.1388255Z  $SI    0x771:0x8       testintegrity/elvis_dir_…   Modified
+  2025-06-11T07:16:10.1388255Z  $SI    0x771:0x8       testintegrity/elvis_dir_…   Accessed
+  2025-07-16T07:17:35.7846153Z  $SI    0x77d:0x1d      testintegrity/elvis_dir_…   Created
+  2025-07-16T07:17:35.7846153Z  $SI    0x77d:0x1d      testintegrity/elvis_dir_…   Modified
+  2025-07-16T07:17:35.7846153Z  $SI    0x77d:0x1d      testintegrity/elvis_dir_…   Accessed
+  2025-08-11T07:17:32.2206252Z  $SI    0x76f:0x18      testintegrity → xbpt_ind…   Created
+  2025-08-11T07:17:32.2206252Z  $SI    0x76f:0x18      testintegrity → xbpt_ind…   Modified
+  2025-08-11T07:17:32.2206252Z  $SI    0x76f:0x18      testintegrity → xbpt_ind…   Accessed
+  2025-09-04T07:16:57.5507155Z  $SI    0x784:0x9       testintegrity/elvis_dir_…   Created
+  2025-09-04T07:16:57.5507155Z  $SI    0x784:0x9       testintegrity/elvis_dir_…   Modified
+  2025-09-04T07:16:57.5507155Z  $SI    0x784:0x9       testintegrity/elvis_dir_…   Accessed
+  2025-11-04T19:59:09.3311001Z  $SI    0x715:0x2       testspecials/dir_record_…   Created
+  2025-11-04T19:59:09.3311001Z  $SI    0x715:0x2       testspecials/dir_record_…   Modified
+  2025-11-04T19:59:09.3311001Z  $SI    0x715:0x2       testspecials/dir_record_…   Accessed
+  2025-11-05T07:16:31.4941888Z  $SI    0x76f:0x11      testintegrity → xbpt_fox…   Created
+  2025-12-01T07:17:11.3472066Z  $SI    0x784:0x7       testintegrity/elvis_dir_…   Created
+  2025-12-01T07:17:11.3472066Z  $SI    0x784:0x7       testintegrity/elvis_dir_…   Modified
+  2025-12-01T07:17:11.3472066Z  $SI    0x784:0x7       testintegrity/elvis_dir_…   Accessed
+  2025-12-30T07:17:16.4645071Z  $SI    0x77e:0xd       testintegrity/elvis_dir_…   Created
+  2025-12-30T07:17:16.4645071Z  $SI    0x77e:0xd       testintegrity/elvis_dir_…   Modified
+  2025-12-30T07:17:16.4645071Z  $SI    0x77e:0xd       testintegrity/elvis_dir_…   Accessed
+  2026-01-01T07:16:17.1671215Z  $SI    0x778:0x2       testintegrity/elvis_dir_…   Created
+  2026-01-01T19:57:30.3178321Z  $SI    0x71a:0x6       testspecials/dir_config_…   Modified
+  2026-01-01T19:57:30.3178321Z  $SI    0x708:0x3       testspecials/dir_gamma_6…   Created
+  2026-01-01T19:57:30.3178321Z  $SI    0x708:0x3       testspecials/dir_oscar_7…   Created
+  2026-01-01T19:57:30.3178321Z  $SI    0x708:0x3       testspecials/dir_record_…   Created
+  2026-01-01T19:57:30.3178321Z  $SI    0x708:0x3       testspecials/dir_record_…   Created
+  2026-01-27T19:59:19.3924577Z  $SI    0x703:0x4       testspecials/dir_record_…   Created
+  2026-01-27T19:59:19.3924577Z  $SI    0x703:0x4       testspecials/dir_record_…   Modified
+  2026-01-27T19:59:19.3924577Z  $SI    0x703:0x4       testspecials/dir_record_…   Accessed
+  2026-01-27T19:59:19.3924577Z  $SI    0x703:0x4       testspecials/dir_record_…   Created
+  2026-01-27T19:59:19.3924577Z  $SI    0x703:0x4       testspecials/dir_record_…   Modified
+  2026-01-27T19:59:19.3924577Z  $SI    0x703:0x4       testspecials/dir_record_…   Accessed
+  2026-02-23T07:17:05.2859306Z  $SI    0x773:0xc       testintegrity/elvis_dir_…   Created
+  2026-03-01T07:16:07.6076372Z  $SI    0x771:0x6       testintegrity/elvis_dir_…   Created
+  2026-03-01T07:16:07.6076372Z  $SI    0x771:0x6       testintegrity/elvis_dir_…   Modified
+  2026-03-01T07:16:07.6076372Z  $SI    0x771:0x6       testintegrity/elvis_dir_…   Accessed
+  2026-05-19T19:56:47.3896445Z  MLog   —                                           MODIFY (derived)
+  2026-05-19T19:56:47.3913860Z  MLog   t 0x600                                     DATA_OR_REPARSE_WRITE (derived)
+  2026-05-19T19:56:47.3928478Z  MLog   —                                           CREATE (derived)
+  2026-05-19T19:56:47.3913860Z  MLog   t 0x600                                     DATA_OR_REPARSE_WRITE (derived)  [behind the log's order: between 2026-05-19T19:56:47.3928478Z and 2026-05-19T19:56:47.3928478Z]
+  2026-05-19T19:56:47.3928478Z  MLog   —                                           OP (derived)
+  2026-05-19T19:56:47.3896445Z  MLog   —                                           OP (derived)  [behind the log's order: between 2026-05-19T19:56:47.3928478Z and 2026-05-19T19:56:47.6680427Z]
+  2026-05-19T19:56:47.6680427Z  $SI    0x701:0x0       System Volume Information   Created
+  2026-05-19T19:56:47.6680427Z  $SI    0x701:0x0       System Volume Information   Modified
+  2026-05-19T19:56:47.6680427Z  $SI    0x701:0x0       System Volume Information   Metadata-Changed
+  2026-05-19T19:56:47.6680427Z  $SI    0x701:0x0       System Volume Information   Accessed
+  2026-05-19T19:56:47.6680427Z  $SI    0x701:0x2       System Volume Informatio…   Created
+  2026-05-19T19:56:47.6680427Z  MLog   t 0x701         System Volume Information   CREATE (derived)
+  2026-05-19T19:56:47.6680427Z  MLog   0x701:0x2       System Volume Informatio…   CREATE (derived)
+  2026-05-19T19:56:47.6715199Z  $SI    0x701:0x2       System Volume Informatio…   Modified
+  2026-05-19T19:56:47.6715199Z  $SI    0x701:0x2       System Volume Informatio…   Metadata-Changed
+  2026-05-19T19:56:47.6715199Z  $SI    0x701:0x2       System Volume Informatio…   Accessed
+  2026-05-19T19:56:47.6715199Z  MLog   t 0x701                                     DATA_OR_REPARSE_WRITE (derived)
+  2026-05-19T19:57:27.8368767Z  $SI    0x702:0x0       testspecials                Created
+  2026-05-19T19:57:27.8368767Z  MLog   t 0x702         testspecials                CREATE (derived)
+  2026-05-19T19:57:27.8977735Z  $SI    0x702:0x2       testspecials → archive_a…   Created
+  2026-05-19T19:57:27.8977735Z  MLog   0x702:0x2       testspecials → archive_a…   CREATE (derived)
+  2026-05-19T19:57:27.9151788Z  MLog   t 0x702                                     DATA_OR_REPARSE_WRITE (derived)
+  2026-05-19T19:57:27.9221454Z  MLog   t 0x702                                     DATA_OR_REPARSE_WRITE (derived)
+  2026-05-19T19:57:27.9236006Z  $SI    0x707:0x2       testspecials/dir_record_…   Modified
+  2026-05-19T19:57:27.9236006Z  $SI    0x707:0x2       testspecials/dir_record_…   Metadata-Changed
+  2026-05-19T19:57:27.9236006Z  MLog   t 0x702                                     MODIFY (derived)
+  2026-05-19T19:57:27.9430160Z  $SI    0x702:0x3       testspecials/dir_gamma_6…   Created
+  2026-05-19T19:57:27.9430160Z  $SI    0x702:0x3       testspecials/dir_record_…   Created
+  2026-05-19T19:57:27.9430160Z  $SI    0x702:0x3       testspecials → mike_mike…   Created
+  2026-05-19T19:57:27.9430160Z  MLog   0x702:0x3       testspecials → mike_mike…   CREATE (derived)
+  2026-05-19T19:57:27.9551930Z  $SI    0x702:0x4       testspecials/dir_record_…   Created
+  2026-05-19T19:57:27.9551930Z  MLog   0x702:0x4       testspecials → temp_reco…   CREATE (derived)
+  2026-05-19T19:57:27.9566489Z  MLog   t 0x702                                     MODIFY (derived)
+  2026-05-19T19:57:27.9952214Z  $SI    0x702:0x5       testspecials/dir_config_…   Created
+  2026-05-19T19:57:27.9952214Z  $SI    0x702:0x5       testspecials/dir_record_…   Created
+  2026-05-19T19:57:27.9952214Z  $SI    0x702:0x5       testspecials/dir_record_…   Created
 ------------------------------------------------------------------------------
   200 events

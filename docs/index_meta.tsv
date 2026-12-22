@@ -13,6 +13,7 @@ container_index.md	system-table	#10	0x0E	0xe100	Alternate index over the Contain
 integrity_state.md	system-table	#11	0x0F	0xe080	Volume-level integrity-stream coverage	
 upcase_table.md	system-table	OID 0x07 / 0x08	—	0xe090	Unicode uppercase map for case-insensitive compare	
 trash_table.md	system-table	OID 0x0D	—	0xe0d0	Asynchronous deletion queue	
+heat_engine_table.md	system-table	OID 0x30	—	0xe130	The heat engine's I/O metrics by 10-minute generation (format 3.10 and later)	
 volume_info.md	system-table	OID 0x500 / 0x501	—	0x150	Volume label, timestamps, version flags	
 security_descriptors.md	system-table	OID 0x530	—	— (stream)	Central SecurityId → owner / DACL / SACL store	
 reparse_points.md	system-table	OID 0x540 / 0x541	—	0x160	Global reparse-point index (by tag + file reference)	

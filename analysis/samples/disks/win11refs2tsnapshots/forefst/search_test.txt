@@ -1,6 +1,6 @@
 # forefst win11refs2tsnapshots.raw search test
 # ----------------------------------------------------------------------------
-ObjectRef      Type          Size  Data             Modified                      Path
+FileRef        Type          Size  Data             Modified                      Path
 ─────────────  ────  ────────────  ───────────────  ────────────────────────────  ────────────────────────────────────────
 0x702:0x0      Dir              0  —                2026-05-16T16:52:03.0244081Z  test
 0x73c:0x0      Dir              0  —                2026-05-16T17:34:52.0564658Z  testsnapshots
@@ -9,4 +9,4 @@ ObjectRef      Type          Size  Data             Modified                    
 0x73c:0x7      File            12  snapshot-shared  2026-05-16T17:27:58.0956492Z  testsnapshots/testads.txt
 0x73c:0x6      File             5  inline           2026-05-16T17:19:37.0883235Z  testsnapshots/testxyz.txt
 
-6 matches. Use `details <path>`, `details --id FileRef` (HomeOID:FileID) or `details --id OID` for full detail.
+6 matches. Use `details <path>`, `details --id FileRef` (HomeOID:FileOrdinal) or `details --id OID` for full detail.

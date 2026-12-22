@@ -20,7 +20,9 @@ Three more differences matter in the steps below:
 
 - **Tables are not overwritten in place.** A changed table page is written to a new location (copy-on-write), and
   the old page stays on disk until its space is reused, one of the places where deleted metadata survives (see
-  [Look for what was deleted](look_for_deleted_files.md)).
+  [Look for what was deleted](look_for_deleted_files.md)). File content in clusters is different: an ordinary file is
+  overwritten where it lies, and only some writes go to new clusters, among them those to a file with an integrity
+  stream and a file saved again whole (see [Copy-on-write](../concepts/copy_on_write.md#file-content-written-where-it-lies-with-exceptions)).
 - **Addresses are virtual.** Most cluster numbers in the metadata are translated through a Container Table before
   they mean a place on the disk.
 - **The format is versioned.** Windows 10 1803 writes 3.4; Windows 11 24H2 writes 3.14, with 3.7, 3.9 and 3.10 in

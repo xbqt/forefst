@@ -39,7 +39,7 @@ def _recycled_streams(img):
     r = _run([img, "ads", "--json"])
     assert r.returncode == 0, r.stderr[-600:]
     out = set()
-    for row in json.loads(r.stdout):
+    for row in json.loads(r.stdout)["Rows"]:                # 1.15.0: under `Rows`
         parts = row["FullPath"].split("/")
         if (not row.get("IsDirectory") and len(parts) == 3 and parts[0] == "$RECYCLE.BIN"
                 and parts[2].startswith("$R")):
@@ -67,7 +67,7 @@ def test_u14_each_payloads_named_streams_are_written_beside_it_and_indexed(tmp_p
             p = payload.get(fp)
             assert p, "no payload row for %s" % fp
             assert x["ContentFile"] == p["ContentFile"] + "__" + st, (x, p)
-            assert x["ObjectRef"] == p["ObjectRef"] and x["ObjectRef"], (x, p)
+            assert x["FileRef"] == p["FileRef"] and x["FileRef"], (x, p)
             data = open(os.path.join(d, x["ContentFile"]), "rb").read()
             assert hashlib.sha256(data).hexdigest() == x["SHA256"], x
             ref = _run([img, "export", "ads", "%s:%s" % (fp, st), "-o", "-"], text=False)

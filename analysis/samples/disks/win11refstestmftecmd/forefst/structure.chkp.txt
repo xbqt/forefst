@@ -37,19 +37,19 @@ Rollback-protection length  0xa0    00 00 00 00                          0 bytes
 
   Container entries: 63, CPC: 16384
 
-  Idx Table Name                    TID     Root LCN Physical LCN    Sig Note
-  ----------------------------------------------------------------------------
-  0   Object ID Table               0x2      0x13c04       0x3c04   MSB+ translated
-  1   Medium Allocator             0x21      0x5aa00      0x22a00   MSB+ translated
-  2   Container Allocator          0x20      0x58204      0x20204   MSB+ translated
-  3   Schema Table                  0x1      0x50014      0x18014   MSB+ translated
-  4   Parent-Child Table            0x3      0x13408       0x3408   MSB+ translated
-  5   Object ID Table copy 2        0x4      0x13200       0x3200   MSB+ translated
-  6   Block RefCount                0x5      0x59a00      0x21a00   MSB+ translated
-  7   Container Table               0xb         0x24         0x24   MSB+ real (bootstrap)
-  8   Container Table copy 2        0xc         0x28         0x28   MSB+ real (bootstrap)
-  9   Schema Table copy 2           0x6      0x50018      0x18018   MSB+ translated
-  10  Container Index               0xe      0x50004      0x18004   MSB+ translated
-  11  Integrity State               0xf      0x58008      0x20008   MSB+ translated
-  12  Small Allocator              0x22         0x2c         0x2c   MSB+ real (bootstrap)
+  Idx Table Name                 TableId     Root LCN Physical LCN    Sig Note
+  -----------------------------------------------------------------------------
+  0   Object ID Table                0x2      0x13c04       0x3c04   MSB+ translated
+  1   Medium Allocator              0x21      0x5aa00      0x22a00   MSB+ translated
+  2   Container Allocator           0x20      0x58204      0x20204   MSB+ translated
+  3   Schema Table                   0x1      0x50014      0x18014   MSB+ translated
+  4   Parent-Child Table             0x3      0x13408       0x3408   MSB+ translated
+  5   Object ID Table copy 2         0x4      0x13200       0x3200   MSB+ translated
+  6   Block RefCount                 0x5      0x59a00      0x21a00   MSB+ translated
+  7   Container Table                0xb         0x24         0x24   MSB+ real (bootstrap)
+  8   Container Table copy 2         0xc         0x28         0x28   MSB+ real (bootstrap)
+  9   Schema Table copy 2            0x6      0x50018      0x18018   MSB+ translated
+  10  Container Index                0xe      0x50004      0x18004   MSB+ translated
+  11  Integrity State                0xf      0x58008      0x20008   MSB+ translated
+  12  Small Allocator               0x22         0x2c         0x2c   MSB+ real (bootstrap)
 

@@ -641,15 +641,15 @@ def _image_run(tmp, tool, name, *args):
 
 def _image_oracle(tmp, name):
     """Per-row and per-file residency counts from the same tool's `files --csv` on the same image: one row per
-    name; ObjectRef (HomeOID:FileID) is the file's identity, as N149 and K184 use it."""
+    name; FileRef (HomeOID:FileID) is the file's identity, as N149 and K184 use it."""
     rc, out, err = _image_run(tmp, FOREFST, name, "files", "-q", "--csv")
-    _fx(rc in (0, 2) and out.startswith("ObjectRef,"), "files --csv did not produce a listing" + _ctx(rc, "", err))
+    _fx(rc in (0, 2) and out.startswith("FileRef,"), "files --csv did not produce a listing" + _ctx(rc, "", err))
     rows = []
     for k, r in enumerate(csv.DictReader(io.StringIO(out))):
         if r["IsDirectory"] == "true":                        # K19 (1.14.0)
             continue
         _fx(r["IsDirectory"] == "false", "IsDirectory %r" % r["IsDirectory"])
-        rows.append((r["ObjectRef"] or ("row", k), _norm_cat(r["DataResidency"] or "unknown")))
+        rows.append((r["FileRef"] or ("row", k), _norm_cat(r["DataResidency"] or "unknown")))
     _fx(rows, "files --csv listed no file")
     return _oracle(rows)
 
@@ -757,7 +757,7 @@ class _DelVol:
         self.tmp = str(tmp)
         self.image = _dir_volume(os.path.join(self.tmp, "target.raw"), [("a.txt", 2)], [("gone.txt", 9)])
         rc, out, err = self.run("files", "-q")
-        _fx(rc == 0 and re.search(r"^0x761:0x2,d/a\.txt,", out, re.M) and "gone.txt" not in out,
+        _fx(rc == 0 and re.search(r"^0x761:0x2,0x00000000000007610000000000000002,d/a\.txt,", out, re.M) and "gone.txt" not in out,
             "the live tree is not d/a.txt (0x761:0x2) alone" + _ctx(rc, out, err))
         # group 2 (1.14.0, PLAN 10.2 E): an entry's block (`FILE gone.txt  (...)`, its verdict) is printed under -v; the
         # default view lists it on one line (RECOVER, CREATED, NAME, FOUND IN)
@@ -989,7 +989,8 @@ def _flag_output_ok(path, flag):
     if flag == "--csv":
         return text.startswith("FileName,")
     if flag == "--json":
-        return isinstance(_json_or_error(text)[0], list)
+        doc = _json_or_error(text)[0]                   # 1.15.0: {"Rows": [...], "Statements": [...]} (was a list)
+        return isinstance(doc, dict) and isinstance(doc.get("Rows"), list) and isinstance(doc.get("Statements"), list)
     first = text.splitlines()[0] if text else ""
     return "FileName" in (_json_or_error(first)[0] or {})
 

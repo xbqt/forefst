@@ -161,7 +161,7 @@ dedup volumes measured), without parsing the table at all.
 - [Stream Snapshots and File Versioning](snapshots_versioning.md) — sharing this table does not count, and the
   strongest single-image content-recovery path
 - [Copy-on-Write](copy_on_write.md) — the update model; the versions it keeps are not counted here
-- [File IDs](file_ids.md) — why deduplicated files keep distinct FileRefs while hard-link names share one,
+- [File references](file_ids.md) — why deduplicated files keep distinct FileRefs while hard-link names share one,
   so a shared `(HomeOID, ordinal)` is never a dedup signal
 - [Hard Links](hard_links.md) — the identity-sharing mechanism that dedup (content-sharing) is often
   confused with

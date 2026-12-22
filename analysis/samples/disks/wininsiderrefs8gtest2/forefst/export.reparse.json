@@ -6,7 +6,7 @@
   },
   "ReparsePoints": [
     {
-      "ObjectRef": "0x778:0xa",
+      "FileRef": "0x778:0xa",
       "FullPath": "testintegrity/elvis_dir_record_449015/elvis_dir_papa_104235/elvis_dir_sync_718743/elvis_dir_gamma_109016/elvis_dir_zulu_984398/elvis_dir_cache_558805/xbpt_symlink_gamma_582874.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -25,7 +25,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x76f:0x1c",
+      "FileRef": "0x76f:0x1c",
       "FullPath": "testintegrity/xbpt_symlink_hotel_632659.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -44,7 +44,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x76f:0x20",
+      "FileRef": "0x76f:0x20",
       "FullPath": "testintegrity/xbpt_symlink_output_831744.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -63,7 +63,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x1a",
+      "FileRef": "0x702:0x1a",
       "FullPath": "testspecials/archive_victor_698144.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -82,7 +82,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0xc",
+      "FileRef": "0x702:0xc",
       "FullPath": "testspecials/beta_temp_633262.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -94,7 +94,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0x11",
+      "FileRef": "0x706:0x11",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/dir_mike_372259/hardlink_cache_615791.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -106,7 +106,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x14",
+      "FileRef": "0x702:0x14",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/dir_mike_372259/hardlink_foxtrot_312554.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -118,7 +118,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x9",
+      "FileRef": "0x70b:0x9",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/dir_mike_372259/hardlink_quebec_108250.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -130,7 +130,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x727:0x2",
+      "FileRef": "0x727:0x2",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/dir_mike_372259/symlink_oscar_486618.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -149,7 +149,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0x9",
+      "FileRef": "0x708:0x9",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/hardlink_lima_529787.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -161,7 +161,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x5",
+      "FileRef": "0x70b:0x5",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/hardlink_log_896819.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -173,7 +173,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x8",
+      "FileRef": "0x703:0x8",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/november_oscar_990653.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -185,7 +185,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71a:0x8",
+      "FileRef": "0x71a:0x8",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/symlink_alpha_655546.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -204,7 +204,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71a:0x9",
+      "FileRef": "0x71a:0x9",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/symlink_gamma_582996.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -223,7 +223,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71a:0x4",
+      "FileRef": "0x71a:0x4",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/symlink_lima_197961.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -242,7 +242,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71a:0x2",
+      "FileRef": "0x71a:0x2",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/dir_romeo_941465/symlink_uniform_227241.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -254,7 +254,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x4",
+      "FileRef": "0x705:0x4",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/hardlink_india_586187.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -266,7 +266,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73b:0x2",
+      "FileRef": "0x73b:0x2",
       "FullPath": "testspecials/dir_config_384571/dir_backup_503994/symlink_quebec_401526.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -285,7 +285,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x13",
+      "FileRef": "0x705:0x13",
       "FullPath": "testspecials/dir_config_384571/dir_beta_813541/hardlink_papa_151203.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -297,7 +297,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72b:0xd",
+      "FileRef": "0x72b:0xd",
       "FullPath": "testspecials/dir_config_384571/symlink_beta_466718.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -316,7 +316,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72b:0x8",
+      "FileRef": "0x72b:0x8",
       "FullPath": "testspecials/dir_config_384571/symlink_hotel_347915.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -335,7 +335,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72b:0xa",
+      "FileRef": "0x72b:0xa",
       "FullPath": "testspecials/dir_config_384571/symlink_output_551469.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -354,7 +354,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72b:0x7",
+      "FileRef": "0x72b:0x7",
       "FullPath": "testspecials/dir_config_384571/symlink_sierra_203526.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -373,7 +373,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72b:0x6",
+      "FileRef": "0x72b:0x6",
       "FullPath": "testspecials/dir_config_384571/symlink_zulu_759409.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -392,7 +392,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73d:0x9",
+      "FileRef": "0x73d:0x9",
       "FullPath": "testspecials/dir_gamma_666805/dir_data_621988/dir_cache_755834/symlink_alpha_713448.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -411,7 +411,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73d:0x5",
+      "FileRef": "0x73d:0x5",
       "FullPath": "testspecials/dir_gamma_666805/dir_data_621988/dir_cache_755834/symlink_alpha_949818.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -430,7 +430,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73d:0x6",
+      "FileRef": "0x73d:0x6",
       "FullPath": "testspecials/dir_gamma_666805/dir_data_621988/dir_cache_755834/symlink_beta_783219.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -449,7 +449,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73d:0x3",
+      "FileRef": "0x73d:0x3",
       "FullPath": "testspecials/dir_gamma_666805/dir_data_621988/dir_cache_755834/symlink_temp_313390.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -468,7 +468,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73d:0x2",
+      "FileRef": "0x73d:0x2",
       "FullPath": "testspecials/dir_gamma_666805/dir_data_621988/dir_cache_755834/symlink_whiskey_280801.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -487,7 +487,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x735:0x5",
+      "FileRef": "0x735:0x5",
       "FullPath": "testspecials/dir_gamma_666805/dir_data_621988/hardlink_backup_555327.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -499,7 +499,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73c:0x5",
+      "FileRef": "0x73c:0x5",
       "FullPath": "testspecials/dir_gamma_666805/dir_data_621988/symlink_trace_656721.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -518,7 +518,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73c:0x6",
+      "FileRef": "0x73c:0x6",
       "FullPath": "testspecials/dir_gamma_666805/dir_data_621988/symlink_victor_833020.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -530,7 +530,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73c:0x7",
+      "FileRef": "0x73c:0x7",
       "FullPath": "testspecials/dir_gamma_666805/dir_data_621988/symlink_zulu_264848.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -549,7 +549,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0xc",
+      "FileRef": "0x705:0xc",
       "FullPath": "testspecials/dir_gamma_666805/dir_temp_510750/cache_backup_754384.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -561,7 +561,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x8",
+      "FileRef": "0x702:0x8",
       "FullPath": "testspecials/dir_gamma_666805/dir_temp_510750/hardlink_delta_844614.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -573,7 +573,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0x2",
+      "FileRef": "0x708:0x2",
       "FullPath": "testspecials/dir_gamma_666805/dir_temp_510750/hardlink_hotel_876101.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -585,7 +585,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x709:0x2",
+      "FileRef": "0x709:0x2",
       "FullPath": "testspecials/dir_gamma_666805/dir_temp_510750/symlink_cache_302620.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -597,7 +597,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x709:0x3",
+      "FileRef": "0x709:0x3",
       "FullPath": "testspecials/dir_gamma_666805/dir_temp_510750/symlink_echo_496870.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -616,7 +616,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x709:0x11",
+      "FileRef": "0x709:0x11",
       "FullPath": "testspecials/dir_gamma_666805/dir_temp_510750/symlink_oscar_611575.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -635,7 +635,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x709:0x7",
+      "FileRef": "0x709:0x7",
       "FullPath": "testspecials/dir_gamma_666805/dir_temp_510750/symlink_record_924074.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -654,7 +654,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x709:0x13",
+      "FileRef": "0x709:0x13",
       "FullPath": "testspecials/dir_gamma_666805/dir_temp_510750/symlink_temp_242035.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -673,7 +673,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x709:0x5",
+      "FileRef": "0x709:0x5",
       "FullPath": "testspecials/dir_gamma_666805/dir_temp_510750/symlink_victor_651544.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -692,7 +692,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x735:0x5",
+      "FileRef": "0x735:0x5",
       "FullPath": "testspecials/dir_gamma_666805/hardlink_archive_624481.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -704,7 +704,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x4",
+      "FileRef": "0x705:0x4",
       "FullPath": "testspecials/dir_gamma_666805/hardlink_index_134025.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -716,7 +716,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71b:0x5",
+      "FileRef": "0x71b:0x5",
       "FullPath": "testspecials/dir_gamma_666805/symlink_draft_338836.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -735,7 +735,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71b:0xa",
+      "FileRef": "0x71b:0xa",
       "FullPath": "testspecials/dir_gamma_666805/symlink_gamma_590021.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -747,7 +747,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71b:0xc",
+      "FileRef": "0x71b:0xc",
       "FullPath": "testspecials/dir_gamma_666805/symlink_november_517898.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -766,7 +766,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71b:0x4",
+      "FileRef": "0x71b:0x4",
       "FullPath": "testspecials/dir_gamma_666805/symlink_sync_472549.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -785,7 +785,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71b:0x2",
+      "FileRef": "0x71b:0x2",
       "FullPath": "testspecials/dir_gamma_666805/symlink_whiskey_552838.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -804,7 +804,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x707:0xc",
+      "FileRef": "0x707:0xc",
       "FullPath": "testspecials/dir_oscar_288048/dir_beta_718060/hardlink_beta_446289.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -816,7 +816,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0x7",
+      "FileRef": "0x706:0x7",
       "FullPath": "testspecials/dir_oscar_288048/dir_beta_718060/hardlink_sierra_875739.lnk",
       "IsDirectory": false,
       "FileAttributes": "ReparsePoint",
@@ -828,7 +828,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x2",
+      "FileRef": "0x703:0x2",
       "FullPath": "testspecials/dir_oscar_288048/dir_beta_718060/hardlink_sync_955354.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -840,7 +840,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x732:0x5",
+      "FileRef": "0x732:0x5",
       "FullPath": "testspecials/dir_oscar_288048/dir_beta_718060/sierra_delta_359275.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -859,7 +859,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x732:0x7",
+      "FileRef": "0x732:0x7",
       "FullPath": "testspecials/dir_oscar_288048/dir_beta_718060/symlink_sierra_305311.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -878,7 +878,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x732:0x6",
+      "FileRef": "0x732:0x6",
       "FullPath": "testspecials/dir_oscar_288048/dir_beta_718060/symlink_victor_320333.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -890,7 +890,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73f:0x3",
+      "FileRef": "0x73f:0x3",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_alpha_459840/dir_alpha_750125/symlink_oscar_142882.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -909,7 +909,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x736:0x2",
+      "FileRef": "0x736:0x2",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_alpha_459840/symlink_whiskey_639470.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -928,7 +928,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x4",
+      "FileRef": "0x70b:0x4",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344/hardlink_backup_555925.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -940,7 +940,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x2",
+      "FileRef": "0x703:0x2",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344/hardlink_beta_174063.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -952,7 +952,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71b:0xa",
+      "FileRef": "0x71b:0xa",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344/hardlink_delta_892713.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -964,7 +964,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x732:0x6",
+      "FileRef": "0x732:0x6",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344/hardlink_india_676405.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -976,7 +976,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0xc",
+      "FileRef": "0x706:0xc",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344/hardlink_record_772993.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -988,7 +988,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x6",
+      "FileRef": "0x702:0x6",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344/hardlink_sierra_627083.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1000,7 +1000,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x710:0x2",
+      "FileRef": "0x710:0x2",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344/symlink_backup_421155.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1019,7 +1019,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x710:0xa",
+      "FileRef": "0x710:0xa",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_echo_270344/symlink_zulu_965034.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1038,7 +1038,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x756:0x3",
+      "FileRef": "0x756:0x3",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_kilo_430451/gamma_echo_119162.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1057,7 +1057,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x756:0x4",
+      "FileRef": "0x756:0x4",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/dir_kilo_430451/symlink_yankee_330941.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1076,7 +1076,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x11",
+      "FileRef": "0x704:0x11",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/hardlink_mike_931474.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1088,7 +1088,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73c:0x6",
+      "FileRef": "0x73c:0x6",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/hardlink_report_451080.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1100,7 +1100,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x729:0x2",
+      "FileRef": "0x729:0x2",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/symlink_audit_821583.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1112,7 +1112,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x729:0x6",
+      "FileRef": "0x729:0x6",
       "FullPath": "testspecials/dir_oscar_288048/dir_sync_959703/symlink_hotel_961446.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1131,7 +1131,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x712:0x8",
+      "FileRef": "0x712:0x8",
       "FullPath": "testspecials/dir_oscar_288048/dir_temp_750209/dir_trace_609096/hardlink_papa_898616.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1143,7 +1143,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x754:0x3",
+      "FileRef": "0x754:0x3",
       "FullPath": "testspecials/dir_oscar_288048/dir_temp_750209/symlink_quebec_684050.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1162,7 +1162,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x3",
+      "FileRef": "0x705:0x3",
       "FullPath": "testspecials/dir_oscar_288048/hardlink_draft_225271.lnk",
       "IsDirectory": false,
       "FileAttributes": "ReparsePoint",
@@ -1174,7 +1174,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71a:0x2",
+      "FileRef": "0x71a:0x2",
       "FullPath": "testspecials/dir_oscar_288048/hardlink_india_627645.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1186,7 +1186,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x5",
+      "FileRef": "0x70b:0x5",
       "FullPath": "testspecials/dir_oscar_288048/symlink_foxtrot_127700.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1198,7 +1198,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0xa",
+      "FileRef": "0x70b:0xa",
       "FullPath": "testspecials/dir_oscar_288048/symlink_hotel_869229.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1210,7 +1210,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x3",
+      "FileRef": "0x70b:0x3",
       "FullPath": "testspecials/dir_oscar_288048/symlink_india_820108.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1229,7 +1229,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x4",
+      "FileRef": "0x70b:0x4",
       "FullPath": "testspecials/dir_oscar_288048/symlink_papa_163906.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1241,7 +1241,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x9",
+      "FileRef": "0x70b:0x9",
       "FullPath": "testspecials/dir_oscar_288048/symlink_quebec_109597.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1253,7 +1253,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x7",
+      "FileRef": "0x70b:0x7",
       "FullPath": "testspecials/dir_oscar_288048/symlink_victor_507560.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1272,7 +1272,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0xe",
+      "FileRef": "0x70b:0xe",
       "FullPath": "testspecials/dir_oscar_288048/symlink_victor_643160.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1291,7 +1291,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x763:0x2",
+      "FileRef": "0x763:0x2",
       "FullPath": "testspecials/dir_oscar_738992/dir_november_183978/dir_alpha_144281/symlink_gamma_990664.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1310,7 +1310,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73a:0x2",
+      "FileRef": "0x73a:0x2",
       "FullPath": "testspecials/dir_oscar_738992/dir_november_183978/symlink_foxtrot_182293.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1329,7 +1329,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73a:0x5",
+      "FileRef": "0x73a:0x5",
       "FullPath": "testspecials/dir_oscar_738992/dir_november_183978/symlink_lima_649785.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1348,7 +1348,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73a:0x4",
+      "FileRef": "0x73a:0x4",
       "FullPath": "testspecials/dir_oscar_738992/dir_november_183978/symlink_report_682518.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1367,7 +1367,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x73a:0x3",
+      "FileRef": "0x73a:0x3",
       "FullPath": "testspecials/dir_oscar_738992/dir_november_183978/symlink_tango_551004.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1386,7 +1386,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0xb",
+      "FileRef": "0x702:0xb",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/hardlink_output_649561.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1398,7 +1398,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0xb",
+      "FileRef": "0x703:0xb",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/kilo_sync_760385.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1410,7 +1410,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0x11",
+      "FileRef": "0x706:0x11",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/symlink_beta_784456.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1422,7 +1422,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0x8",
+      "FileRef": "0x706:0x8",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/symlink_foxtrot_924549.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1441,7 +1441,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0x12",
+      "FileRef": "0x706:0x12",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/symlink_lima_134080.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1460,7 +1460,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0x16",
+      "FileRef": "0x706:0x16",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/symlink_oscar_336637.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1479,7 +1479,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0x4",
+      "FileRef": "0x706:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/symlink_sierra_137079.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1498,7 +1498,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0xc",
+      "FileRef": "0x706:0xc",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/symlink_tango_274123.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1510,7 +1510,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0x13",
+      "FileRef": "0x706:0x13",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/symlink_trace_604657.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1529,7 +1529,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0x15",
+      "FileRef": "0x706:0x15",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/symlink_trace_947482.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1548,7 +1548,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0xe",
+      "FileRef": "0x706:0xe",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_393008/symlink_zulu_500647.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1567,7 +1567,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71f:0x4",
+      "FileRef": "0x71f:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_888328/dir_november_601810/hardlink_beta_314382.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1579,7 +1579,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x74b:0x2",
+      "FileRef": "0x74b:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_888328/dir_november_601810/symlink_lima_134000.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1598,7 +1598,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x74b:0x4",
+      "FileRef": "0x74b:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_888328/dir_november_601810/symlink_papa_502518.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1617,7 +1617,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0xa",
+      "FileRef": "0x708:0xa",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_888328/hardlink_mike_353671.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1629,7 +1629,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x724:0x2",
+      "FileRef": "0x724:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_index_888328/symlink_index_214584.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1648,7 +1648,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0xf",
+      "FileRef": "0x705:0xf",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_396651/hardlink_tango_826215.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1660,7 +1660,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x4",
+      "FileRef": "0x70b:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_396651/hardlink_uniform_866706.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1672,7 +1672,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x707:0xc",
+      "FileRef": "0x707:0xc",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_396651/symlink_backup_456553.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1684,7 +1684,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x707:0x16",
+      "FileRef": "0x707:0x16",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_396651/symlink_foxtrot_509053.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1703,7 +1703,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x707:0xf",
+      "FileRef": "0x707:0xf",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_396651/symlink_mike_848204.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1715,7 +1715,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x707:0x1b",
+      "FileRef": "0x707:0x1b",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_396651/symlink_papa_876190.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1734,7 +1734,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x707:0x5",
+      "FileRef": "0x707:0x5",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_396651/symlink_report_828976.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1753,7 +1753,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x707:0x4",
+      "FileRef": "0x707:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_396651/symlink_temp_633497.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1772,7 +1772,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x6",
+      "FileRef": "0x702:0x6",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_396651/tango_output_919841.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1784,7 +1784,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x4",
+      "FileRef": "0x70b:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_alpha_340360/hardlink_archive_584636.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1796,7 +1796,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x735:0x5",
+      "FileRef": "0x735:0x5",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_alpha_340360/symlink_november_481324.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1808,7 +1808,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x735:0x2",
+      "FileRef": "0x735:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_alpha_340360/symlink_whiskey_288934.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1827,7 +1827,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0xf",
+      "FileRef": "0x705:0xf",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_tango_307219/hardlink_audit_384401.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1839,7 +1839,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x2",
+      "FileRef": "0x703:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/dir_tango_307219/hardlink_index_778873.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1851,7 +1851,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0xf",
+      "FileRef": "0x705:0xf",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/hardlink_romeo_415316.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1863,7 +1863,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0xf",
+      "FileRef": "0x705:0xf",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/hardlink_uniform_681026.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1875,7 +1875,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71f:0x7",
+      "FileRef": "0x71f:0x7",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/symlink_backup_601503.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1894,7 +1894,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71f:0x9",
+      "FileRef": "0x71f:0x9",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/symlink_foxtrot_376349.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1913,7 +1913,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71f:0xb",
+      "FileRef": "0x71f:0xb",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/symlink_hotel_406164.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1932,7 +1932,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71f:0x8",
+      "FileRef": "0x71f:0x8",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/symlink_index_995562.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1951,7 +1951,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71f:0x5",
+      "FileRef": "0x71f:0x5",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/symlink_india_339183.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1970,7 +1970,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71f:0xa",
+      "FileRef": "0x71f:0xa",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/symlink_oscar_179484.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -1989,7 +1989,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71f:0x4",
+      "FileRef": "0x71f:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/dir_record_790212/symlink_temp_349339.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2001,7 +2001,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x2",
+      "FileRef": "0x703:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/hardlink_gamma_797570.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2013,7 +2013,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0xf",
+      "FileRef": "0x704:0xf",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_backup_127636.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2032,7 +2032,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0xa",
+      "FileRef": "0x704:0xa",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_cache_806350.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2051,7 +2051,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x8",
+      "FileRef": "0x704:0x8",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_config_465767.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2070,7 +2070,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x10",
+      "FileRef": "0x704:0x10",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_data_611203.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2089,7 +2089,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x2",
+      "FileRef": "0x704:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_log_796650.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2101,7 +2101,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0xc",
+      "FileRef": "0x704:0xc",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_november_569529.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2120,7 +2120,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0xb",
+      "FileRef": "0x704:0xb",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_oscar_911350.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2139,7 +2139,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x9",
+      "FileRef": "0x704:0x9",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_quebec_727318.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2158,7 +2158,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x11",
+      "FileRef": "0x704:0x11",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_quebec_785486.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2170,7 +2170,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x6",
+      "FileRef": "0x704:0x6",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_sync_765003.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2182,7 +2182,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x14",
+      "FileRef": "0x704:0x14",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_trace_403082.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2194,7 +2194,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x12",
+      "FileRef": "0x704:0x12",
       "FullPath": "testspecials/dir_record_119518/dir_delta_826049/symlink_yankee_145840.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2213,7 +2213,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0x4",
+      "FileRef": "0x708:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/archive_victor_361808.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2225,7 +2225,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0xa",
+      "FileRef": "0x708:0xa",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/config_tango_940898.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2237,7 +2237,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x14",
+      "FileRef": "0x704:0x14",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_echo_735458/hardlink_romeo_137024.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2249,7 +2249,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x745:0x5",
+      "FileRef": "0x745:0x5",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065/dir_yankee_471067/symlink_foxtrot_386926.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2268,7 +2268,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x745:0x3",
+      "FileRef": "0x745:0x3",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065/dir_yankee_471067/symlink_tango_748172.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2287,7 +2287,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x745:0x4",
+      "FileRef": "0x745:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065/dir_yankee_471067/symlink_whiskey_295784.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2306,7 +2306,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x729:0x2",
+      "FileRef": "0x729:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065/hardlink_config_163898.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2318,7 +2318,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x11",
+      "FileRef": "0x703:0x11",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065/hardlink_lima_875994.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2330,7 +2330,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x1a",
+      "FileRef": "0x705:0x1a",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065/hardlink_sync_354895.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2342,7 +2342,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x743:0x3",
+      "FileRef": "0x743:0x3",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065/symlink_data_600139.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2361,7 +2361,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x743:0x2",
+      "FileRef": "0x743:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_romeo_151065/symlink_tango_121575.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2380,7 +2380,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x14",
+      "FileRef": "0x702:0x14",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_cache_607234/hardlink_draft_130749.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2392,7 +2392,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0xc",
+      "FileRef": "0x706:0xc",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_cache_607234/hardlink_india_306319.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2404,7 +2404,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x739:0x3",
+      "FileRef": "0x739:0x3",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_cache_607234/symlink_quebec_925030.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2423,7 +2423,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x739:0x2",
+      "FileRef": "0x739:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_cache_607234/symlink_sync_294080.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2442,7 +2442,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72b:0x2",
+      "FileRef": "0x72b:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_tango_254419/hardlink_gamma_600532.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2454,7 +2454,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x746:0x2",
+      "FileRef": "0x746:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/dir_tango_254419/symlink_gamma_620219.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2473,7 +2473,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0xa",
+      "FileRef": "0x70b:0xa",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/hardlink_record_529109.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2485,7 +2485,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72c:0x8",
+      "FileRef": "0x72c:0x8",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/symlink_foxtrot_464100.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2504,7 +2504,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72c:0x4",
+      "FileRef": "0x72c:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/symlink_gamma_320457.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2523,7 +2523,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72c:0x6",
+      "FileRef": "0x72c:0x6",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/symlink_kilo_166053.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2542,7 +2542,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72c:0x9",
+      "FileRef": "0x72c:0x9",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/symlink_log_824484.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2561,7 +2561,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72c:0x5",
+      "FileRef": "0x72c:0x5",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/symlink_papa_790269.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2580,7 +2580,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72c:0x7",
+      "FileRef": "0x72c:0x7",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/dir_sync_665841/symlink_romeo_447093.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2599,7 +2599,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0xa",
+      "FileRef": "0x708:0xa",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/hardlink_beta_412900.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2611,7 +2611,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x2",
+      "FileRef": "0x703:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/hardlink_delta_168834.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2623,7 +2623,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x6",
+      "FileRef": "0x702:0x6",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/hardlink_draft_229737.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2635,7 +2635,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x712:0x7",
+      "FileRef": "0x712:0x7",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/symlink_audit_403269.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2654,7 +2654,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x712:0x4",
+      "FileRef": "0x712:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/symlink_cache_453807.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2673,7 +2673,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x712:0x8",
+      "FileRef": "0x712:0x8",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/symlink_mike_662904.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2685,7 +2685,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x712:0x5",
+      "FileRef": "0x712:0x5",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/symlink_zulu_730907.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2704,7 +2704,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x712:0x2",
+      "FileRef": "0x712:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_mike_657912/symlink_zulu_746637.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2723,7 +2723,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x4",
+      "FileRef": "0x70b:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/hardlink_output_886394.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2735,7 +2735,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0xc",
+      "FileRef": "0x703:0xc",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/hardlink_sierra_364315.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2747,7 +2747,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0xc",
+      "FileRef": "0x706:0xc",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/hardlink_whiskey_124213.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2759,7 +2759,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0x4",
+      "FileRef": "0x708:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/symlink_archive_493851.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2771,7 +2771,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0xa",
+      "FileRef": "0x708:0xa",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/symlink_cache_536784.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2783,7 +2783,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0x10",
+      "FileRef": "0x708:0x10",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/symlink_data_784025.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2802,7 +2802,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0x9",
+      "FileRef": "0x708:0x9",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/symlink_november_114298.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2814,7 +2814,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0x12",
+      "FileRef": "0x708:0x12",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/symlink_record_764274.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2833,7 +2833,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0xe",
+      "FileRef": "0x708:0xe",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/symlink_sync_972861.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2852,7 +2852,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0x11",
+      "FileRef": "0x708:0x11",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/symlink_trace_139235.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2871,7 +2871,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0x8",
+      "FileRef": "0x708:0x8",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_november_945195/symlink_yankee_403795.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2890,7 +2890,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72b:0x2",
+      "FileRef": "0x72b:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737/output_data_525615.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2902,7 +2902,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x707:0x9",
+      "FileRef": "0x707:0x9",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_record_422737/temp_oscar_805167.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2914,7 +2914,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x14",
+      "FileRef": "0x705:0x14",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_report_888370/hardlink_oscar_136513.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2926,7 +2926,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x715:0x3",
+      "FileRef": "0x715:0x3",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/dir_report_888370/symlink_papa_971442.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2945,7 +2945,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x709:0x2",
+      "FileRef": "0x709:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/hardlink_output_314780.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2957,7 +2957,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x708:0x2",
+      "FileRef": "0x708:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/hardlink_papa_455223.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2969,7 +2969,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x706:0xc",
+      "FileRef": "0x706:0xc",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/hardlink_sync_309536.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2981,7 +2981,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x2",
+      "FileRef": "0x703:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/hardlink_uniform_761853.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -2993,7 +2993,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x4",
+      "FileRef": "0x705:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/hotel_backup_689581.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3005,7 +3005,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x71a:0x2",
+      "FileRef": "0x71a:0x2",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/index_lima_844934.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3017,7 +3017,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x17",
+      "FileRef": "0x705:0x17",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/november_log_971316.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3036,7 +3036,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x3",
+      "FileRef": "0x705:0x3",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/output_draft_769757.lnk",
       "IsDirectory": false,
       "FileAttributes": "ReparsePoint",
@@ -3048,7 +3048,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x13",
+      "FileRef": "0x705:0x13",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/symlink_archive_164287.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3060,7 +3060,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0xe",
+      "FileRef": "0x705:0xe",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/symlink_config_745013.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3079,7 +3079,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x4",
+      "FileRef": "0x705:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/symlink_delta_611701.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3091,7 +3091,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x11",
+      "FileRef": "0x705:0x11",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/symlink_draft_666602.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3103,7 +3103,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x14",
+      "FileRef": "0x705:0x14",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/symlink_echo_809641.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3115,7 +3115,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x7",
+      "FileRef": "0x705:0x7",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/symlink_echo_871028.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3127,7 +3127,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x10",
+      "FileRef": "0x705:0x10",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/symlink_mike_693652.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3146,7 +3146,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x1a",
+      "FileRef": "0x705:0x1a",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/symlink_papa_381670.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3158,7 +3158,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0xd",
+      "FileRef": "0x705:0xd",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/dir_backup_465193/symlink_sync_479651.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3177,7 +3177,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x7",
+      "FileRef": "0x705:0x7",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/hardlink_kilo_478265.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3189,7 +3189,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x14",
+      "FileRef": "0x703:0x14",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/hardlink_zulu_947432.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3201,7 +3201,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72f:0x7",
+      "FileRef": "0x72f:0x7",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/symlink_alpha_610118.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3220,7 +3220,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72f:0x6",
+      "FileRef": "0x72f:0x6",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/symlink_backup_123854.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3239,7 +3239,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x72f:0x5",
+      "FileRef": "0x72f:0x5",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/dir_tango_893400/symlink_kilo_462105.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3258,7 +3258,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x707:0xc",
+      "FileRef": "0x707:0xc",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/hardlink_archive_896442.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3270,7 +3270,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x11",
+      "FileRef": "0x705:0x11",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/hardlink_data_367133.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3282,7 +3282,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x6",
+      "FileRef": "0x704:0x6",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/hardlink_india_855008.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3294,7 +3294,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x707:0xf",
+      "FileRef": "0x707:0xf",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/hardlink_output_781592.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3306,7 +3306,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x723:0x9",
+      "FileRef": "0x723:0x9",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/symlink_config_869687.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3325,7 +3325,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x723:0xa",
+      "FileRef": "0x723:0xa",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/symlink_data_727776.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3344,7 +3344,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x723:0x4",
+      "FileRef": "0x723:0x4",
       "FullPath": "testspecials/dir_record_119518/dir_yankee_902047/symlink_temp_793867.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3363,7 +3363,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x3",
+      "FileRef": "0x705:0x3",
       "FullPath": "testspecials/dir_record_119518/hardlink_draft_325423.lnk",
       "IsDirectory": false,
       "FileAttributes": "ReparsePoint",
@@ -3375,7 +3375,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x4",
+      "FileRef": "0x705:0x4",
       "FullPath": "testspecials/dir_record_119518/hardlink_gamma_376791.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3387,7 +3387,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x6",
+      "FileRef": "0x702:0x6",
       "FullPath": "testspecials/dir_record_119518/hardlink_november_880267.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3399,7 +3399,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x2",
+      "FileRef": "0x704:0x2",
       "FullPath": "testspecials/dir_record_119518/hardlink_uniform_591218.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3411,7 +3411,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x2",
+      "FileRef": "0x703:0x2",
       "FullPath": "testspecials/dir_record_119518/symlink_archive_289420.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3423,7 +3423,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x10",
+      "FileRef": "0x703:0x10",
       "FullPath": "testspecials/dir_record_119518/symlink_config_156163.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3442,7 +3442,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x12",
+      "FileRef": "0x703:0x12",
       "FullPath": "testspecials/dir_record_119518/symlink_data_283615.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3461,7 +3461,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x14",
+      "FileRef": "0x703:0x14",
       "FullPath": "testspecials/dir_record_119518/symlink_echo_925067.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3473,7 +3473,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0xc",
+      "FileRef": "0x703:0xc",
       "FullPath": "testspecials/dir_record_119518/symlink_gamma_395709.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3485,7 +3485,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x13",
+      "FileRef": "0x703:0x13",
       "FullPath": "testspecials/dir_record_119518/symlink_hotel_377279.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3504,7 +3504,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x11",
+      "FileRef": "0x703:0x11",
       "FullPath": "testspecials/dir_record_119518/symlink_whiskey_142221.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3516,7 +3516,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0x8",
+      "FileRef": "0x703:0x8",
       "FullPath": "testspecials/dir_record_119518/symlink_zulu_343408.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3528,7 +3528,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x70b:0x6",
+      "FileRef": "0x70b:0x6",
       "FullPath": "testspecials/dir_record_119518/sync_output_422327.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3540,7 +3540,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x703:0xe",
+      "FileRef": "0x703:0xe",
       "FullPath": "testspecials/dir_record_119518/whiskey_foxtrot_358726.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3559,7 +3559,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x76a:0x2",
+      "FileRef": "0x76a:0x2",
       "FullPath": "testspecials/dir_record_533611/dir_oscar_659337/symlink_tango_514696.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3578,7 +3578,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x735:0x5",
+      "FileRef": "0x735:0x5",
       "FullPath": "testspecials/dir_record_533611/dir_papa_193442/hardlink_yankee_400521.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3590,7 +3590,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x75b:0x2",
+      "FileRef": "0x75b:0x2",
       "FullPath": "testspecials/dir_record_533611/dir_papa_193442/symlink_oscar_984316.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3609,7 +3609,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0xc",
+      "FileRef": "0x702:0xc",
       "FullPath": "testspecials/hardlink_echo_444997.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3621,7 +3621,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x6",
+      "FileRef": "0x702:0x6",
       "FullPath": "testspecials/hardlink_romeo_918432.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3633,7 +3633,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x705:0x4",
+      "FileRef": "0x705:0x4",
       "FullPath": "testspecials/hardlink_whiskey_773890.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3645,7 +3645,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x14",
+      "FileRef": "0x702:0x14",
       "FullPath": "testspecials/symlink_index_699733.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3657,7 +3657,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x15",
+      "FileRef": "0x702:0x15",
       "FullPath": "testspecials/symlink_india_844252.lnk",
       "IsDirectory": false,
       "FileAttributes": "ReparsePoint",
@@ -3669,7 +3669,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x11",
+      "FileRef": "0x702:0x11",
       "FullPath": "testspecials/symlink_papa_719673.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3688,7 +3688,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0xb",
+      "FileRef": "0x702:0xb",
       "FullPath": "testspecials/symlink_report_539330.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3700,7 +3700,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x6",
+      "FileRef": "0x702:0x6",
       "FullPath": "testspecials/symlink_temp_137701.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3712,7 +3712,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x1c",
+      "FileRef": "0x702:0x1c",
       "FullPath": "testspecials/symlink_temp_543677.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3731,7 +3731,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x12",
+      "FileRef": "0x702:0x12",
       "FullPath": "testspecials/symlink_trace_182651.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3750,7 +3750,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x8",
+      "FileRef": "0x702:0x8",
       "FullPath": "testspecials/symlink_uniform_504669.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3762,7 +3762,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x18",
+      "FileRef": "0x702:0x18",
       "FullPath": "testspecials/symlink_victor_583095.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3781,7 +3781,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x7",
+      "FileRef": "0x702:0x7",
       "FullPath": "testspecials/symlink_yankee_949117.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3800,7 +3800,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x702:0x19",
+      "FileRef": "0x702:0x19",
       "FullPath": "testspecials/symlink_yankee_958684.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3819,7 +3819,7 @@
       "WSLEAs": null
     },
     {
-      "ObjectRef": "0x704:0x2",
+      "FileRef": "0x704:0x2",
       "FullPath": "testspecials/yankee_india_831973.lnk",
       "IsDirectory": false,
       "FileAttributes": "Archive|ReparsePoint",
@@ -3830,5 +3830,6 @@
       "ReparseData": null,
       "WSLEAs": null
     }
-  ]
+  ],
+  "Statements": []
 }

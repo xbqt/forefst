@@ -52,29 +52,48 @@ $ forefst.py win11bidule.raw deleted -v
 [...]
     FILE username.txt  (embedded record, slack of a live page @ cluster 0xe0c off 0xa10, image offset 0x1e0ca10)
       Found in a page of: tests  (table 0x703; where it was found, not necessarily where it was deleted from)
-      Identity: ObjectRef 0x703:0x2d, read from the change journal, live nowhere
+      Identity: FileRef 0x703:0x2d, read from the change journal, live nowhere
       Created:  2026-09-01T10:36:44.6740305Z
       Modified: 2026-09-01T10:36:44.6765532Z
-      Recoverable: content inline: the 40 B this remnant holds (`export deleted` writes them as they are)
+      Content: exact -- the 40 B the row holds, written as they are; the row passed the wholeness check
+        FileName:          username.txt
+        IsDirectory:       false
+        FoundIn:           slack of a live page
+        FoundInPath:       tests
+        Content:           exact
+        ContentReason:     the 40 B the row holds, written as they are; the row passed the wholeness check
+        Created:           2026-09-01T10:36:44.6740305Z
+        Modified:          2026-09-01T10:36:44.6765532Z
+        Cluster:           0xe0c
+        FileAttributes:    Archive
+        Category:          user
+        FileAttributesHex: 0x20
+        Status:            deleted
+        FileRef:           0x703:0x2d
+        IdentitySource:    journal
+        FoundInTable:      0x703
+        Offset:            0xa10
+        PlausibleTimes:    both
+        Copies:            1
 [...]
 ```
 
-**`content inline` means the row itself holds the file's bytes.** On ReFS 3.11 and later a file under 2 KiB
+**`exact` means the row itself holds the file's bytes, and passed the tool's wholeness check.** On ReFS 3.11 and later a file under 2 KiB
 normally keeps its bytes *inside* its own record rather than in separate clusters (on 3.10 and earlier it never
 does).
 
 Deleting the file removes the row's entry from the page's index, but the row body — including those bytes — stays
 in the page until something overwrites it. So the content is read back, not reconstructed: `export deleted` writes
-the 40 bytes as the remnant holds them (it does not check that they are the whole file as it was):
+the 40 bytes as the remnant holds them (`exact` is the tool's best reading, not a proof that they are the whole
+file as it was):
 
 ```text
 $ forefst.py win11bidule.raw export deleted ./out
 [...]
-  176 entries indexed → ./out/deleted_files.csv  (+ .json; every entry the report lists, its Status
+  5 entries indexed → ./out/deleted_files.csv  (+ .json; every entry the report lists, its Status
   column says what it is)
     Content recovered: 2 inline (as found) + 0 extent-backed carved = 2 files → ./out/content/
     Recovery log → ./out/recovery_log.txt
-    1 extent-backed file(s) have a recoverable extent map — re-run with --full to carve their content (best-effort).
 [...]
 $ cat ./out/content/username.txt
 username:bat
@@ -83,8 +102,9 @@ password:in the other file
 
 We have the **username: `bat`** — and a pointer to a second file.
 
-(The index lists every entry the report shows, the live files' old copies too; content is written for an entry
-whose row holds its bytes, unless its file is still live.)
+(The index lists every entry the report shows: here the five rows of deleted files. The 178 older rows of files
+that still exist are counted on the report's `Not listed` line and listed with `--with-live`; content is never
+written for a file that is still live.)
 
 ### 1b. "The other file" — the name was changed to hide it
 
@@ -92,11 +112,11 @@ Nothing on the volume is called `password`. Search for the obvious alternative:
 
 ```text
 $ forefst.py win11bidule.raw search passphrase
-ObjectRef      Type          Size  Data             Modified                      Path
+FileRef        Type          Size  Data             Modified                      Path
 ─────────────  ────  ────────────  ───────────────  ────────────────────────────  ────────────────────────────────────────
 0x703:0x2b     File           104  inline           2026-09-01T10:39:30.4201261Z  tests/passphrase.txt
 
-1 match. Use `details <path>`, `details --id FileRef` (HomeOID:FileID) or `details --id OID` for full detail.
+1 match. Use `details <path>`, `details --id FileRef` (HomeOID:FileOrdinal) or `details --id OID` for full detail.
 ```
 
 ```text
@@ -176,8 +196,8 @@ file's own attribute set, so listing them is a single tree walk:
 ```text
 $ forefst.py win11bidule.raw ads
 ── ads  (31 objects, 31 names) — named data streams ──
-  OBJECTREF = the host file's reference (HomeOID:FileID); RESIDENCY = where the stream's bytes are
-  OBJECTREF        STREAM                     RESIDENCY      HOST FILE
+  FILEREF = the host file's reference (HomeOID:FileOrdinal); RESIDENCY = where the stream's bytes are
+  FILEREF          STREAM                     RESIDENCY      HOST FILE
   0x703:0x20       Zone.Identifier            inline         $RECYCLE.BIN/S-1-5-21-1473886876-2352682097-2257922272-1001/$RRJOQB1.xml
   0x703:0x22       Zone.Identifier            inline         $RECYCLE.BIN/S-1-5-21-1473886876-2352682097-2257922272-1001/$RWQ96ME.jpg
   0x703:0x14       Zone.Identifier            inline         $RECYCLE.BIN/S-1-5-21-1473886876-2352682097-2257922272-1001/$RY0YDJS.txt
@@ -301,18 +321,30 @@ one was sent to the Recycle Bin and left there, the other was recycled and then 
 recovered byte-for-byte (`export recyclebin`) and serves as ground truth for judging the second.
 
 The deletion scan recovers the emptied file's name, the directory whose page holds its row, its timestamps, and
-its 7 MB extent map. `export deleted --full` carves those extents: 7,340,032 bytes — the right length. Compared
-against the twin:
+its 7 MB extent map: 1,792 clusters. The tool then looks where those clusters are now, and the entry says it:
+
+```text
+$ forefst.py win11bidule.raw deleted -v
+[...]
+    FILE jpgharddeleted.jpg  (embedded record, slack of a live page @ cluster 0xe08 off 0x2848, image offset 0x1e0a848)
+[...]
+      Content: none -- the row names the clusters that held the data; all of them are in other live files' extents now (tests/debnetinstnewname.7z), at another offset or in a file of another size: the bytes there are those files'; they are this file's too only if a range was cloned from it (the maps do not tell)
+[...]
+```
+
+Every one of them is in the extents of a live file now, an archive: `Content` is `none`, and `export deleted --full`
+writes no carve for this row. Read directly and compared against the twin, those clusters confirm it:
 
 - **0 of 1,792 clusters match**
 - 28,845 of 7,340,032 bytes coincide — 0.4 %, which is chance
 - the JPEG signature is gone from the very first cluster
 
-The clusters no longer hold the image: they were reused after the deletion (whether by files still on the volume
-was not checked). **The carve returns 7 MB of unrelated data at the correct length**: output that looks plausible
-and is wrong. The tool says so:
-the export is written with a `.carved` suffix and its manifest states that the data clusters
-may have been reused since deletion and must be verified.
+The clusters no longer hold the image: they were reused after the deletion. **A carve of that map would return
+7 MB of another file's data at the correct length**: output that looks plausible and is wrong, so the tool does not
+write it. When live files' extents hold only some of a row's clusters, or none, the carve is written with a
+`.carved` suffix as `best-effort`: its reason and the export's manifest say how many clusters live files hold,
+and a cluster that is free now may still have been written and freed again since the deletion, so the bytes must
+be verified.
 
 **The general rule:**
 
@@ -322,8 +354,8 @@ may have been reused since deletion and must be verified.
 | **extent-backed** (content in its own clusters) | usually the name, the directory and the timestamps; the content only if nothing has reused those clusters since |
 
 Carving a hard-deleted extent-backed file works only while its clusters have not been reused. On a volume
-that stayed in service (this one ran for another day), the clusters were reused and the carve failed. Treat the recovered length and file name
-as evidence; treat the recovered *bytes* as unverified until you can check them against something
+that stayed in service (this one ran for another day), the clusters were reused and no carve is written. Treat the recovered length and file name
+as evidence; treat the *bytes* of a carve as unverified until you can check them against something
 independent, as was done here.
 
 ---
@@ -337,7 +369,7 @@ independent, as was done here.
 | The file was renamed (to conceal it, on our reading) | change journal rename pair, same file reference | file's creation and edit history in the same journal |
 | Download provenance of 31 files | `Zone.Identifier` alternate data streams | — |
 | Two earlier versions of `secret.txt` | snapshot extent lists, read directly | recovered sizes match the sizes Windows reports; journal write times bracket both snapshots |
-| Emptied file's content is unrecoverable | carve compared against a known-good twin | 0 / 1,792 clusters match |
+| Emptied file's content is unrecoverable | the clusters its row names are all in another live file's extents now, at other offsets (`Content` `none`) | those clusters compared against a known-good twin: 0 / 1,792 match |
 
 ## See also
 

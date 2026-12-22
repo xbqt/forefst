@@ -17,7 +17,7 @@ The key is the value's first 16 bytes, stored once: the container id, 0 and 1.
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 8 | Container ID (u64) | Starts at 2 |
+| 0x00 | 8 | Container ID (u64) | The smallest id seen is 2, on every volume measured |
 | 0x08 | 4 | (u32) | 0 |
 | 0x0C | 4 | (u32) | 1; the table orders its rows by this word, then the id, then `0x08` |
 
@@ -138,7 +138,7 @@ physical_LCN        = container_map[container_index] + offset_in_container
 ```
 
 `container_map` is keyed by the **Container-Table row key** — the Container ID `u64` at row key `+0x00` — and its
-value is that row's physical start cluster. Container ids start at **2** (the minimum key on every volume measured),
+value is that row's physical start cluster. The smallest container id seen is **2** (on every volume measured),
 so `container_index` is that id directly, not an index into a zero-based array.
 
 `forefst` makes the same bridge internally: `container_table_read` keys its map on the row key's `le64(key, 0)`, and
@@ -160,11 +160,12 @@ for 4 KiB) must be zero in any valid container LCN, so that bit always falls thr
 
 The number of containers scales linearly with volume size at 64 MiB per container (a volume flag can select another
 size: 256 MiB on the Windows 10 driver)
-(`bytes_per_container` lives in the [VBR](vbr.md) at offset 0x40):
+(`bytes_per_container` lives in the [VBR](vbr.md) at offset 0x40). The volume's length is its partition rounded down
+to a whole number of 64 MiB, so a disk holds fewer containers than its own size ÷ 64 MiB:
 
-| Volume size | Cluster size | Containers | Formula |
+| Disk size | Cluster size | Containers | Formula |
 |-------------|--------------|-----------|---------|
-| 2 GiB | 4 KiB | 31 | volume / 64 MiB |
+| 2 GiB | 4 KiB | 31 | the volume's length ÷ 64 MiB |
 | 4 GiB | 4 KiB | 63 | |
 | 8 GiB | 4 KiB | 127 | |
 | 110 GiB | 4 KiB | 1,759 | |
@@ -219,11 +220,11 @@ checkpoint).
 | Offset | Size | Field | Values |
 |--------|------|-------|--------|
 | 0x98 | 4 | reserved compaction containers | the root data's `+0x20`: the number of containers reserved for compaction |
-| 0xA0 | 4 | flags word | `0x07` on a v3.4-format volume, `0x0F` from v3.7 on — version-keyed, not constant (its bits below) |
-| 0xA4 | 2 | format | ReFS 3.14 (Windows 11 24H2): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT; ReFS 3.4 (Windows 10 1803): 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX. **Windows Insider:** the 3.14 values |
+| 0xA0 | 4 | flags word | `0x07` on a v3.4-format volume, `0x0F` from v3.7 on and on a volume upgraded from 3.4 once its allocation counts have moved to the allocator — not constant (its bits below) |
+| 0xA4 | 2 | format | ReFS 3.14 (Windows 11 24H2): 0 = None, 1 = LZ4, 2 = ZSTD, 3 = LZ4QAT. **Windows Insider:** the 3.14 values. 0 on every 3.4 to 3.10 volume measured: the Windows 10 1803 driver keeps no compression parameters in this root data (its codec table numbers 2 = LZNT1, 3 = XPRESS, 4 = XPRESS_HUFF, 5 = LZX), and the Windows 11 21H2, 22H2 and 23H2 drivers were not read for it |
 | 0xA6 | 2 | level (i16) | signed |
 | 0xA8 | 4 | Chunk size | bytes (power of two) |
-| 0xD0 | 4 | heat-engine settings word | set to 1 at a writable mount; the heat engine is started only when it is at most 1 |
+| 0xD0 | 4 | heat-engine settings word | set to 1 at a writable mount when it is 0; the heat engine is started only when it is at most 1 |
 | 0xD4 | 4 | compress threshold | a percentage of the volume's compression pass ([Compression](../concepts/compression.md)) |
 | 0xD8 | 4 | decompress threshold | a percentage |
 | 0xDC | 4 | recompress threshold | a percentage |
@@ -245,7 +246,9 @@ The flags word is the root data's `+0x28`. Its bits as the driver sets them (one
   `+0x20` holds the sentinel).
 
 Measured over every volume in the corpus whose Container Table root page verifies: the flags word is `0x07` on every
-v3.4 page and `0x0F` on every v3.7-and-later one, at either cluster size and under either checksum algorithm.
+v3.4 page and `0x0F` on every v3.7-and-later one, at either cluster size and under either checksum algorithm. A volume
+upgraded from 3.4 carries `0x0F` once the driver has moved its allocation counts to the allocator, `0x07` before: bit
+0x8 is set when that migration completes (read in the Windows 11 24H2 driver).
 
 Where compression is actually configured, `format` reads 1 (LZ4) or 2 (ZSTD), `level` 1–15, and `chunk_size` 4, 32,
 128 or 256 KiB. `format` 3 (LZ4QAT) is defined by the driver but has no instance on disk here.

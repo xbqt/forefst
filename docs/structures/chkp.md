@@ -89,9 +89,9 @@ For an examiner:
   area (or a damaged one) gives the journal a new id and restarts its numbering at USN 0, keeping the journal file.
 - **No journal, or no area.** The area is all zero on a volume without a journal. Some checkpoints carry no area at
   all (+0x8C = 0). The driver writes it with a shutdown, a volume-snapshot flush and the last checkpoint of a dismount; in our tests a
-  shutdown, and taking the disk offline (which dismounted the volume), wrote it; after a crash or a power loss the newest
-  checkpoint has none, and a volume imaged while it was mounted can lack it (in our tests a flush alone, with the disk
-  online, did not write it).
+  shutdown, and usually taking the disk offline (which dismounted the volume), wrote it; after a crash or a power loss
+  the newest checkpoint has none, and a volume imaged while it was mounted can lack it (in our tests a flush alone,
+  with the disk online, did not write it).
 
 `forefst usn` reads the journal itself; the cursor is a second, independent record of where it stood.
 
@@ -184,8 +184,9 @@ result as "keep the current choice".
 
 A tie is a normal state (two equally current copies), not corruption:
 
-- a volume in the corpus exhibits one naturally, with both copies at clock 662, in the shape the driver's own
-  mount-time rewrite of the checkpoint leaves (the copies differ only in their self-address fields and checksum);
+- two volumes in the corpus exhibit one naturally (one of them a lab volume, Windows 11 24H2), both copies at the
+  same clock, in the shape the driver's own mount-time rewrite of the checkpoint leaves (the copies differ only in
+  their self-address fields and checksum);
 - on every ReFS volume of the test corpus slot 0 also holds the lower LCN, so "slot 0" and "lowest LCN" pick the same
   copy there.
 

@@ -54,7 +54,7 @@ below).
    heuristic, not a guarantee (a call that passes a change time sets it too), and it reaches MEDIUM at most.
 3. **The volume creation time — the weakest.** A file created on this volume cannot have been created before the
    filesystem existed, so a creation time earlier than the volume's own creation is inconsistent. It is not by
-   itself impossible: a copy that keeps the creation time (`robocopy /COPY:T`, a backup restore) brings an older
+   itself impossible: a copy or a restore that keeps the source's creation time brings an older
    time onto the volume, so the signal needs the analyst's context (see the tiers below).
 
 The `forefst.py <image> timestomp` subcommand combines all three and ranks suspects by confidence.
@@ -84,15 +84,23 @@ that:
   list of calls every call had its record: 7 on the controlled set and 558 on a generated volume (both format 3.14),
   where each record's change time was within 28 ms of the generator's own log of the call and, where a journal
   existed, equal to the journal's record of it; on the controlled set it equals the change time Windows itself
-  reported for each file afterwards. Every copy carried its source's change time. The log record of a call that sets
-  the change time itself has not been read (our tests made one, through `SetFileInformationByHandle`).
+  reported for each file afterwards. Every copy carried its source's change time. A call that sets the change time
+  too writes the four values it set and nothing of its own moment: in one test (the four times set in one call)
+  the moment of the call was in the change journal's two records of it and nowhere in the log. With the journal
+  deleted afterwards, the log still held, while it lasted, the file's creation record with its creation-day times
+  and the update that followed it, with the set times.
 
   What the records do not tell is why. On a real Windows volume such calls are routine: in the log of the corpus's
   Windows Server Insider system drive, hundreds of updates set a file's Created and thousands its Modified or Accessed back, by
   Windows servicing and application updates extracting files with their package dates. Use them to establish what was
   set, and when, on a file you are examining, not to screen a volume. `mlog --parse -v` lists the records (opcode 0x04
-  on the file's table) under a row dated by the latest time its payload's records carry (for a call that set times
-  back, at least the change time it wrote); it does not print the times the call set. The log is a rolling buffer, so old enough records
+  on the file's table) under the row of that call, which carries the latest of the times the call wrote. For a call
+  that set all four times back, that time is earlier than the latest time of the rows before it: the row reads
+  behind the log's order, and the two times around it (`TimeBefore`, `TimeAfter`) say where in the log the call was made (at
+  the very start of a log nothing earlier is carried, and the row reads in order). A call that set the times into
+  the future reads ahead of the log's order, and the rows after it stay in order (measured on Windows 11 24H2). It
+  does not print the four times
+  the call set. The log is a rolling buffer, so old enough records
   have aged out of it.
 - **A stream snapshot.** A snapshot descriptor timestamps the moment it was taken, not the file (see
   [`$SNAPSHOT`](../attributes/SNAPSHOT.md)). A file exists before it is snapshotted, so a creation time **later**
@@ -173,7 +181,7 @@ way to be wrong.
 | **ROUND_TIMESTAMPS** | both Created **and** Modified land on a whole second (`.0000000` sub-second) | intrinsic ($SI only) | **INFO**, not LOW — part of the copy signature |
 
 \* `PRE_FORMAT`, `CREATE_GT_MODIFY` — and `CHANGE_LATE` — also fire on a **creation-time-preserving copy**
-(robocopy `/COPY:T`, a backup restore), on files Windows servicing writes with their package dates, or on a legitimate
+or restore, on files Windows servicing writes with their package dates, or on a legitimate
 late attribute change on an aged file (measured); a rename or an ACL change plausibly does the same (not measured).
 These keep or set an old creation time; the change time is the source's after a copy, and the moment of the write
 after a program that sets the times and leaves the change time to the file system. Such a file is a genuine *inconsistency*, but whether it is malicious needs
@@ -326,9 +334,9 @@ The tiers are assigned in one function, `timestomp_verdict()`, which only the `t
 
 Two other checks are unreliable and should not be treated as primary signals:
 
-- **The NextFileId ordinal** is a per-directory child-creation ordinal: `RefsMoveFile` increments the parent
-  directory's counter and stamps the new child with the value. Every file keeps its ordinal as the low half of its
-  File ID, on every version; a directory's own-row copy (`$SI+0x58`) is written only below v3.11, so it is 0 on
+- **The file ordinal** is a per-directory child-creation ordinal: `RefsMoveFile` increments the parent
+  directory's counter and stamps the new child with the value. Every file keeps its ordinal as the second half of its
+  FileRef, on every version; a directory's own-row copy (`$SI+0x58`) is written only below v3.11, so it is 0 on
   native v3.14 (the object record holds the counter on every version).
 
   Within one directory, ordinals are assigned in creation order (`RefsMoveFile` increments the counter), so a
@@ -356,7 +364,7 @@ Only the `timestomp` command reports timestamp anomalies; the `files` listing ca
 forefst.py <image> timestomp                # HIGH rows; lower tiers counted in a trailer
 forefst.py <image> timestomp --min HIGH     # only high-confidence suspects
 forefst.py <image> timestomp --json         # machine-readable (every tier)
-forefst.py <image> timestomp --csv out.csv  # per-file CSV (every tier): ObjectRef, path, placement, residency, confidence, signals, evidence refs, MACB
+forefst.py <image> timestomp --csv out.csv  # per-file CSV (every tier): FileRef, FullPath, RecordPlacement, DataResidency, Confidence, Basis, Signals, EvidenceRefs, Created, Modified, Changed, Accessed
 forefst.py <image> timestomp --all          # every file with its flags (incl. NONE)
 forefst.py <image> timestomp --margin-days N # anomaly margin (default 1 day)
 ```
@@ -365,18 +373,18 @@ The `--margin-days` value is the slack every time comparison allows before calli
 ones, the hard-link one and the journal create one), which keeps ordinary clock skew and sub-day operation latency
 from generating noise.
 
-The two USN-based signals correlate a file to its journal records by **File ID** — the FileRef `(HomeOID, ordinal)`,
+The two USN-based signals correlate a file to its journal records by **FileRef** — `(HomeOID, ordinal)`,
 not the path — where the row has one; otherwise by file name, when that name is unique among live files. Because the
-File ID is unchanged by a rename or a cross-directory move, a file that was renamed or relocated after creation is
+FileRef is unchanged by a rename or a cross-directory move, a file that was renamed or relocated after creation is
 still matched to its true `FILE_CREATE` record, so `USN_CREATE_MISMATCH` and `USN_BASIC_INFO_CHANGE` are not
 defeated by an intervening move — a stomp cannot be hidden simply by moving the file afterward.
 
-See [File IDs](file_ids.md).
+See [File references](file_ids.md).
 
 ## Cross-references
 
 - [$STANDARD_INFORMATION](../attributes/STANDARD_INFORMATION.md) — the four timestamps (B/M/C/A at `$SI`+0x00/0x08/0x10/0x18) and where a file's copies of them sit
-- [File IDs](file_ids.md) — the FileRef that ties a file to its journal records across renames and moves, so a stomp can't be hidden by relocating the file
+- [File references](file_ids.md) — the FileRef that ties a file to its journal records across renames and moves, so a stomp can't be hidden by relocating the file
 - [Hard Links](hard_links.md) — why each name of a file carries a cached copy of the file's times, which lags behind a stomp made through another name until the file is opened, read and closed through that name (the `HARDLINK_MACB_MISMATCH` basis)
 - [USN Journal](../structures/usn_journal.md) — the in-place ring whose `BASIC_INFO_CHANGE` (reason exactly 0x8000) and `FILE_CREATE` records the journal signals read
 - [Artifact Timeline](artifact_timeline.md) — how the MACB times feed a unified event timeline
@@ -396,7 +404,7 @@ content change, check whether the file has streams.
 
 ## Evidence
 
-The four-FILETIME `$SI` layout, the NextFileId ordinal, and the per-handle "caller supplied this time explicitly"
+The four-FILETIME `$SI` layout, the file ordinal, and the per-handle "caller supplied this time explicitly"
 tracking are confirmed in the driver: `RefsComputeStandardInformationFromFcb` builds the `$SI` fields from the FCB
 (Windows 11 24H2), `RefsMoveFile` writes the directory child-creation ordinal, and `RefsSetBasicInfo` honours an explicit
 `FILE_BASIC_INFORMATION.ChangeTime`.
@@ -436,4 +444,4 @@ off these pages, in the project's records: `analysis/site_values.md` in the repo
 See [how this was verified](../methodology.md) to trace these statements to the exact images and measurements in
 `analysis/`.
 
-<!-- findings: MD_MISC_001, MD_SNAP_RA_010, MD_TS_RA_003, MD_TS_RA_007, MD_TS_RA_008, MD_TS_RA_009, MD_TS_RA_010, MD_TS_RA_011 -->
+<!-- findings: MD_MISC_001, MD_SNAP_RA_010, MD_TS_RA_003, MD_TS_RA_007, MD_TS_RA_008, MD_TS_RA_009, MD_TS_RA_010, MD_TS_RA_011, MD_TS_RA_012 -->

@@ -12,8 +12,9 @@ Each MLog data record (one 4 KiB log block) is a *LogCore data record* nesting f
 3. one or more merged redo blocks;
 4. the inner redo records that carry the operations.
 
-refs.sys sets the commit flag on the last record of each transaction; on the volumes measured each redo block held
-one transaction.
+refs.sys sets the commit flag on the last record of each transaction. A redo block holds the records of one
+transaction, or the part of one that continues into the next payload: a transaction too large for its payload
+continues in the next one.
 
 ## Record structure — four layers
 
@@ -89,8 +90,10 @@ type (== 2) is a data record.
 | 0x00 | 4 | total_size (u32) | Bytes of the block's records, the header excluded; the block occupies first_record_offset + total_size bytes |
 | 0x04 | 4 | first_record_offset (u32) | Offset to the first inner record (= 8) |
 
-A data record's payload holds one or more of these blocks, merged (up to 15; see *Iteration logic* below). On
-the volumes measured each block held the records of one transaction (start → operations → commit).
+A data record's payload holds one or more of these blocks, merged (several: the driver's walker has no count; see
+*Iteration logic* below). A
+block holds the records of one transaction (start → operations → commit), except where a transaction too large for
+its payload continues in the next payload's first block.
 
 ### Layer 4 — `_SmsRedoRecord` (minimum 0x38 = 56 bytes)
 
@@ -133,7 +136,7 @@ table is current, and how the current table carries from one redo block to the n
 
 ### Iteration logic
 
-A log payload holds a **chain of merged redo blocks** — up to 15 — and each block's records are budgeted
+A log payload holds a **chain of merged redo blocks** — several, with no fixed count — and each block's records are budgeted
 by that block's own `total_size`. Both loops are taken from the driver.
 
 **The chain (`ForEachBlockInMergedBlock`):**
@@ -161,9 +164,10 @@ while (record.size <= budget) and (record.size != 0):
  ptr += record.size
 ```
 
-The **last record of a block carries the commit flag** (bit 1 at `_SmsRedoRecord+0x2C`) on the volumes
-measured: refs.sys sets it on the last record of each transaction (`CmsMemLog::MergeTxLog`), and each measured
-block held one transaction. Measured on a dirty lab volume: every one of its redo blocks (in chains of up to 15)
+The **last record of a block carries the commit flag** (bit 1 at `_SmsRedoRecord+0x2C`): refs.sys sets it on
+the last record of each transaction (`CmsMemLog::MergeTxLog`). The exception is a transaction that continues in the
+next payload: its block in the first payload ends without the flag, and the next payload's first record carries no
+start flag. Measured on a dirty lab volume: every one of its redo blocks (in chains of several blocks)
 closes exactly under this budget, and the last record of every one carries the commit flag.
 
 ## Overall layout
@@ -177,8 +181,8 @@ The MLog is split into a control area and a data area.
 
 **A record's LSN** is (generation << 32) | the offset of its first 4 KiB block in the data area. The generation goes up
 by one in two cases: at a wrap, where the offset restarts at 0 (`LogCoreWriteDataRecord`; the scan then looks for the
-next record at the next generation's block 0), and when a log is begun to follow an earlier one, which keeps the
-offset (`MlLogOpenLog`; Windows 11 24H2). So a generation is not a count of laps: on one sample volume
+next record at the next generation's block 0), and when a writable mount opens the log (`MlLogOpenLog`; Windows 11 24H2):
+the new generation keeps the offset. So a generation is not a count of laps: on one sample volume
 generations 1 to 4 lie side by side in a log that never wrapped, the offsets running on at each change.
 
 ## MLog location
@@ -227,7 +231,7 @@ named.
    that row, with a value shorter than 0x30 bytes, or with a size below 0x50 clusters, and it refuses a size in bytes
    of 8 KiB or less or not 4 KiB-aligned. The table holds two rows: its name (key 0) and the log's
    location (key 1: a 4-byte key and a 48-byte value); on every volume measured the size is at least 0x50 clusters
-   and [1] = [0] + [2].
+   and [1] = [0] + [2]. The row's fields are in the table [below](#the-logfile-information-tables-location-row).
 2. **Reading a control copy.** Each copy is read as one 4 KiB log block at the LCN the row gives (an LCN of 0
    included), and its record header is tested before its integrity value: +0x04 equal to the volume's signature,
    +0x0C = 0x1000, +0x54 at least 0x78 and inside both the record's blocks and the 4 KiB read, +0x3C not more than
@@ -264,6 +268,22 @@ hold no record of it are reported as missing too; `mlog --stats` gives their cou
 Only this log instance's records count (its format magic and UUID). With no readable control copy, records with
 another format magic are left out and counted, and an earlier log of the same volume cannot be told from the
 current one.
+
+
+### The Logfile Information Table's location row
+
+The table (OID 0xA, with OID 0x9 its other copy) holds two rows: key 0, its name, and key 1, the log's location.
+
+**The value of key 1** (48 bytes, six u64 values; every format read):
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 8 | Data area start | The log data area's first cluster, a physical LCN; read by the driver when it opens the log |
+| 0x08 | 8 | Data area end | The cluster after the data area's last: the start plus the size on every volume measured; the driver does not read it |
+| 0x10 | 8 | Data area size | In clusters; the driver refuses a size below 0x50 clusters |
+| 0x18 | 8 | Control copy 0 | The LCN of the first control copy |
+| 0x20 | 8 | Control copy 1 | The LCN of the second control copy |
+| 0x28 | 8 | (not used) | 0 on every volume measured; the driver does not read it |
 
 ## Verifying a record
 
@@ -366,7 +386,7 @@ and 23H2 drivers (formats 3.7 to 3.10) are held, and were not read for the contr
 
 ## Redo records
 
-What each redo opcode does, how a log payload's records are grouped into one action, and the time a row
+What each redo opcode does, how a log's transactions are grouped into one row (one operation), and the time a row
 carries are on [MLog redo records](mlog_redo.md).
 
 ## Data area sizing
@@ -408,13 +428,31 @@ operations that the tree listing does not yet show.
 - Opcodes reveal what operations occurred (inserts, deletes, modifications)
 - The LSN range and record count indicate volume activity level
 - The checkpoint's log position (CHKP+0x70) ties the checkpoint to the log: replay after an unclean shutdown starts there
-- Payload classification maps each log payload's records to a derived action (CREATE, DATA_OR_REPARSE_WRITE, RENAME,
+- Row classification maps each log row (the transactions of one operation) to a derived action (CREATE, DATA_OR_REPARSE_WRITE, RENAME,
   MOVE, DELETE, and the low-level groups)
 - OID-to-path resolution names the directory a record acts in (the table's object id), and a name row names the file
   in it
-- Embedded timestamps in the InsertRow, UpdateDataWithRoot and UpdateRow values give a row its time; on the public
-  samples most rows carry one (from about seven rows in ten to almost all)
+- Embedded timestamps in the InsertRow, UpdateDataWithRoot and UpdateRow values give a row its time; a deletion
+  carries none, and a row with no time is placed by the log's order
 - CSV export enables bulk analysis and timeline correlation with other forensic artifacts
+
+**Two signals of a volume that was not dismounted.** A volume imaged on a running, paused or crashed machine was
+not dismounted. Two different signals can show it:
+
+- **The log is ahead of the tree.** Records lie at and after the checkpoint's log position (CHKP+0x70): the chain
+  of records of this log that start there, each where the one before it ends (at the end of the data area the chain
+  goes on at the first block, in the same or the next generation). A mount would replay them, since replay starts at
+  that position, so the tree the checkpoint describes may lack their changes: it can already hold some of them,
+  whose pages were written before the checkpoint record. `mlog` marks those rows
+  (`AfterCheckpoint`), and the commands that read the tree say how many log payloads lie after the checkpoint, as a
+  note: an image of a running machine is expected to be in this state. The positions are read; that a mount would
+  replay the records is derived (the tool does not run the replay).
+- **The tree is ahead of the checkpoint.** Objects of the Object Table carry a last-write log position past the
+  checkpoint's. A clean dismount writes the checkpoint last, so the two are equal. `summary`, `fastsummary` and
+  `integrity` report it as a finding (exit 2).
+
+The first is seen without the second: on lab volumes that were not dismounted, the log held payloads after the
+checkpoint and no object carried a later log position.
 
 **Tying the log to the Windows event log.** The machine that mounted the volume records each mount in its
 `Microsoft-Windows-ReFS/Operational` log as event 4. Its fields include `LogRestartStartLsn` and `LogRestartLastLsn`
@@ -441,10 +479,10 @@ modes via `forefst.py <image> mlog`:
 |------|-------------|
 | Default | Control area summary + record statistics |
 | `-v` | Per-record detail (opcode, name, allocator clock, flags, size) **plus a LogCore Record Headers table** for the first 64 log records in disk order — LSN, prevLSN, integrity value, type and payload offset, with `!chain` where `prevLSN[n] != LSN[n-1]` (the first record of a mount session, the wrap point, or a record of another log or a gap between them) |
-| `--parse` | Decoded log payloads: the derived action, file paths, timestamps (a row is a log payload, which can merge up to 15 redo blocks; its time is the latest its records carry) |
-| `--csv [FILE]` | One row per log payload: `Seq`, `Timestamp`, `TimeSource`, `DerivedAction`, `PathToday`, `ParentPathToday`, `Name`, `OID`, `Opcodes`, `OpcodesHex`, `RecordCount`, `PLCN`, `Block`; `OID` is the first user table the payload's records change, or the directory of the name the row shows (none when only system tables change), never the file; `PathToday` is empty when only system tables change |
+| `--parse` | The log rows, one per operation (the log's transactions that belong together, read in the log's order): the derived action, the name and its directory, the time (one its own records carry) or the two times around the row |
+| `--csv [FILE]` | One line per log row, 31 columns; each column and its level (read, derived, today) is on the [tool page](../tools/forefst.md#mlog--mlog-durable-transaction-log) |
 | `--stats` | Record-integrity verdict (every data record + both control copies) followed by the opcode frequency histogram |
-| `--json` | One document: `ReFSVersion`, `View`, `LogInstance`, `Control`, `ControlCopies`, `MLogInfo`, `EarlierLogs`, `DataArea`, `Integrity` (the same verdict as `--stats`), `Records` (every redo record once: its place, fields and decoded key) and `Transactions` (one entry per log payload with the `--csv` row's fields and values, plus `FirstRecordIndex` into `Records`; `Opcodes` / `OpcodesHex` are lists where the CSV joins them with `;`) |
+| `--json` | One document: `ReFSVersion`, `View`, `LogInstance`, `Control`, `ControlCopies`, `MLogInfo`, `EarlierLogs`, `DataArea`, `Integrity` (the same verdict as `--stats`), `RowCounts`, `Records` (every redo record once: its place, fields and decoded key, and the log row that holds it) and `LogRows` (one entry per log row with the `--csv` line's fields and values, plus `FirstRecordIndex` or `RecordIndices` into `Records`; `Opcodes` / `OpcodesHex` are lists where the CSV joins them with `;`), then `Statements` (what the command says beside its rows: [Statements](../tools/forefst.md#statements)) |
 | `--info` | Reference: all actions, opcodes, timestamps, schema names |
 | `--raw-scan` | Raw page classification (debug) |
 

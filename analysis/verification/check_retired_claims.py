@@ -66,8 +66,12 @@ def load_spec():
                 # never checked while the gate passed; it is refused, by its id and its column count
                 sys.exit("retired claims: FAIL -- row %r of %s has %d column(s), 5 expected (id, pattern, unless, "
                          "retired_by, correct)" % (p[0], os.path.basename(SPEC), len(p)))
+            # 1.15.0: an optional 6th column, `not_in` -- file names (comma-separated) the row is not applied to. For a
+            # name that one file must keep: the archived refsanalysis and its page keep `ObjectRef`, and the migration
+            # page records the old name of each column. A row without the column applies everywhere, as before.
             rows.append({"id": p[0], "pattern": p[1], "unless": p[2],
-                         "retired_by": p[3], "correct": p[4]})
+                         "retired_by": p[3], "correct": p[4],
+                         "not_in": {x.strip() for x in p[5].split(",") if x.strip()} if len(p) > 5 else set()})
     return rows
 
 
@@ -100,6 +104,13 @@ def targets():
         for fn in sorted(os.listdir(corpus)):
             if fn.endswith(".md"):
                 yield os.path.join(corpus, fn)
+    # 1.15.0 (the review of the rename's fixes): the samples' own pages (analysis/samples/README.md and the how-to
+    # beside it) are published too; the how-to still named the export index's `ObjectRef` column and no gate read it
+    samples = os.path.join(TREE, "analysis", "samples")
+    if os.path.isdir(samples):
+        for fn in sorted(os.listdir(samples)):
+            if fn.endswith(".md"):
+                yield os.path.join(samples, fn)
 
 
 def sentences(text):
@@ -142,6 +153,8 @@ def main():
         for sent, ln in sentences(text):
             for e in spec:
                 if not re.search(e["pattern"], sent, re.I):
+                    continue
+                if os.path.basename(path) in e["not_in"]:
                     continue
                 if e["unless"] and re.search(e["unless"], sent, re.I):
                     continue
@@ -256,6 +269,9 @@ def main():
         "oid530-no-schema": ("OID 0x530 is a **stream-type table without a schema** — unlike most other ReFS tables it does not use a schema-typed B+-tree.",
                              "| 0x530 | Security Descriptors | — | SID/ACL data (stream-type, no schema) |"),
         "chkp-area-not-decoded": ("0 when there is no area. Its content is not decoded |",),
+        # E167 / E168, two rows the sweep of 2026-11-21 missed (found 2026-12-17: structures/extent_descriptors.md, verbatim)
+        "data-extent-0c-summary-size": ("| 0x0C | 4 | Summary size (u32) | 0x200 on v3.14+, **0x1A0** on v3.4–v3.10 (the inline-form $DATA record uses 0x30) |",
+                                        "| 0x00 | 4 | Inner header size (u32) | Typically 0x88 (all versions) |"),
         "vbr-0x04-not-decoded": ("| 2 | 0x04 | Meaning not decoded. Set on every volume measured whose flags were not edited by hand | v3.4 |",),
         # E171 (RC3a, 2026-11-21): the timestomp page and the register as they stood, verbatim; E167's mlog.md residue
         "mlog-no-stomp-record": ("The log does not record the stomp; the evidence is the file's **creation**",
@@ -445,12 +461,54 @@ def main():
                                                     "Read as corroboration, the pair would flag ~22 % of our test files and ~95 % of the files of that real Windows volume"),
         "medium-few-hundred-real-volume": ("Under these tiers that volume's reviewable set is a few hundred HIGH and a few hundred MEDIUM rows, against more than a hundred thousand.",
                                            "With the tiers above, the reviewable set on that volume is **a few hundred HIGH and a few hundred MEDIUM**, rather than"),
+        # 1.15.0, the rename: the 1.14.3 help line of `files`, and `mlog --parse -v` / `mlog --json` as 1.14.3 printed them
+        "objectref-column": ("List files and directories. Identity is one `ObjectRef` column",
+                             "OBJECTREF = the host file's reference (HomeOID:FileID)"),
+        "mlog-targetoid": ("a record's TargetOID is the table its key path names",
+                           "0x1  RedoInsertRow  target_oid=0x700 (inherited)"),
+        # 1.15.0 (found after the first gate that followed the rename): the bare word, as two pages still had it (item3/before/after_gate/)
+        "mlog-targetoid-word": ("`mlog --parse -v` prints each redo record as `opcode  name  target_oid  @PLCN.blk+offset  key`",),
+        "usn-sourceinfo-zero-unless-marked": (
+            "SourceInfo (with SourceInfoHex beside it) is 0 unless a process set USN source flags on its handle",),
+        # 1.15.0 (PLAN_1.15 section 3, item 9): methodology.md as it stood to 1.14.3 (item9/before/)
+        "methodology-register-audit-1142": (
+            "a new audit of the register, row by row, is planned for release 1.14.2.",),
+        # 1.15.0 (the vocabulary, 2026-12-15): the names as the 1.14.3 tool and pages wrote them
+        "fileid-column": ("the `files` CSV gives HomeOID and FileID in two columns",),
+        "usn-parentfileid": ("`usn --csv` gives ParentOID and ParentFileID",),
+        "sid-spelling": ("`security --files --json` gives OwnerSid and GroupSid",),
+        "journalid-spelling": ("`summary --json` gives USNJournalID for the journal",),
+        # E240 (2026-12-17): the published 1.14.3 page, and the dev page until 2026-12-16
+        "revindex-value-floor-24": ("Value sizes range 24--104 bytes depending on filename length.",
+                                    "Value sizes start at 24 bytes and grow with the filename's length."),
+        # E171 as amended 2026-12-17 (labU read one such record): the timestomp page and MD_TS_RA_010 until that day
+        "timestomp-four-time-record-not-read": ("Every copy carried its source's change time. The log record of a call that sets\n  the change time itself has not been read (our tests made one, through `SetFileInformationByHandle`).",
+                                                "The log record of a call that sets the change time itself has not been read (E171)."),
+        # 1.15.0 E241: the tool page, the MLog page and the tool's text as they read before the log rows
+        "mlog-up-to-15-redo-blocks": ("A row is one log payload: it can merge up to 15 redo blocks, and its time is the",
+                                      "A data record's payload holds one or more of these blocks, merged (up to 15; see *Iteration logic* below).",
+                                      "(chains up to 15) and every one closes exactly under `total_size`"),
+        # 1.15.0 release close: the note of the commands that read the tree, and the MLog page, as they read before
+        "after-checkpoint-not-in-listing": ("Windows would replay them at the next mount, and the listing does not show their changes (`mlog` lists them).",
+                                           "that position, so the tree the checkpoint describes does not show their changes."),
+        # 1.15.0 E242: the MLog pages and the crash page as they read before the release close
+        "mlog-each-block-one-transaction": ("refs.sys sets the commit flag on the last record of each transaction; on the volumes measured each redo block held\none transaction.",
+                                            "blocks (on the volumes measured, one transaction per block). Its on-disk format nests four layers"),
         # 1.14.3 E239: the usn help and the register as they read before the identity audit
         "homeoid-containing-directory": ("the ObjectRef `files` gives a file; HomeOID is the containing directory for a file / the object's own OID for a directory",
                                          "a deleted file's reference (containing-dir OID, FileId) is never re-issued",
                                          "MLog's `object_id` is a table/path namespace (not the file-OID), so the super-timeline"),
+        # 1.15.0 items 1-7 (FEATURES_1.15 section 15.1): the legend, the robocopy example and three API lines, as they read before
+        "timestomp-legend-api-claim": ("$SI change-time post-dates created/modified (SetFileTime/PowerShell/.NET can't reach change-time) — defeated by a native-API/raw-disk stomp",),
+        "copy-robocopy-copy-t-keeps-created": ("a copy that keeps the creation time (`robocopy /COPY:T`, a backup restore) brings an older time onto the volume",
+                                               "normal for a copied or restored one (robocopy `/COPY:T`, restores)"),
+        "api-no-user-facing-api-sets": "a last-write order in log time that no user-facing API sets",
+        "api-cannot-use-windows-decompression": "None of these formats use `RtlDecompressBuffer`: a tool cannot use the Windows decompression API",
+        "api-standard-apis-do-not-expose-compression": "a tool must read the policy and the containers instead, and standard Windows APIs (including `fsutil`) do not expose them",
         "key-len-few-hundred-exceptions": ("Inside an embedded node, `key[0:8]` is the value's length as a little-endian u64, on nearly every row measured (a few hundred exceptions).",
                                            "- The key rules: `key[0:8]` is the value length on > 99.9 % of the embedded rows in our tests; `key[8:]` is the start"),
+        # 1.15.0 PG8 (2026-12-21): the crash page as it read before the lab O measurement
+        "inline-version-not-measured": ("measured: no log window of the corpus holds an inline file written twice.",),
     }
     dead = []
     for e in spec:

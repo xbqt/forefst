@@ -187,12 +187,13 @@ def test_k072_a_live_but_unlinked_parent_is_not_labelled_gone():
 
 def test_k072_a_root_child_gets_the_same_leading_slash_as_every_other_path():
     # acceptance 1.14.0 (K22): every path in `files`' FullPath form -- no leading '/', the root '.', a root child its
-    # bare name (the one form K072 asked for, now without the slash); a '/' parent is the root too
-    assert F._usn_full_path(".", "pagefile.sys") == "pagefile.sys"
-    assert F._usn_full_path("/", "pagefile.sys") == "pagefile.sys"
-    assert F._usn_full_path("Users", "a.txt") == "Users/a.txt"
-    assert F._usn_full_path("", "x") == "x"
-    assert F._usn_full_path(".", ".") == "."                                    # the root's own records
+    # bare name (the one form K072 asked for, now without the slash); a '/' parent is the root too. 1.15.0: `usn` no
+    # longer joins a parent's path to a name (ParentPathToday); the one joiner is `_join_path`
+    assert F._join_path(".", "pagefile.sys") == "pagefile.sys"
+    assert F._join_path("/", "pagefile.sys") == "pagefile.sys"
+    assert F._join_path("Users", "a.txt") == "Users/a.txt"
+    assert F._join_path("", "x") == "x"
+    assert F._join_path(".", ".") == "."                                        # the root's own records
 
 
 # K066 -- `summary` printed the allocator's unallocated count as "free". Windows' own fsutil output for this
@@ -454,32 +455,35 @@ def test_timeline_fileref_is_one_files_history():
     import csv, io
     r = _sample_run("lab314_main.raw", "forefst.py", "timeline", "--fileref", "0x70b:0x7", "--csv")
     rows = list(csv.DictReader(io.StringIO(r.stdout)))
-    # acceptance 1.14.0 (Q-C): a row's path today (a USN row has none: its Name)
+    # acceptance 1.14.0 (Q-C); 1.15.0 (the maintainer, 2026-12-15): a row's name and its directory's path today, two
+    # columns, never joined
     own = [row for row in rows if row["Source"] != "MLog"]
-    assert own and {row["PathToday"] or row["Name"] for row in own} == {"LAB_0906/t15/linked.bin",
-                                                                        "LAB_0906/t15/linked_alias.bin"}
-    # U12 (1.14.1): `--fileref` / `--id` merges the log payloads whose records name the file; a payload row shows its
-    # own table (it can be the parent's), and each says how it was kept
+    assert own and {(row["ParentPathToday"], row["FileName"]) for row in own} == {("LAB_0906/t15", "linked.bin"),
+                                                                                 ("LAB_0906/t15", "linked_alias.bin")}
+    # U12 (1.14.1): `--fileref` / `--id` merges the log rows whose records name the file (1.15.0: one row per
+    # operation); a row shows its own table (it can be the parent's), and each says how it was kept
     mlog = [row for row in rows if row["Source"] == "MLog"]
-    assert mlog and all(re.search(r"\[by (its file id|one of its names)\]$", row["Event"]) for row in mlog), mlog
-    assert re.search(r"timeline --id 0x70b:0x7: %d log payload rows of \d+ \(" % len(mlog), r.stderr), r.stderr[-800:]
+    assert mlog and all(re.search(r"\[by (its FileRef|one of its names)\]$", row["Event"]) for row in mlog), mlog
+    assert re.search(r"timeline --id 0x70b:0x7: %d log rows of \d+ \(" % len(mlog), r.stderr), r.stderr[-800:]
     assert "leaves out MLog events" not in r.stderr
 
 
 def test_timeline_oid_includes_the_si_events_of_files_filed_under_it():
     import csv, io
     r = _sample_run("lab314_main.raw", "forefst.py", "timeline", "--oid", "0x70b", "--source", "SI", "--csv")
-    names = {row["PathToday"] for row in csv.DictReader(io.StringIO(r.stdout))}      # acceptance 1.14.0 (Q-C)
-    assert "LAB_0906/t15/linked.bin" in names          # 1.13.0: a file's $SI rows carried no oid and were dropped
+    # acceptance 1.14.0 (Q-C); 1.15.0: the name and its directory's path today in two columns
+    names = {(row["ParentPathToday"], row["FileName"]) for row in csv.DictReader(io.StringIO(r.stdout))}
+    assert ("LAB_0906/t15", "linked.bin") in names     # 1.13.0: a file's $SI rows carried no oid and were dropped
 
 
 def test_timeline_text_header_describes_the_oid_the_si_rows_show():
     """The text-mode header said '$SI shows OID —' for files after the $SI rows began carrying the file's home
-    OID; the golden runs only --csv, so it could not see the contradiction."""
+    OID; the golden runs only --csv, so it could not see the contradiction. 1.15.0 (the log rows): the column is
+    the row's FileRef, and the header says so."""
     r = _sample_run("lab314_main.raw", "forefst.py", "timeline", "--fileref", "0x70b:0x7", "--source", "SI")
     rows = [l for l in r.stdout.splitlines() if "  $SI  " in l]
-    assert rows and all(" 0x70b " in l for l in rows), rows
-    assert "$SI shows OID —" not in r.stdout and "HOME directory's OID in $SI and USN" in r.stdout, r.stdout[:900]
+    assert rows and all(" 0x70b:0x7 " in l for l in rows), rows
+    assert "$SI shows OID —" not in r.stdout and "the third column is the row's FileRef" in r.stdout, r.stdout[:900]
 
 
 def test_timeline_fileref_with_no_usn_event_does_not_call_the_journal_inactive():
@@ -638,12 +642,12 @@ def test_export_resident_all_counts_empty_and_extent_files_by_what_they_are(tmp_
 def test_refsanalysis_details_prints_the_fileref_files_prints_for_an_embedded_file():
     """For an embedded file whose data is in extents, `details` read the FileRef from the split-row layout
     (value+0x08/+0x00) because it gated on the walk's raw flag, printing e.g. 'FileRef: 0x1e000000001:0x10028000000a8'
-    and a false 'relocated/hard-linked' line; `files` gives the file's real ObjectRef."""
+    and a false 'relocated/hard-linked' line; `files` gives the file's real FileRef."""
     walk = _specials_walk()
     p, e = next((p, e) for p, e in sorted(walk.items()) if not e.get("is_dir")
                 and F._record_placement(e) == "embedded" and F._data_residency(e) == "extents")
     out = _sample_run("win11refs2tspecials.raw", "refsanalysis.py", "details", p).stdout
-    ref = [l for l in out.splitlines() if l.strip().startswith("ObjectRef:")]       # acceptance 1.14.0 (N497)
+    ref = [l for l in out.splitlines() if l.strip().startswith("ObjectRef:")]     # the archived tool's label (N497)
     assert ref and ref[0].split()[1] == F._file_ref(e), (p, ref, F._file_ref(e))
     assert ("relocated" in out) == (e.get("home_oid") != e.get("parent_oid")), out[:1500]
 

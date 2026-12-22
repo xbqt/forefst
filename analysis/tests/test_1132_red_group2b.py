@@ -1229,8 +1229,8 @@ def _d26_statements(out):
 
 
 def _files_listing(out):
-    """`files`' CSV on stdout: the header and every ObjectRef row (the log lines on stderr are not part of it)."""
-    return [ln for ln in out.splitlines() if ln.startswith("ObjectRef,") or re.match(r"^0x[0-9a-f]+:0x[0-9a-f]+,", ln)]
+    """`files`' CSV on stdout: the header and every FileRef row (the log lines on stderr are not part of it)."""
+    return [ln for ln in out.splitlines() if ln.startswith("FileRef,") or re.match(r"^0x[0-9a-f]+:0x[0-9a-f]+,", ln)]
 
 
 def _d26_reads(v, key, out, before):
@@ -1374,5 +1374,5 @@ def test_d26_matchers_accept_the_decided_wording_and_reject_todays_lines():
     for s in bad:
         assert not _d26_statements(s), s
     assert _PS_HINT.search(bad[0])
-    csv = "ObjectRef,FullPath\n0x709:0x0,test/t3/tb\n[forefst] Done. 1 entries\n0x70a:0x2,a"
-    assert _files_listing(csv) == ["ObjectRef,FullPath", "0x709:0x0,test/t3/tb", "0x70a:0x2,a"]
+    csv = "FileRef,FullPath\n0x709:0x0,test/t3/tb\n[forefst] Done. 1 entries\n0x70a:0x2,a"
+    assert _files_listing(csv) == ["FileRef,FullPath", "0x709:0x0,test/t3/tb", "0x70a:0x2,a"]

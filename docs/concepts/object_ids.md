@@ -6,8 +6,8 @@ handle by which the whole filesystem refers to a directory: the parent-child edg
 reference in every child's directory entry all name a directory by its OID.
 
 **A file, by contrast, has no OID of its own.** A file lives *inside* its parent directory's B+-tree and is
-named by a **FileId** — the directory's OID paired with a per-directory ordinal. The companion page,
-[File IDs](file_ids.md), covers that identifier in full. This page is about the OID: what it is, why its
+named by a **FileRef** — the directory's OID paired with a per-directory ordinal. The companion page,
+[File references](file_ids.md), covers that identifier in full. This page is about the OID: what it is, why its
 ordering is trustworthy evidence, and why it is the one reliable key for joining the records of one
 object.
 
@@ -48,8 +48,8 @@ change journal: in one journal-rich image, every directory move across parents r
 identifier unchanged — only its parent reference flipped from the old directory to the new one.
 
 So a join keyed on the OID still holds after any reorganisation of the tree, and the OID identifies a
-directory across its whole history. Files behave the same way through their FileId, whose
-directory half is likewise fixed at creation — see [File IDs](file_ids.md).
+directory across its whole history. Files behave the same way through their FileRef, whose
+directory half is likewise fixed at creation — see [File references](file_ids.md).
 
 ## The OID is the reliable join key
 
@@ -58,7 +58,7 @@ sources on it:
 
 - the **[Object Table](../structures/object_table.md)** — OID to the object's B+-tree root, schema
   reference, and the log position (LSN) of the object's last write at value+0x18 (offset) / value+0x1C (segment),
-  a last-write order in log time that no user-facing API sets;
+  a last-write order in log time, written by the driver;
 - the **[USN journal](../structures/usn_journal.md)** — a directory's own records carry its FileRef `OID:0x0`; the
   OID is also the parent reference of the change events of the names in it and the home half of the FileRef of every
   file created in it (a file's own events are joined on its whole FileRef, never on that half);
@@ -104,8 +104,8 @@ Two consequences follow directly:
 
 ## Cross-references
 
-- [File IDs](file_ids.md) — the companion identifier: how a *file* (which has no OID) is uniquely and
-  durably identified by its FileId, and why the directory half of that FileId is an OID fixed at creation
+- [File references](file_ids.md) — the companion identifier: how a *file* (which has no OID) is uniquely and
+  durably identified by its FileRef, and why the directory half of that FileRef is an OID fixed at creation
 - [OID Allocation](oid_allocation.md) — the monotonic counter, the 0x700/0x701 boundary in detail, and how
   gap density becomes a deleted-object estimate
 - [System OIDs](../structures/system_oids.md) — the 0x00–0x6FF system range and the fixed table OIDs
@@ -133,7 +133,8 @@ keeps its OID across a move is observed on disk: in a journal-rich image, 93 rec
 left the directory's own identifier unchanged, with only the parent reference changing. The Object Table value
 sizes (legacy 240/248 B with a 200/208-byte payload, compact 80/88 B, 104/112 B with SHA-256) are disk-decoded.
 The value+0x18 LSN reading rests on a controlled lab series (one directory changed per step, a control left
-untouched) and on the volumes measured, where the highest value equals the checkpoint's own log position.
+untouched) and on the clean volumes measured, where the highest value equals the checkpoint's own log position (a volume
+that was not dismounted can carry higher values).
 
 See [how this was verified](../methodology.md) for the method.
 

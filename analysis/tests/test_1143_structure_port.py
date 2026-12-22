@@ -37,6 +37,8 @@ ALL_VIEWS = ["boot", "supb", "chkp", "containers", "objects", "schema", "parentc
 # S2 (the tables byte audit): u32[0] is the definition's size, u32[1] the descriptor's offset (`schema -vv`)
 ACCOUNTED = [("    descriptor_size:     ", "    definition_size:     "),
              ("    key_desc_size:       ", "    descriptor_offset:   ")]
+# 1.15.0 (the vocabulary: `Id` is a word): the two labels of the `schema` table's header line, and nothing else
+_SCHEMA_HEADER = re.compile(r"^(  Type)ID(   Name +u32\[8\]   Self)ID$")
 # refsanalysis 1.14.0's known issue, fixed: an Object Table entry from 0x701 up is a directory (`objects`); in the table
 # the name column keeps its width, in the -vv headings the name ends the line
 _DIR_IN_TABLE = re.compile(r"Directory/File (\(0x[0-9a-f]+\))(  +)")
@@ -73,6 +75,7 @@ def _expected(text, view=None):
             if line.startswith(old):
                 line = new + line[len(old):]
                 break
+        line = _SCHEMA_HEADER.sub(r"\1Id\2Id", line)
         line = _DIR_IN_TABLE.sub(lambda m: "Directory %s%s" % (m.group(1), m.group(2) + " " * 5), line)
         line = _DIR_AT_END.sub(r"Directory \1", line)
         if view == "parentchild":
@@ -101,6 +104,9 @@ def test_the_relabels_are_exact():
     assert _expected("    descriptor_size:     0x50 (80)") == "    definition_size:     0x50 (80)"
     assert _expected("    key_desc_size:       0x18 (24)") == "    descriptor_offset:   0x18 (24)"
     assert _expected("  descriptor_size:     0x50") == "  descriptor_size:     0x50"          # another indent: kept
+    hdr = "  TypeID   Name                                           u32[8]   SelfID"
+    assert _expected(hdr) == "  TypeId   Name                                           u32[8]   SelfId"
+    assert _expected("    TypeID: 0x10") == "    TypeID: 0x10"                               # not the header: kept
     row = "  0x701    Directory/File (0x701)            0x1003c         0x3c   MSB+  +168"
     assert _expected(row) == "  0x701    Directory (0x701)                 0x1003c         0x3c   MSB+  +168"
     assert _expected("  OID 0x705 — Directory/File (0x705)") == "  OID 0x705 — Directory (0x705)"

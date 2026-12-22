@@ -97,11 +97,11 @@ STRUCTURE_GROUPS = [
         "btree_node.md", "page_header.md", "page_references.md", "directory_entries.md",
         "extent_descriptors.md", "reverse_index.md",
     ]),
-    ("System tables (the 13 roots)", [
+    ("System tables", [
         "object_table.md", "schema_table.md", "parent_child_table.md", "container_table.md",
         "container_index.md", "allocators.md", "block_refcount.md", "integrity_state.md",
         "volume_info.md", "security_descriptors.md", "reparse_points.md", "upcase_table.md",
-        "trash_table.md",
+        "trash_table.md", "heat_engine_table.md",
     ]),
     ("Journals & logs", [
         "usn_journal.md", "mlog.md", "mlog_redo.md",

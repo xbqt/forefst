@@ -553,11 +553,13 @@ def earlier_statement(text, counts):
 
 
 def _states_latest_payload_time(text):
-    """N189 / I1: a line (or two-line window) that says the time shown is the LATEST embedded time of the payload."""
+    """N189 / I1: a line (or two-line window) that says the time shown is the LATEST time the row's own records carry
+    (1.15.0, one row per operation: "its time is the latest time its own records carry"; until then, of the log
+    payload's records)."""
     lines = text.splitlines()
     for i in range(len(lines)):
         blob = " ".join(lines[i:i + 2])
-        if (re.search(r"(?i)\blatest\b", blob) and re.search(r"(?i)\bpayloads?\b|\blog records?\b", blob)
+        if (re.search(r"(?i)\blatest\b", blob) and re.search(r"(?i)\bown records\b|\bpayloads?\b|\blog records?\b", blob)
                 and re.search(r"(?i)\btimes?\b|timestamp|filetime", blob)):
             return blob
     return None
@@ -866,8 +868,9 @@ def test_lb36_earlier_volume_raw_scan_lists_only_the_earlier_volumes_records(mon
 
 def _two_volume_dated_log(tmp_path):
     """Current instance: 4 dated payloads (generation 1). An earlier volume's log (generation 2): 4 dated payloads
-    and 1 undated one, two redo records each -- 4 rows `timeline` would have printed, 5 log records, 10 redo
-    records (LB14 / LB28: `timeline` counts its rows)."""
+    and 1 undated one, two redo records each -- 5 rows `timeline` would have listed (1.15.0: a row without a time is
+    listed too; until then 4, the dated ones), 5 log records, 10 redo records (LB14 / LB28: `timeline` counts its
+    rows)."""
     log = SynLog(tmp_path / "log.raw")
     for k in range(1, 5):
         log.blocks[k] = payload_block(MAGIC_A, UUID_A, 3, lsn(1, k), lsn(1, k - 1) if k > 1 else 0,
@@ -882,11 +885,11 @@ def _two_volume_dated_log(tmp_path):
 @pytest.mark.parametrize("mode", [(), ("--csv",)], ids=["text", "csv"])
 def test_lb1_timeline_states_the_mlog_count_left_out_with_the_options_name(monkeypatch, tmp_path, mode):
     rc, out, err = inproc(monkeypatch, _two_volume_dated_log(tmp_path), "timeline", "--fast", *mode)
-    hits, other = stated_count(err if mode else out + "\n" + err, 4, (5, 10), _UNIT_ROWS)
-    assert hits, "no statement gives the 4 earlier-volume rows left out, named as rows, with `mlog --earlier-logs`" \
+    hits, other = stated_count(err if mode else out + "\n" + err, 5, (4, 10), _UNIT_ROWS)
+    assert hits, "no statement gives the 5 earlier-volume rows left out, named as rows, with `mlog --earlier-logs`" \
         + _ctx(rc, out, err)
-    assert not other, "a statement counts the earlier volume's log records (5) or redo records (10), not its 4 rows " \
-                      "(LB14): %r" % other
+    assert not other, "a statement counts the earlier volume's dated rows only (4) or its redo records (10), not " \
+                      "its 5 rows (LB14): %r" % other
     assert rc == 0, "exit 0 (Q1 A)" + _ctx(rc, out, err)
     if mode:
         lines = [ln for ln in out.splitlines() if ln.strip()]
@@ -905,8 +908,9 @@ def test_lb1_earlier_volume_csv_lists_the_earlier_volumes_payloads_on_image_win1
     assert rc == 0, "`mlog --earlier-logs --csv` must exit 0" + _ctx(rc, out, err)
     hdr, rows, at = csv_table(out)
     plcns = [_as_int(r[_col(hdr, r"(?i)^plcn$")]) for r in rows]
-    assert sorted(plcns) == sorted(R.old_plcn), "%d rows at %d PLCNs; the earlier log's 119 payloads are at %d" \
-        % (len(plcns), len(set(plcns)), len(R.old_plcn))
+    # 1.15.0 (one row per operation; in this view a row ends at its payload's end): 164 rows in the 119 payloads
+    assert sorted(set(plcns)) == sorted(R.old_plcn) and len(plcns) == 164, \
+        "%d rows at %d PLCNs; the earlier log's 119 payloads are at %d" % (len(plcns), len(set(plcns)), len(R.old_plcn))
     bad = [r for r in rows if REF_UUID_OLD not in r or REF_MAGIC_OLD not in [_as_int(c) for c in r]]
     assert not bad, "rows without the earlier log's magic 0x6d790647 / UUID c2fb82a9-...: %r" % bad[:2]
 
@@ -919,7 +923,7 @@ def test_lb1_mlog_and_timeline_state_the_count_left_out_on_image_win11refs2gtarg
         text, n, wrong, unit = out + "\n" + err, 119, (677,), _UNIT_RECORDS
     else:
         rc, out, err = cli(R.rel, "timeline", "--csv")
-        text, n, wrong, unit = err, 96, (119, 677), _UNIT_ROWS
+        text, n, wrong, unit = err, 164, (96, 119, 677), _UNIT_ROWS      # 1.15.0: every row (96 were dated)
         first = next((ln for ln in out.splitlines() if ln.strip()), "")
         _keep("source" in first.lower(), "timeline --csv: stdout must start with the CSV header: %r" % first)
     _keep(rc == 0, "golden rc 0 (Q1 A keeps it): rc %d" % rc)
@@ -1672,11 +1676,16 @@ def test_n218_mlog_json_names_the_record_handle_a_handle(monkeypatch, tmp_path):
 
 def test_n218_mlog_parse_v_says_what_target_oid_is(monkeypatch, tmp_path):
     rc, out, err = inproc(monkeypatch, _handle_log(tmp_path), "mlog", "--parse", "-v")
-    if "target_oid" in out:
-        legend = [ln for ln in out.splitlines() if "target_oid" in ln and not re.search(r"target_oid=0x", ln)]
+    # 1.15.0 (the rename): the label is `table_oid` on the record lines AND in the legend; the old word is printed nowhere
+    assert "target_oid" not in out, "the old label is still printed: %r" % [
+        ln for ln in out.splitlines() if "target_oid" in ln][:3]
+    if "table_oid" in out:
+        # the record lines print `table_oid=<value>` (0x..., `(none)`, with `(inherited)`); the legend never has `=`
+        # straight after the word, so a record line cannot stand in for it
+        legend = [ln for ln in out.splitlines() if "table_oid" in ln and "table_oid=" not in ln]
         ok = [ln for ln in legend
-              if re.search(r"(?i)target_oid\s*(?:=|:|is|means|names|--|—)\s*[^\n]{0,100}\b(?:table|key)\b", ln)]
-        assert ok, "no line says what target_oid is: %r" % legend
+              if re.search(r"(?i)table_oid\s*(?:=|:|is|means|names|--|—)\s*[^\n]{0,100}\b(?:table|key)\b", ln)]
+        assert ok, "no line says what table_oid is: %r" % legend
     else:
         assert re.search(r"(?i)\btable\w*\s*[=:]\s*0x", out), "the record lines name no table" + _ctx(rc, out, err)
 
@@ -1791,18 +1800,23 @@ N260_OPS_V34 = [0x08, 0x09, 0x12, 0x14, 0x15, 0x16, 0x17, 0x18, 0x0C, 0x0D]
 
 
 def _mnemonics(monkeypatch, tmp_path, ops, mode, vmin):
-    """{opcode: the mnemonic `mlog` prints} on a log of one single-record payload per opcode. In `--parse` the
-    mnemonic line may gain the opcode numbers (N260's row allows them there): a `0x..` token is not the mnemonic."""
-    log = build_log(tmp_path / ("ops%d.raw" % vmin), [[[redo_rec(op)]] for op in ops]).write()
-    rc, out, err = inproc(monkeypatch, log, "mlog", mode, vmin=vmin)
-    if mode == "--csv":
-        hdr, rows, _at = csv_table(out)
-        c = _col(hdr, r"(?i)^opcodes$")
-        cells = [r[c] for r in rows]
-    else:
-        cells = [" ".join(t for t in re.split(r"[\s;,()\[\]]+", nxt) if t and not re.fullmatch(r"0x[0-9a-fA-F]+", t))
-                 for _row, nxt in _parse_rows(out)]
-    _fx(len(cells) == len(ops), "%d rows for %d payloads" % (len(cells), len(ops)) + _ctx(rc, out, err))
+    """{opcode: the mnemonic `mlog` prints} for each opcode as a single-record payload. In `--parse` the mnemonic
+    line may gain the opcode numbers (N260's row allows them there): a `0x..` token is not the mnemonic. 1.15.0 (one
+    row per operation): payloads that follow each other in one log can join into one row, so each opcode is given a
+    log of its own and must give exactly one row."""
+    cells = []
+    for op in ops:
+        log = build_log(tmp_path / ("ops%d_%02x.raw" % (vmin, op)), [[[redo_rec(op)]]]).write()
+        rc, out, err = inproc(monkeypatch, log, "mlog", mode, vmin=vmin)
+        if mode == "--csv":
+            hdr, rows, _at = csv_table(out)
+            c = _col(hdr, r"(?i)^opcodes$")
+            got = [r[c] for r in rows]
+        else:
+            got = [" ".join(t for t in re.split(r"[\s;,()\[\]]+", nxt) if t and not re.fullmatch(r"0x[0-9a-fA-F]+", t))
+                   for _row, nxt in _parse_rows(out)]
+        _fx(len(got) == 1, "%d rows for the payload of opcode 0x%x" % (len(got), op) + _ctx(rc, out, err))
+        cells.append(got[0])
     return dict(zip(ops, cells))
 
 
@@ -1942,13 +1956,16 @@ def test_n260_mlog_csv_carries_each_records_opcode_number(monkeypatch, tmp_path)
     log = build_log(tmp_path / "log.raw", [[[redo_rec(0x1F), redo_rec(0x20)]], [[redo_rec(0x0A)], [redo_rec(0x29)]]])
     rc, out, err = inproc(monkeypatch, log.write(), "mlog", "--csv")
     hdr, rows, _at = csv_table(out)
-    want = [[0x1F, 0x20], [0x0A, 0x29]]
-    cols = []
+    # 1.15.0 (one row per operation): the two payloads' four records are one row here (no name, no time); the
+    # column holds a row's opcodes in record order, however the rows are cut
+    flat = [0x1F, 0x20, 0x0A, 0x29]
+    cols, want = [], None
     for i in range(len(hdr)):
         toks = [re.split(r"[;\s]+", r[i].strip()) if i < len(r) else [] for r in rows]
         if all(t and all(re.fullmatch(r"0x[0-9a-fA-F]+", x) for x in t) for t in toks) and \
-                [[int(x, 16) for x in t] for t in toks] == want:
+                [int(x, 16) for t in toks for x in t] == flat:
             cols.append(i)
+            want = [[int(x, 16) for x in t] for t in toks]
     assert cols, "no CSV column holds each row's opcodes as hex in record order: %r" % hdr
     # critic D9: the list form and the padding are decided -- ';'-joined (K25 A), lower-case unpadded (K15 A, K16 A)
     exact = [";".join("0x%x" % op for op in w) for w in want]
@@ -2016,12 +2033,15 @@ def test_n311_csv_rows_carry_the_4k_block_within_their_cluster(monkeypatch, tmp_
     log.control(lsn(1, 0x31), lsn(1, 0x31)).write()
     rc, out, err = inproc(monkeypatch, log, "mlog", "--csv")
     hdr, rows, _at = csv_table(out)
-    ks = list(range(1, 0x31))
+    # 1.15.0 (one row per operation): a row names the payload it begins in, and the rows here run over several
+    # payloads; the payloads they begin in are among the log's, and each row gives that payload's cluster and block
+    ks = {(log.cluster_of(k), k % 16) for k in range(1, 0x31)}
     pc = _col(hdr, r"(?i)^plcn$")
-    _keep([_as_int(r[pc]) for r in rows] == [log.cluster_of(k) for k in ks], "the PLCN column changed its values")
-    cols = [hdr[i] for i in range(len(hdr)) if i != pc and not re.search(r"(?i)seq|count", hdr[i])
-            and [_as_int(r[i]) for r in rows] == [k % 16 for k in ks]]
-    assert cols, "no CSV column gives the 4 KiB block within the cluster (0..15): %r" % hdr
+    _keep(rows and {_as_int(r[pc]) for r in rows} <= {c for c, _b in ks}, "the PLCN column changed its values")
+    cols = [hdr[i] for i in range(len(hdr)) if i != pc and not re.search(r"(?i)seq|count|part|payload|transact", hdr[i])
+            and all((_as_int(r[pc]), _as_int(r[i])) in ks for r in rows)]
+    assert cols == ["Block"], "no CSV column gives the 4 KiB block within the cluster (0..15): %r" % hdr
+    _keep(sum(int(r[_col(hdr, r"(?i)^payloads$")]) for r in rows) == 0x30, "the rows do not hold the log's 48 payloads")
 
 
 @pytest.mark.parametrize("mode", ["--csv", "--parse-v"])
@@ -2032,9 +2052,12 @@ def test_n311_plcn_is_lowercase_hex_in_csv_and_parse_v(monkeypatch, tmp_path, mo
         rc, out, err = inproc(monkeypatch, log, "mlog", "--csv")
         hdr, rows, _at = csv_table(out)
         got = [r[_col(hdr, r"(?i)^plcn$")] for r in rows]
-    else:
-        rc, out, err = inproc(monkeypatch, log, "mlog", "--parse", "-v")
-        got = [m.group(1) for m in _PLCN_V.finditer(out)]
+        # 1.15.0 (one row per operation): a row gives the cluster of the payload it begins in; the rows here run over
+        # several payloads, so the column holds some of the log's clusters, in the decided form
+        assert got and set(got) <= set(want) and got[0] == want[0], "PLCNs printed %r; K9: %r" % (got[:4], want[:4])
+        return
+    rc, out, err = inproc(monkeypatch, log, "mlog", "--parse", "-v")
+    got = [m.group(1) for m in _PLCN_V.finditer(out)]
     assert got == want, "PLCNs printed %r; K9: %r" % (got[:4], want[:4])
 
 
@@ -2058,14 +2081,14 @@ def test_n311_csv_rows_have_a_unique_location_on_image_wininsiderrefs8gtest2():
     plcns = [r[pc] for r in rows]
     _fx(len(rows) > 1000 and max(Counter(plcns).values()) > 1, "the 64K image's CSV does not repeat a PLCN: "
                                                               "the case shows nothing")
-    cols = []
-    for i, h in enumerate(hdr):
-        if i == pc or re.search(r"(?i)seq|count|time", h):
-            continue
-        v = [_as_int(r[i]) if i < len(r) else None for r in rows]
-        if all(x is not None and 0 <= x < 16 for x in v) and len(set(zip(plcns, v))) == len(rows):
-            cols.append(h)
-    assert cols, "no CSV column makes (PLCN, block) unique over the %d rows: %r" % (len(rows), hdr)
+    # 1.15.0 (one row per operation): several rows begin in one payload (one cluster and block), each at a redo
+    # block of its own -- a row's place is (PLCN, Block, RedoBlock); Block is the 4 KiB block within the cluster
+    bc, rc_ = _col(hdr, r"(?i)^block$"), _col(hdr, r"(?i)^redoblock$")
+    blocks = [_as_int(r[bc]) for r in rows]
+    assert all(x is not None and 0 <= x < 16 for x in blocks) and len(set(blocks)) > 1, "Block is not 0..15: %r" % hdr
+    assert len(set(zip(plcns, blocks, [r[rc_] for r in rows]))) == len(rows), \
+        "(PLCN, Block, RedoBlock) is not unique over the %d rows: %r" % (len(rows), hdr)
+    _keep(len(set(zip(plcns, blocks))) < len(rows), "no payload holds two rows: the case shows nothing")
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -2134,15 +2157,15 @@ def test_i3_a_move_whose_parents_cannot_be_told_apart_is_stated_on_image_win11re
 def test_n189_parse_states_that_a_row_time_is_its_payloads_latest_time(monkeypatch, tmp_path):
     rc, out, err = inproc(monkeypatch, _txn_log(tmp_path), "mlog", "--parse")
     _keep("2026-05-16T17:01:02.123" in out, "the row no longer shows the payload's latest time" + _ctx(rc, out[:1500]))
-    assert _states_latest_payload_time(out), "no line says the time shown is the latest embedded time of the log " \
-                                             "payload (its merged transactions may carry others)"
+    assert _states_latest_payload_time(out), "no line says the time shown is the latest time the row's own records " \
+                                             "carry"
 
 
 def test_i1_n189_timeline_caveat_states_what_an_mlog_row_time_is(monkeypatch, tmp_path):
     rc, out, err = inproc(monkeypatch, _txn_log(tmp_path), "timeline", "--fast")
     _keep(re.search(r"(?m)\sMLog\s", out), "no MLog row in the timeline" + _ctx(rc, out, err))
     assert not re.search(r"(?i)embedded \$SI birth", out), "the caveat still says 'embedded $SI birth'"
-    assert _states_latest_payload_time(out), "the caveat does not say the time is the payload's latest embedded time"
+    assert _states_latest_payload_time(out), "the caveat does not say the time is the latest its own records carry"
 
 
 def test_i1_timeline_header_claims_no_name_or_path_correlation(monkeypatch, tmp_path):
@@ -2156,15 +2179,18 @@ def test_i1_timeline_header_claims_no_name_or_path_correlation(monkeypatch, tmp_
 
 @pytest.mark.parametrize("mode", [(), ("--csv",)], ids=["text", "csv"])
 def test_i1_timeline_states_how_many_undated_mlog_records_it_left_out(monkeypatch, tmp_path, mode):
+    """1.15.0 (one row per operation): `timeline` lists every MLog row -- a row without a time is placed by the log's
+    order (`test_115_group3.py`) -- so none is left out for want of a time, no statement counts rows left out, and
+    the timeline's MLog rows are `mlog --csv`'s rows (until 1.15.0 it left the undated rows out and counted them)."""
     rc, out, err = inproc(monkeypatch, _txn_log(tmp_path), "timeline", "--fast", *mode)
     where = err if mode else out + "\n" + err
-    hits = [ln for ln in where.splitlines() if re.search(r"(?i)\bmlog\b", ln) and re.search(r"(?i)time|date", ln)
-            and _has_num(ln, P_TXN - 1) and _UNIT_ROWS.search(ln)]
-    assert hits, "no statement%s gives the 3 undated MLog rows left out, named as rows (LB28)" \
-        % (" on stderr" if mode else "") + _ctx(rc, out, err)
-    other = [ln for ln in where.splitlines() if re.search(r"(?i)\bmlog\b", ln) and re.search(r"(?i)time|date", ln)
-             and _has_num(ln, 2 * (P_TXN - 1)) and re.search(r"(?i)transaction", ln) and not _has_num(ln, P_TXN - 1)]
-    assert not other, "the undated count is given in transactions (6), not rows (3; LB28): %r" % other
+    left = [ln for ln in where.splitlines() if re.search(r"(?i)\bmlog\b", ln) and re.search(r"(?i)time|date", ln)
+            and re.search(r"(?i)left out|leaves out|not listed", ln)]
+    assert not left, "a statement says MLog rows are left out for want of a time: %r" % left[:2]
+    rc2, out2, err2 = inproc(monkeypatch, _txn_log(tmp_path), "mlog", "--csv")
+    n = len(csv_table(out2)[1])
+    assert n >= 2 and len(_timeline_mlog_rows(out, bool(mode))) == n, \
+        "timeline lists %d MLog rows; `mlog --csv` %d" % (len(_timeline_mlog_rows(out, bool(mode))), n) + _ctx(rc, out, err)
     if mode:
         first = next((ln for ln in out.splitlines() if ln.strip()), "")
         assert "source" in first.lower(), "stdout carries the export only (the CSV header first): %r" % first
@@ -2528,8 +2554,9 @@ def test_lb3_mlog_date_times_carry_all_seven_digits(monkeypatch, tmp_path, mode)
     rc, out, err = inproc(monkeypatch, _txn_log(tmp_path), "mlog", mode)
     if mode == "--csv":
         hdr, rows, _at = csv_table(out)
-        got = rows[0][_col(hdr, r"(?i)^timestamp$")]
-        assert got == FT_B_ISO, "row 1's time %r; decided %r" % (got, FT_B_ISO)
+        # 1.15.0 (one row per operation): payload 1's two transactions carry two times and are two rows
+        got = [r[_col(hdr, r"(?i)^timestamp$")] for r in rows]
+        assert got[:2] == [FT_A_ISO, FT_B_ISO], "the rows' times %r; decided %r" % (got, [FT_A_ISO, FT_B_ISO])
     elif mode == "--parse":
         assert FT_B_ISO in out, "the --parse row does not print %r" % FT_B_ISO
     else:
@@ -2590,15 +2617,20 @@ def test_lb3_mlog_lists_are_semicolon_joined_in_csv_and_lists_in_json(monkeypatc
     rc, out, err = inproc(monkeypatch, _txn_log(tmp_path), "mlog", mode)
     if mode == "--csv":
         hdr, rows, _at = csv_table(out)
-        cell = rows[0][_col(hdr, r"(?i)^opcodes$")]
-        assert ";" in cell and " " not in cell and len(cell.split(";")) == 2, "payload 1's mnemonics: %r" % cell
-        # critic D9: every list column, the opcode numbers included -- a column whose row-1 cell holds payload 1's two
-        # opcodes (0x04, 0x04) in any separator or padding must hold them ';'-joined
-        nums = [i for i, h in enumerate(hdr) if i < len(rows[0])
-                and [int(t, 16) for t in re.split(r"[;\s,]+", rows[0][i].strip())
-                     if re.fullmatch(r"0x[0-9a-fA-F]+", t)] == [0x04, 0x04]]
-        bad = [(hdr[i], rows[0][i]) for i in nums if rows[0][i] != "0x4;0x4"]
-        assert not bad, "list columns not ';'-joined unpadded hex: %r" % bad
+        # 1.15.0 (one row per operation): the log's 8 records are two rows, of 1 and 7 records; the row of several
+        # records is the one read here
+        row = max(rows, key=lambda r: int(r[_col(hdr, r"(?i)^recordcount$")]))
+        n = int(row[_col(hdr, r"(?i)^recordcount$")])
+        cell = row[_col(hdr, r"(?i)^opcodes$")]
+        assert n == 7 and ";" in cell and " " not in cell and len(cell.split(";")) == n, "the row's mnemonics: %r" % cell
+        # critic D9: every list column, the opcode numbers included -- a column whose cell holds the row's opcodes
+        # (0x04, 0x04, 0x03, ...) in any separator or padding must hold them ';'-joined
+        ops = [0x04, 0x04, 0x03, 0x04, 0x03, 0x04, 0x03]
+        nums = [i for i, h in enumerate(hdr) if i < len(row)
+                and [int(t, 16) for t in re.split(r"[;\s,]+", row[i].strip())
+                     if re.fullmatch(r"0x[0-9a-fA-F]+", t)] == ops]
+        bad = [(hdr[i], row[i]) for i in nums if row[i] != ";".join("0x%x" % o for o in ops)]
+        assert nums and not bad, "list columns not ';'-joined unpadded hex: %r" % bad
     else:
         lists = [v for p, k, v in _walk(_load_json(out)) if k.lower() == "opcodes"]
         assert lists and all(isinstance(v, list) for v in lists), "Opcodes in --json: %r" % lists[:2]
@@ -2617,6 +2649,13 @@ MFT = "step5/win11refstestmftecmd.raw"
 # against the sample's key on the directories it never renames, moves or deletes: 472 rows right, 0 wrong (the tool
 # before: 45 wrong; RC1D/evidence/measures/g1b_dirs_sample.json)
 MFT_UNRESOLVED = 8
+# 1.15.0 (one row per operation): 13 rows carry a label -- 8 name an unresolved directory (ParentPathToday,
+# NewParentPathToday) and 5 more are a row WITHOUT a name whose table is unresolved (TablePathToday; the text view's
+# label, `timeline`'s PathToday). `mlog --csv` gives all 13 since it has TablePathToday (the maintainer, 2026-12-18).
+MFT_UNRESOLVED_OWN = 13
+# Of the 13, the rows that show a name they removed (the four DELETE rows). `timeline` (1.15.0, the maintainer's
+# decision) gives a row's directory as `mlog --csv`'s ParentPathToday: the 8 rows of an unresolved directory.
+MFT_UNRESOLVED_REMOVED = 4
 
 
 def _path_cols(hdr):
@@ -2651,7 +2690,7 @@ def test_lb3_mlog_paths_take_the_files_fullpath_form_on_image_win11refstestmftec
         hdr, rows, _at = csv_table(out)
         pc = _path_cols(hdr)                             # LB27: FullPath and ParentPath, both in the K22 form
         paths = [r[c] for r in rows for c in pc if c < len(r)]
-        lab, wrong = _labelled_rows(rows, pc, _col(hdr, r"(?i)^oid$"))
+        lab, wrong = _labelled_rows(rows, pc, _col(hdr, r"(?i)^tableoid$"))
     else:
         labels = [re.match(r"^  \[[^\]]+\]\s+(.*)$", row).group(1) for row, _n in _parse_rows(out)]
         paths, rows = labels, labels
@@ -2660,9 +2699,10 @@ def test_lb3_mlog_paths_take_the_files_fullpath_form_on_image_win11refstestmftec
     lead, oidf = _k22_offenders(paths)
     assert not lead and not oidf, "paths with a leading '/' (%d, e.g. %r) or 'OID 0x...' (%d, e.g. %r)" % (
         len(lead), lead[:2], len(oidf), oidf[:2])
-    assert len(lab) == MFT_UNRESOLVED and not wrong, (
+    want = MFT_UNRESOLVED_OWN
+    assert len(lab) == want and not wrong, (
         "%d rows carry a `_usn_resolve_path` label (%d with another OID than the row's); the %d rows of an unresolved "
-        "directory must (critic D10)" % (len(lab), len(wrong), MFT_UNRESOLVED))
+        "directory must (critic D10)" % (len(lab), len(wrong), want))
 
 
 def test_lb16_timeline_mlog_rows_take_the_files_fullpath_form_on_image_win11refstestmftecmd():
@@ -2670,15 +2710,19 @@ def test_lb16_timeline_mlog_rows_take_the_files_fullpath_form_on_image_win11refs
     lines = [ln for ln in out.splitlines() if ln.strip()]
     hdr = next(csv.reader(lines[:1]))
     rows = _timeline_mlog_rows(out, True)
-    _fx(len(rows) > 4000, "%d MLog rows: not the 4,237 this image's timeline lists" % len(rows) + _ctx(rc, "", err))
-    nc = _col(hdr, r"(?i)^(?:pathtoday|path|fullpath)$")       # acceptance 1.14.0 (Q-C): an MLog row's path is PathToday
+    _fx(len(rows) > 8000, "%d MLog rows: not the 8,252 this image's timeline lists" % len(rows) + _ctx(rc, "", err))
+    # acceptance 1.14.0 (Q-C); 1.15.0 (the maintainer's decision): an MLog row's directory is ParentPathToday, the path
+    # today of its ParentOID, as `mlog --csv` gives it; no joined path
+    nc = _col(hdr, r"(?i)^parentpathtoday$")
+    assert not [h for h in hdr if re.fullmatch(r"(?i)pathtoday|path|fullpath", h)], hdr
     lead, oidf = _k22_offenders([r[nc] for r in rows if nc < len(r)])
     assert not lead and not oidf, "timeline MLog paths with a leading '/' (%d, e.g. %r) or 'OID 0x...' (%d, e.g. %r)" \
         % (len(lead), lead[:2], len(oidf), oidf[:2])
-    lab, wrong = _labelled_rows(rows, [nc], _col(hdr, r"(?i)^oid$"))
+    pc = _col(hdr, r"(?i)^parentoid$")
+    lab, wrong = _labelled_rows(rows, [nc], pc)                                # the label holds the row's ParentOID
     assert len(lab) == MFT_UNRESOLVED and not wrong, (
-        "%d timeline MLog rows carry a `_usn_resolve_path` label (%d with another OID); the %d rows of an unresolved "
-        "directory must" % (len(lab), len(wrong), MFT_UNRESOLVED))
+        "%d timeline MLog rows carry a `_usn_resolve_path` label (%d with another OID); the %d rows whose directory is "
+        "unresolved must, as in `mlog --csv`'s ParentPathToday" % (len(lab), len(wrong), MFT_UNRESOLVED))
 
 
 def _files_join(parent, name):
@@ -2689,24 +2733,47 @@ def _files_join(parent, name):
 def test_lb27_mlog_csv_splits_the_path_into_fullpath_and_parentpath(monkeypatch, tmp_path):
     rc, out, err = inproc(monkeypatch, _txn_log(tmp_path), "mlog", "--csv")
     hdr = csv_table(out)[0]
-    # acceptance 1.14.0 (P10, decision 49 point 6): LB27's two columns are the live tree's path TODAY, so named so
-    assert "PathToday" in hdr and "ParentPathToday" in hdr and not [h for h in hdr if h.lower() == "path"], (
-        "CSV header %r: decided PathToday + ParentPathToday, no mixed Path column (LB27, P10)" % hdr)
+    # acceptance 1.14.0 (P10, decision 49 point 6): the columns are the live tree's path TODAY, so named so.
+    # 1.15.0 (one row per operation): the directory of the row's name (ParentPathToday) and, on a rename or a move,
+    # the directory after (NewParentPathToday); PathToday is gone (the name and its directory give it)
+    assert "ParentPathToday" in hdr and "NewParentPathToday" in hdr and "TablePathToday" in hdr and "PathToday" not in hdr \
+        and not [h for h in hdr if h.lower() == "path"], (
+        "CSV header %r: decided ParentPathToday + NewParentPathToday, no PathToday, no mixed Path column" % hdr)
 
 
 def test_lb27_mlog_csv_fullpath_is_parentpath_and_name_on_image_win11refstestmftecmd():
     rc, out, err = cli(MFT, "mlog", "--csv")
     hdr, rows, _at = csv_table(out)
-    _fx(len(rows) > 1000, "%d rows: not the sample's 4,824" % len(rows))
-    # acceptance 1.14.0 (P10): FullPath / ParentPath are PathToday / ParentPathToday
-    assert "PathToday" in hdr and "ParentPathToday" in hdr, "CSV header %r: no PathToday / ParentPathToday" % hdr
-    fp, pp, nm = hdr.index("PathToday"), hdr.index("ParentPathToday"), _col(hdr, r"(?i)^name$")
+    _fx(len(rows) > 8000, "%d rows: not the sample's 8,252" % len(rows))
+    # 1.15.0 (one row per operation): a named row gives its directory -- ParentOID and that directory's path today,
+    # in the `files` form (decision 35, one meaning per column): the FullPath `files` gives the directory, '.' the root
+    pp, po, nm = hdr.index("ParentPathToday"), hdr.index("ParentOID"), _col(hdr, r"(?i)^filename$")
     named = [r for r in rows if r[nm]]
-    _fx(len(named) > 1000, "%d named rows: not the sample's 3,050" % len(named))
-    # the `files` meanings (decision 35, one meaning per column): FullPath = ParentPath + '/' + Name on a named row
-    bad = [(r[pp], r[nm], r[fp]) for r in named if r[pp] and r[fp] != _files_join(r[pp], r[nm])]
-    assert not bad, "%d named rows whose FullPath is not ParentPath/Name, e.g. %r" % (len(bad), bad[:3])
-    assert [r for r in named if r[pp]], "no named row carries its directory in ParentPath"
+    _fx(len(named) > 3000, "%d named rows: not the sample's 3,213" % len(named))
+    dirs = _files_dirs(MFT)
+    bad = [(r[nm], r[po], r[pp]) for r in named if bool(r[po]) != bool(r[pp])]
+    assert not bad, "%d named rows give a directory's OID without its path, or the reverse, e.g. %r" % (len(bad), bad[:3])
+    known = [r for r in named if r[po] in dirs]
+    _fx(len(known) > 2500, "%d named rows whose directory `files` lists" % len(known))
+    bad = [(r[nm], r[po], r[pp], dirs[r[po]]) for r in known if r[pp] != dirs[r[po]]]
+    assert not bad, "%d named rows whose ParentPathToday is not the FullPath `files` gives ParentOID, e.g. %r" % (
+        len(bad), bad[:3])
+
+
+_FILES_DIRS = {}
+
+
+def _files_dirs(rel):
+    """{a directory's OID as `mlog` prints it: its FullPath in `files`}, the root as '.' (read once per image)."""
+    if rel not in _FILES_DIRS:
+        rc, out, err = cli(rel, "files", "--csv")
+        d = {"0x600": "."}
+        for r in csv.DictReader(io.StringIO(out.lstrip("\ufeff"), newline="")):
+            if r.get("IsDirectory") == "true" and r["FileRef"].endswith(":0x0"):
+                d[r["FileRef"].split(":")[0]] = r["FullPath"]
+        _fx(len(d) > 50, "`files` lists %d directories on %s" % (len(d), rel))
+        _FILES_DIRS[rel] = d
+    return _FILES_DIRS[rel]
 
 
 def _files_parent(full):
@@ -2729,24 +2796,27 @@ MFT_UNNAMED_RESOLVED = 1720
 def test_lb37_mlog_csv_parentpath_on_unnamed_rows_is_the_objects_parent_on_image_win11refstestmftecmd():
     rc, out, err = cli(MFT, "mlog", "--csv")
     hdr, rows, _at = csv_table(out)
-    _fx(len(rows) > 1000, "%d rows: not the sample's 4,824" % len(rows))
-    # acceptance 1.14.0 (P10): FullPath / ParentPath are PathToday / ParentPathToday
-    assert "PathToday" in hdr and "ParentPathToday" in hdr, "CSV header %r: no PathToday / ParentPathToday" % hdr
-    fp, pp, nm = hdr.index("PathToday"), hdr.index("ParentPathToday"), _col(hdr, r"(?i)^name$")
-    oc = _col(hdr, r"(?i)^oid$")
+    _fx(len(rows) > 8000, "%d rows: not the sample's 8,252" % len(rows))
+    # 1.15.0 (one row per operation; the maintainer, 2026-12-18): a row without a name is its table -- TableOID and
+    # TablePathToday, the table's own path in the `files` form (the FullPath `files` gives that directory); it has
+    # no ParentOID and no ParentPathToday (those are the directory of a NAME). Until then the CSV gave the table's
+    # parent in ParentPathToday and the table's own path nowhere.
+    pp, po, nm = hdr.index("ParentPathToday"), hdr.index("ParentOID"), _col(hdr, r"(?i)^filename$")
+    oc, tp = _col(hdr, r"(?i)^tableoid$"), hdr.index("TablePathToday")
     unnamed = [r for r in rows if not r[nm]]
-    resolved = [r for r in unnamed if _files_parent(r[fp])]
-    _fx(len(resolved) > 1000, "%d unnamed rows name a resolved object; %d measured on the key" % (
-        len(resolved), MFT_UNNAMED_RESOLVED))
-    # a known parent is given in the `files` form ('.' for the root); never the object itself, never left empty
-    bad = [(r[fp], r[pp]) for r in resolved if r[pp] != _files_parent(r[fp])]
-    assert not bad, "%d of %d unnamed rows whose ParentPath is not the object's own parent (LB37), e.g. %r" % (
+    dirs = _files_dirs(MFT)
+    resolved = [r for r in unnamed if r[oc] in dirs]
+    _fx(len(resolved) > 4000, "%d unnamed rows whose table `files` lists" % len(resolved))
+    bad = [(r[oc], dirs[r[oc]], r[tp]) for r in resolved if r[tp] != dirs[r[oc]]]
+    assert not bad, "%d of %d unnamed rows whose TablePathToday is not the table's own path (LB37), e.g. %r" % (
         len(bad), len(resolved), bad[:3])
-    # an unknown parent is empty: an unresolved object (a label naming its parent is accepted), or no object at all
-    unknown = [r for r in unnamed if _files_parent(r[fp]) == ""]
-    bad = [(r[fp], r[pp]) for r in unknown if r[pp] and not _RESOLVE_LABEL.match(r[pp])]
-    bad += [(r[fp], r[pp]) for r in unnamed if not r[fp] and not r[oc] and r[pp]]
-    assert not bad, "unnamed rows whose parent is unknown and whose ParentPath is not empty (LB37): %r" % bad[:3]
+    # no name: no directory of a name; no table at all: no path
+    bad = [(r[oc], r[po], r[pp], r[tp]) for r in unnamed if r[po] or r[pp] or (not r[oc] and r[tp])]
+    assert not bad, "unnamed rows with a ParentOID / ParentPathToday, or with a path and no table (LB37): %r" % bad[:3]
+    # a row WITH a name gives its table's path too, in the same form
+    named = [r for r in rows if r[nm] and r[oc] in dirs]
+    bad = [(r[oc], dirs[r[oc]], r[tp]) for r in named if r[tp] != dirs[r[oc]]]
+    assert len(named) > 2500 and not bad, "%d named rows whose TablePathToday is not the table's path: %r" % (len(bad), bad[:3])
 
 
 def test_lb3_control_counts_stay_decimal(monkeypatch, tmp_path):
@@ -3572,8 +3642,8 @@ def _lb53_log(tmp_path):
 
 def _lb53_dated_log(tmp_path):
     """This log: 4 dated payloads (generation 1). An earlier volume's log: 3 dated payloads (MAGIC_B / UUID_B). An
-    earlier log of this volume: 2 dated payloads and 1 undated (MAGIC_A / UUID_C) -- 3 and 2 rows `timeline` would have
-    printed."""
+    earlier log of this volume: 2 dated payloads and 1 undated (MAGIC_A / UUID_C) -- 3 and 3 rows `timeline` would have
+    listed (1.15.0: a row without a time is listed too; until then 3 and 2)."""
     log = SynLog(tmp_path / "lb53_dated.raw")
     for k in range(1, 5):
         log.blocks[k] = payload_block(MAGIC_A, UUID_A, 3, lsn(1, k), lsn(1, k - 1) if k > 1 else 0,
@@ -3633,10 +3703,10 @@ def test_lb53_timeline_states_each_case_in_rows(monkeypatch, tmp_path, mode):
     rc, out, err = inproc(monkeypatch, _lb53_dated_log(tmp_path), "timeline", "--fast", *mode)
     text = err if mode else out + "\n" + err
     vol = lb53_case_statements(text, 3, "volume", _UNIT_WORDS_ROWS, _UNIT_ROWS)
-    this = lb53_case_statements(text, 2, "log", _UNIT_WORDS_ROWS, _UNIT_ROWS)
+    this = lb53_case_statements(text, 3, "log", _UNIT_WORDS_ROWS, _UNIT_ROWS)
     _keep(len(_timeline_mlog_rows(out, bool(mode))) == 4 and rc == 0, "timeline lists this log's 4 rows, exit 0"
           + _ctx(rc, out, err))
-    assert vol and this, "`timeline %s`: 3 rows of an earlier volume's log and 2 of an earlier log of this volume are " \
+    assert vol and this, "`timeline %s`: 3 rows of an earlier volume's log and 3 of an earlier log of this volume are " \
         "left out; each count is stated in rows with its case and `mlog --earlier-logs` (LB53): %s / %s" % (
             " ".join(mode), "found" if vol else "none", "found" if this else "none") + _ctx(rc, out, err)
 
@@ -4678,9 +4748,9 @@ def _lb66_check(j, n_records, n_txns):
     """The document's records counted once, and every transaction referring to its own records by index. Returns the
     list of problems (empty when sound); the record count is asserted by the caller first."""
     top = j.get("Records")
-    txns = j.get("Transactions")
+    txns = j.get("LogRows")              # 1.15.0 (one row per operation): the rows' key (was Transactions)
     _fx(isinstance(top, list) and isinstance(txns, list) and len(txns) == n_txns,
-        "the document has no top-level Records / Transactions lists, or not %d transactions" % n_txns)
+        "the document has no top-level Records / LogRows lists, or not %d rows" % n_txns)
     bad, covered = [], []
     for i, t in enumerate(txns):
         copies = [k for k, v in t.items() if isinstance(v, list) and any(isinstance(x, dict) for x in v)]
@@ -4693,9 +4763,11 @@ def _lb66_check(j, n_records, n_txns):
         if any(not 0 <= x < len(top) for x in idx):
             bad.append("transaction %d refers to records outside Records: %r" % (i, idx[:4]))
             continue
-        wrong = [x for x in idx if (top[x].get("PLCN"), top[x].get("Block")) != (t.get("PLCN"), t.get("Block"))]
-        if wrong:
-            bad.append("transaction %d (PLCN %s block %s) refers to records of another log record: %r"
+        # 1.15.0: a row runs over one or more log records; its first record is in the one the row names, and every
+        # record it refers to names this row (Seq, Part)
+        wrong = [x for x in idx if (top[x].get("Seq"), top[x].get("Part")) != (t.get("Seq"), t.get("Part"))]
+        if wrong or (top[idx[0]].get("PLCN"), top[idx[0]].get("Block")) != (t.get("PLCN"), t.get("Block")):
+            bad.append("row %d (PLCN %s block %s) refers to records of another row: %r"
                        % (i, t.get("PLCN"), t.get("Block"), wrong[:4]))
         covered += idx
     if not bad and sorted(covered) != list(range(n_records)):
@@ -4712,30 +4784,35 @@ def test_lb66_mlog_json_carries_each_record_once_and_transactions_refer_to_them_
           "the top-level Records no longer hold the log's %d records" % S_TXN + _ctx(rc, out, err))
     assert len(recs) == S_TXN, "the document carries %d redo records for the log's %d: each record once, in the " \
         "top-level Records (LB66)" % (len(recs), S_TXN)
-    bad = _lb66_check(j, S_TXN, P_TXN)
-    assert not bad, "each transaction must refer to its records by index (FirstRecordIndex + RecordCount, or " \
+    # 1.15.0 (one row per operation): the log's 4 payloads (8 transactions) are 2 rows
+    _keep(j.get("RowCounts", {}).get("LogPayloads") == P_TXN and j["RowCounts"].get("Transactions") == S_TXN,
+          "RowCounts does not give the log's %d payloads and %d transactions: %r" % (P_TXN, S_TXN, j.get("RowCounts")))
+    bad = _lb66_check(j, S_TXN, 2)
+    assert not bad, "each row must refer to its records by index (FirstRecordIndex + RecordCount, or " \
         "RecordIndices), never by copy (LB66): %s" % "; ".join(bad[:4])
 
 
 def test_lb66_the_records_keep_what_the_transaction_parser_read(monkeypatch, tmp_path):
     """LB66 reading R1 (FIX_GBb.md): a record carried once keeps every field the document gave it -- the transaction
-    parser's TargetOID, Key and Time, which wave B part 1 put on the per-transaction copies only."""
+    parser's TableOID, Key and Time, which wave B part 1 put on the per-transaction copies only."""
     rc, out, err = inproc(monkeypatch, _txn_log(tmp_path), "mlog", "--json")
     top = _load_json(out).get("Records") or []
     _fx(len(top) == S_TXN, "the top-level Records do not hold the log's %d records" % S_TXN)
-    missing = sorted({k for r in top for k in ("TargetOID", "Key", "Time") if k not in r})
+    missing = sorted({k for r in top for k in ("TableOID", "Key", "Time") if k not in r})
     assert not missing, "the top-level records lack %r, which the document carried for each record (LB66: the " \
         "record carried once, nothing lost)" % missing
     assert FT_B_ISO in [r.get("Time") for r in top], "no record carries its own time %s" % FT_B_ISO
 
 
 def test_lb66_control_the_documents_top_level_keys_and_their_order_are_kept(monkeypatch, tmp_path):
-    """Not a RED. The streamed document keeps the top-level keys, in their order, and the transactions keep the CSV's
-    fields (N310's node checks the values)."""
+    """Not a RED. The streamed document keeps the top-level keys, in their order, and the rows keep the CSV's
+    fields (N310's node checks the values). 1.15.0 (one row per operation): `RowCounts` before the records, and the
+    rows under `LogRows` (they were `Transactions`); the statements: a last key `Statements`."""
     rc, out, err = inproc(monkeypatch, _txn_log(tmp_path), "mlog", "--json")
     j = _load_json(out)
     _keep(list(j) == ["ReFSVersion", "View", "LogInstance", "Control", "ControlCopies", "MLogInfo", "EarlierLogs",
-                      "DataArea", "Integrity", "Records", "Transactions"], "top-level keys: %r" % list(j))
+                      "DataArea", "Integrity", "RowCounts", "Records", "LogRows", "Statements"],
+          "top-level keys: %r" % list(j))
     _keep(out.endswith("}\n") and out.startswith("{\n"), "not one indented JSON document: %r ... %r"
           % (out[:20], out[-20:]))
     _keep(out == json.dumps(j, indent=2, ensure_ascii=False) + "\n", "the document is not laid out as json.dump "
@@ -4757,8 +4834,12 @@ def test_lb66_mlog_json_carries_each_record_once_on_image_win11refs2gtargeted_re
           % (len(j.get("Records") or []), n))
     assert len(recs) == n, "`mlog --json` (%s) carries %d redo records for the %d of this view: each record once " \
         "(LB66)" % (view, len(recs), n)
-    bad = _lb66_check(j, n, len(ks))
-    assert not bad, "transactions by index, never by copy (LB66): %s" % "; ".join(bad[:4])
+    # 1.15.0 (one row per operation): the view's log records are its payloads (RowCounts.LogPayloads); its rows are
+    # 75 (the log in use) and 164 (the earlier volume's log, where a row ends at its payload's end)
+    _keep(j.get("RowCounts", {}).get("LogPayloads") == len(ks), "RowCounts.LogPayloads %r; the view's log records: %d"
+          % (j.get("RowCounts"), len(ks)))
+    bad = _lb66_check(j, n, {"log-in-use": 75, "earlier-logs": 164}[view])
+    assert not bad, "rows by index, never by copy (LB66): %s" % "; ".join(bad[:4])
 
 
 def test_lb66_mlog_json_completes_under_a_memory_cap_on_image_win11refs2tmillionsofactionsv2(tmp_path):

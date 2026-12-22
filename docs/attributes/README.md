@@ -29,9 +29,9 @@ So there are two layers:
   | Row type | Role |
   |----------|------|
   | `0x10` | the object's own row — carries `$STANDARD_INFORMATION` (`$SI`) plus the embedded sub-record chain |
-  | `0x20` | the FileId index — Format A repeats a name, Format B holds a home-directory back-reference; both keyed by FileId (see [Reverse Index](../structures/reverse_index.md)) |
+  | `0x20` | the reverse index — Format A repeats a name, Format B says where the record is; both keyed by the file ordinal (see [Reverse Index](../structures/reverse_index.md)) |
   | `0x30` | a child name row — it either embeds the child's record (`key_flags` 0x01) or points at it (`key_flags` 0x02: every subdirectory and every split file) |
-  | `0x40` | the backing record of a split file (moved or hard-linked): its own `$SI`, `$DATA` (inline or an extent map), names and other attributes, keyed by its ordinal and its home directory's OID. A directory always has its own OID and B+-tree; a split file has no OID of its own — its record lives here, reached via the home-dir backref + child ordinal, not via the Object Table |
+  | `0x40` | the backing record of a split file (moved or hard-linked): its own `$SI`, `$DATA` (inline or an extent map), names and other attributes, keyed by its ordinal and its home directory's OID. A directory always has its own OID and B+-tree; a split file has no OID of its own — its record lives here, reached via the HomeOID + child ordinal, not via the Object Table |
 
 - Embedded sub-records — inside a directory's `0x10` value, a file's embedded name-row value, or a split file's
   `0x40` backing, the actual attributes (`$DATA`, `$OBJ_LINK`, `$I30_INDEX`, `$EA`, `$EFS`, …) are stored as
@@ -102,7 +102,7 @@ out of NTFS habit; the table says where the equivalent information lives on a Re
 | NTFS name | ReFS reality |
 |-----------|--------------|
 | `$FILE_NAME` | There is no standalone `$FILE_NAME` attribute. Names live in the directory-entry rows themselves (row type 0x30 of the directory's table; the driver's attribute table lists `$FILE_NAME` with that type code), keyed by the full long name. ReFS has no 8.3 short-name variant. See [Directory Entries](../structures/directory_entries.md). |
-| `$ATTRIBUTE_LIST` | No attribute of that name. When a file's attribute set outgrows its record's embedded node it continues in child pages, the job `$ATTRIBUTE_LIST` does in NTFS (see [Attributes](../concepts/attributes.md)). On disk, type 0x20 is the FileId index: Format A repeats a name, Format B holds a home-directory back-reference. |
+| `$ATTRIBUTE_LIST` | No attribute of that name. When a file's attribute set outgrows its record's embedded node it continues in child pages, the job `$ATTRIBUTE_LIST` does in NTFS (see [Attributes](../concepts/attributes.md)). On disk, type 0x20 is the reverse index: Format A repeats a name, Format B says where the record is. |
 | `$INDEX_ALLOCATION` | The driver's attribute-definition table names type 0xA0 `$INDEX_ALLOCATION` and type 0x90 `$INDEX_ROOT`, as NTFS does; on disk the type-0x90 sub-record is the `$I30_INDEX` template, and type 0xA0 is not an embedded sub-record. |
 | `$EXTEND` | A *directory*, not an attribute: OID 0x520 "FS Metadata" (the ReFS analogue of NTFS's `$Extend`, holding the Change Journal etc.). See [System OIDs](../structures/system_oids.md). |
 | `$VOLUME_NAME` | No standalone attribute; the volume label is its own row (key 0x510) of the OID 0x500 table, beside the `$VOLUME_INFORMATION` blob. |
@@ -121,7 +121,7 @@ user directory:
 ```text
 OID 0x701  (a user directory)
   Type 0x10  $STANDARD_INFORMATION — the own row (always exactly one)
-  Type 0x20  FileId index          — keyed by FileId (see Reverse Index)
+  Type 0x20  reverse index         — keyed by the file ordinal (see Reverse Index)
   Type 0x30  child name rows       — the directory's contents
   Type 0x40  backing records       — of the split files homed here
 ```

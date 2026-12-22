@@ -1,4 +1,4 @@
-# forefst win10refs2g.raw structure schema   (forefst.py 1.14.3; gen_corpus_samples.sh)
+# forefst win10refs2g.raw structure schema   (forefst.py 1.15.0; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ReFS Schema Table
@@ -6,7 +6,7 @@ ReFS Schema Table
 ------------------------------------------------------------------------------
 System table schemas (15 entries)
 ------------------------------------------------------------------------------
-  TypeID   Name                                           u32[8]   SelfID
+  TypeId   Name                                           u32[8]   SelfId
   -----------------------------------------------------------------------
   0xe010   Allocator Table                                 57360   0xe010
   0xe030   Object ID Table                                     0   0xe030
@@ -27,7 +27,7 @@ System table schemas (15 entries)
 ------------------------------------------------------------------------------
 Object and table schemas (12 entries)
 ------------------------------------------------------------------------------
-  TypeID   Name                                           u32[8]   SelfID
+  TypeId   Name                                           u32[8]   SelfId
   -----------------------------------------------------------------------
   0x4      Legacy fixed-format                                 0      0x4
   0x6      Legacy variable-format                          57376      0x6

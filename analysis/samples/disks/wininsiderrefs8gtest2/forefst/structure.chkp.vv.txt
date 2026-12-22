@@ -180,7 +180,7 @@ Container Table
 ==============================================================================
 13 Global Root Tables
 ==============================================================================
-  Idx Table Name                  TableID     Root LCN Physical LCN    Sig Translation
+  Idx Table Name                  TableId     Root LCN Physical LCN    Sig Translation
   ----------------------------------------------------------------------------
   0   Object ID Table                 0x2       0x102f         0x2f   MSB+ translated
   1   Medium Allocator               0x21       0x8001       0x3001   MSB+ translated

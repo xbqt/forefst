@@ -128,7 +128,7 @@ sys.path.insert(0, %r)
 import forefst as F
 ix = F._ExportIndex(%r)
 for i in range(300):
-    ix.rows.append({"ObjectRef": "0x701:0x%%x" %% i, "FullPath": "dir/file_%%04d.txt" %% i,
+    ix.rows.append({"FileRef": "0x701:0x%%x" %% i, "FullPath": "dir/file_%%04d.txt" %% i,
                     "ContentFile": "file_%%04d.txt" %% i, "SHA256": "0" * 64, "RenameReason": ""})
 ix.write()
 """
@@ -626,10 +626,11 @@ def test_n546_help_extract_lists_o_file_and_fill_holes():
 
 def test_n546_extract_writes_homeoid_fileid():
     r = _run([FOREFST, "help", "extract"], timeout=120)
-    assert "--id HomeOID:FileID" in r.stdout and "HomeOid" not in r.stdout and "FileId" not in r.stdout
+    assert "--id HomeOID:FileOrdinal" in r.stdout and "HomeOid" not in r.stdout and "FileId" not in r.stdout
+    assert "FileID" not in r.stdout                                    # 1.15.0: the half is the file ordinal
     for argv in (["extract"], ["extract", "--id", "zz"]):
         e = _run([FOREFST, _img(MINI314)] + argv)
-        assert e.returncode == 1 and "HomeOID:FileID" in e.stderr and "HomeOid" not in e.stderr, e.stderr[-800:]
+        assert e.returncode == 1 and "HomeOID:FileOrdinal" in e.stderr and "HomeOid" not in e.stderr, e.stderr[-800:]
 
 
 # ═══ N548: a bundle that does not carry the Container Table ══════════════════════════════════════════════════════

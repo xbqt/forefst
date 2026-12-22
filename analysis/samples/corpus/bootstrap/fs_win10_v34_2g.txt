@@ -1,4 +1,4 @@
-# forefst win10refs2g.raw structure all   (forefst.py 1.14.3; gen_corpus_samples.sh)
+# forefst win10refs2g.raw structure all   (forefst.py 1.15.0; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 ==============================================================================
@@ -93,21 +93,21 @@ Offset list pointer   0x94    38 01 00 00                          (direct root 
 
   Container entries: 31, CPC: 16384
 
-  Idx Table Name                    TID     Root LCN Physical LCN    Sig Note
-  ----------------------------------------------------------------------------
-  0   Object ID Table               0x2      0x100c4         0xc4   MSB+ translated
-  1   Medium Allocator             0x21      0x70018       0x8018   MSB+ translated
-  2   Container Allocator          0x20      0x7001c       0x801c   MSB+ translated
-  3   Schema Table                  0x1      0x10044         0x44   MSB+ translated
-  4   Parent-Child Table            0x3      0x10250        0x250   MSB+ translated
-  5   Object ID Table copy 2        0x4      0x100c8         0xc8   MSB+ translated
-  6   Block RefCount                0x5      0x7000c       0x800c   MSB+ translated
-  7   Container Table               0xb       0x4018       0x4018   MSB+ real (bootstrap)
-  8   Container Table copy 2        0xc       0x4020       0x4020   MSB+ real (bootstrap)
-  9   Schema Table copy 2           0x6      0x10048         0x48   MSB+ translated
-  10  Container Index               0xe      0x10034         0x34   MSB+ translated
-  11  Integrity State               0xf      0x70008       0x8008   MSB+ translated
-  12  Small Allocator              0x22       0x401c       0x401c   MSB+ real (bootstrap)
+  Idx Table Name                 TableId     Root LCN Physical LCN    Sig Note
+  -----------------------------------------------------------------------------
+  0   Object ID Table                0x2      0x100c4         0xc4   MSB+ translated
+  1   Medium Allocator              0x21      0x70018       0x8018   MSB+ translated
+  2   Container Allocator           0x20      0x7001c       0x801c   MSB+ translated
+  3   Schema Table                   0x1      0x10044         0x44   MSB+ translated
+  4   Parent-Child Table             0x3      0x10250        0x250   MSB+ translated
+  5   Object ID Table copy 2         0x4      0x100c8         0xc8   MSB+ translated
+  6   Block RefCount                 0x5      0x7000c       0x800c   MSB+ translated
+  7   Container Table                0xb       0x4018       0x4018   MSB+ real (bootstrap)
+  8   Container Table copy 2         0xc       0x4020       0x4020   MSB+ real (bootstrap)
+  9   Schema Table copy 2            0x6      0x10048         0x48   MSB+ translated
+  10  Container Index                0xe      0x10034         0x34   MSB+ translated
+  11  Integrity State                0xf      0x70008       0x8008   MSB+ translated
+  12  Small Allocator               0x22       0x401c       0x401c   MSB+ real (bootstrap)
 
 
 ==============================================================================
@@ -144,7 +144,7 @@ Compression Configuration (from Container Table header)
 ------------------------------------------------------------------------------
   Format:      none
   Level:       0
-  Chunk size:  0 (default)
+  Chunk size:  0
 
 
 ==============================================================================
@@ -214,7 +214,7 @@ ReFS Schema Table
 ------------------------------------------------------------------------------
 System table schemas (15 entries)
 ------------------------------------------------------------------------------
-  TypeID   Name                                           u32[8]   SelfID
+  TypeId   Name                                           u32[8]   SelfId
   -----------------------------------------------------------------------
   0xe010   Allocator Table                                 57360   0xe010
   0xe030   Object ID Table                                     0   0xe030
@@ -235,7 +235,7 @@ System table schemas (15 entries)
 ------------------------------------------------------------------------------
 Object and table schemas (12 entries)
 ------------------------------------------------------------------------------
-  TypeID   Name                                           u32[8]   SelfID
+  TypeId   Name                                           u32[8]   SelfId
   -----------------------------------------------------------------------
   0x4      Legacy fixed-format                                 0      0x4
   0x6      Legacy variable-format                          57376      0x6
@@ -269,39 +269,39 @@ Parent-Child Relationships
   Parent         → Child            Parent Name               → Child Name
   ----------------------------------------------------------------------------
   0x600          → 0x520            Root Directory            → FS Metadata
-  0x600          → 0x701            Root Directory            → Dir/File (0x701)
-  0x600          → 0x702            Root Directory            → Dir/File (0x702)
-  0x702          → 0x70f            Dir/File (0x702)          → Dir/File (0x70f)
-  0x702          → 0x717            Dir/File (0x702)          → Dir/File (0x717)
-  0x702          → 0x722            Dir/File (0x702)          → Dir/File (0x722)
-  0x702          → 0x723            Dir/File (0x702)          → Dir/File (0x723)
-  0x702          → 0x725            Dir/File (0x702)          → Dir/File (0x725)
-  0x703          → 0x708            Dir/File (0x703)          → Dir/File (0x708)
-  0x706          → 0x704            Dir/File (0x706)          → Dir/File (0x704)
-  0x706          → 0x718            Dir/File (0x706)          → Dir/File (0x718)
-  0x706          → 0x71a            Dir/File (0x706)          → Dir/File (0x71a)
-  0x706          → 0x724            Dir/File (0x706)          → Dir/File (0x724)
-  0x707          → 0x703            Dir/File (0x707)          → Dir/File (0x703)
-  0x707          → 0x706            Dir/File (0x707)          → Dir/File (0x706)
-  0x70b          → 0x715            Dir/File (0x70b)          → Dir/File (0x715)
-  0x70f          → 0x721            Dir/File (0x70f)          → Dir/File (0x721)
-  0x70f          → 0x72a            Dir/File (0x70f)          → Dir/File (0x72a)
-  0x70f          → 0x737            Dir/File (0x70f)          → Dir/File (0x737)
-  0x710          → 0x739            Dir/File (0x710)          → Dir/File (0x739)
-  0x711          → 0x70d            Dir/File (0x711)          → Dir/File (0x70d)
-  0x711          → 0x712            Dir/File (0x711)          → Dir/File (0x712)
-  0x711          → 0x719            Dir/File (0x711)          → Dir/File (0x719)
-  0x718          → 0x70b            Dir/File (0x718)          → Dir/File (0x70b)
-  0x721          → 0x707            Dir/File (0x721)          → Dir/File (0x707)
-  0x721          → 0x734            Dir/File (0x721)          → Dir/File (0x734)
-  0x722          → 0x72f            Dir/File (0x722)          → Dir/File (0x72f)
-  0x725          → 0x710            Dir/File (0x725)          → Dir/File (0x710)
-  0x72a          → 0x711            Dir/File (0x72a)          → Dir/File (0x711)
-  0x72a          → 0x73a            Dir/File (0x72a)          → Dir/File (0x73a)
-  0x72f          → 0x730            Dir/File (0x72f)          → Dir/File (0x730)
-  0x730          → 0x731            Dir/File (0x730)          → Dir/File (0x731)
-  0x731          → 0x72b            Dir/File (0x731)          → Dir/File (0x72b)
-  0x737          → 0x73b            Dir/File (0x737)          → Dir/File (0x73b)
+  0x600          → 0x701            Root Directory            → Directory (0x701)
+  0x600          → 0x702            Root Directory            → Directory (0x702)
+  0x702          → 0x70f            Directory (0x702)         → Directory (0x70f)
+  0x702          → 0x717            Directory (0x702)         → Directory (0x717)
+  0x702          → 0x722            Directory (0x702)         → Directory (0x722)
+  0x702          → 0x723            Directory (0x702)         → Directory (0x723)
+  0x702          → 0x725            Directory (0x702)         → Directory (0x725)
+  0x703          → 0x708            Directory (0x703)         → Directory (0x708)
+  0x706          → 0x704            Directory (0x706)         → Directory (0x704)
+  0x706          → 0x718            Directory (0x706)         → Directory (0x718)
+  0x706          → 0x71a            Directory (0x706)         → Directory (0x71a)
+  0x706          → 0x724            Directory (0x706)         → Directory (0x724)
+  0x707          → 0x703            Directory (0x707)         → Directory (0x703)
+  0x707          → 0x706            Directory (0x707)         → Directory (0x706)
+  0x70b          → 0x715            Directory (0x70b)         → Directory (0x715)
+  0x70f          → 0x721            Directory (0x70f)         → Directory (0x721)
+  0x70f          → 0x72a            Directory (0x70f)         → Directory (0x72a)
+  0x70f          → 0x737            Directory (0x70f)         → Directory (0x737)
+  0x710          → 0x739            Directory (0x710)         → Directory (0x739)
+  0x711          → 0x70d            Directory (0x711)         → Directory (0x70d)
+  0x711          → 0x712            Directory (0x711)         → Directory (0x712)
+  0x711          → 0x719            Directory (0x711)         → Directory (0x719)
+  0x718          → 0x70b            Directory (0x718)         → Directory (0x70b)
+  0x721          → 0x707            Directory (0x721)         → Directory (0x707)
+  0x721          → 0x734            Directory (0x721)         → Directory (0x734)
+  0x722          → 0x72f            Directory (0x722)         → Directory (0x72f)
+  0x725          → 0x710            Directory (0x725)         → Directory (0x710)
+  0x72a          → 0x711            Directory (0x72a)         → Directory (0x711)
+  0x72a          → 0x73a            Directory (0x72a)         → Directory (0x73a)
+  0x72f          → 0x730            Directory (0x72f)         → Directory (0x730)
+  0x730          → 0x731            Directory (0x730)         → Directory (0x731)
+  0x731          → 0x72b            Directory (0x731)         → Directory (0x72b)
+  0x737          → 0x73b            Directory (0x737)         → Directory (0x73b)
 
 ==============================================================================
   structure allocators

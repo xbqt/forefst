@@ -192,8 +192,34 @@ def _rule_c111_disabled(old, new):
     return old == [] and new == ["  Compression: disabled"]
 
 
+_TID_HEAD = ("  Idx Table Name                    TID     Root LCN Physical LCN    Sig Note",
+             "  Idx Table Name                 TableId     Root LCN Physical LCN    Sig Note")
+_ID_HEADS = (_TID_HEAD,
+             ("  Idx Table Name                  TableID     Root LCN Physical LCN    Sig Translation",
+              "  Idx Table Name                  TableId     Root LCN Physical LCN    Sig Translation"),
+             ("  ID       Phys LCN       Flags      Row Type", "  Id       Phys LCN       Flags      Row Type"))
+
+
+def _rule_115_id_headers(old, new):
+    """1.15.0 (the vocabulary: `Id` is a word): three header lines change their label -- `chkp`'s `TID` is `TableId`,
+    `chkp -vv`'s `TableID` is `TableId`, `containers`' `ID` is `Id`. `TableId` is one character wider than the column
+    `TID` had: in `chkp`'s table the line under the header has one more dash and every row one more space before its
+    id (column 33); each row's fields are the same."""
+    if len(old) != len(new) or not old:
+        return False
+    for a, b in zip(old, new):
+        if (a, b) in _ID_HEADS:
+            continue
+        if a == "  " + "-" * 76 and b == "  " + "-" * 77:
+            continue
+        if re.match(r"^  \d+ ", a) and len(a) > 33 and b == a[:33] + " " + a[33:] and a.split() == b.split():
+            continue
+        return False
+    return True
+
+
 STEP6_RULES = (_rule_selector_byte, _rule_flag_texts, _rule_chkp_version, _rule_ct_type, _rule_verify_not_refs_test,
-               _rule_implausible_text, _rule_c111_chunk, _rule_c111_disabled)
+               _rule_implausible_text, _rule_c111_chunk, _rule_c111_disabled, _rule_115_id_headers)
 
 
 def _step6_accounted(want, got):
@@ -212,6 +238,14 @@ def test_the_step6_rules_refuse_a_wrong_change():
     assert _rule_selector_byte([row], ["Checksum algorithm   0x2a    02         0x2 (CRC64)", "Not decoded 0x2b 00"])
     assert not _rule_selector_byte([row], ["Checksum algorithm   0x2a    02         0x2 (CRC64)", "Not decoded 0x2b 01"])
     assert _rule_selector_byte([], ["Not decoded          0x2b    00"])
+    # 1.15.0: the id headers -- the label alone, and in `chkp`'s table one space before the id of each row
+    row = "  0   Object ID Table               0x2      0x13c04       0x3c04   MSB+ translated"
+    wide = "  0   Object ID Table                0x2      0x13c04       0x3c04   MSB+ translated"
+    assert _rule_115_id_headers([_TID_HEAD[0], "  " + "-" * 76, row], [_TID_HEAD[1], "  " + "-" * 77, wide])
+    assert not _rule_115_id_headers([row], [wide.replace("0x2 ", "0x3 ")])                      # another id
+    assert not _rule_115_id_headers([row], [row[:20] + " " + row[20:]])                         # a space elsewhere
+    assert not _rule_115_id_headers([_TID_HEAD[0]], [_TID_HEAD[1].replace("Root LCN", "Root lcn")])
+    assert not _rule_115_id_headers([row], [])                                                  # a row dropped
     assert not _rule_selector_byte([], ["Not decoded          0x2b    07"])                   # a non-zero byte needs the notice
     assert not _rule_selector_byte([row.replace("02 00", "02 07")],
                                    ["Checksum algorithm   0x2a    02         0x2 (CRC64)", "Not decoded 0x2b 07"])

@@ -1,5 +1,5 @@
 # Sample command manifest — win11refs2tsnapshots.raw
-<!-- generated-by: forefst.py=v1.14.3/f2b138495dd868df refsanalysis.py=v1.14.0 -->
+<!-- generated-by: forefst.py=v1.15.0/4673b66a096959aa refsanalysis.py=v1.14.0 -->
 
 Every file under `forefst/` and `refsanalysis/`, and the exact command that produced it.
 Regenerate with `analysis/tools/analysis_scripts/gen_samples.sh`. Image path shown as the basename.
@@ -35,12 +35,16 @@ Regenerate with `analysis/tools/analysis_scripts/gen_samples.sh`. Image path sho
 | `timestomp.txt` | `forefst win11refs2tsnapshots.raw timestomp` |
 | `timestomp.csv` | `forefst win11refs2tsnapshots.raw timestomp --csv` |
 | `usn.txt` | `forefst win11refs2tsnapshots.raw usn --stats` |
+| `usn.summary.txt` | `forefst win11refs2tsnapshots.raw usn` |
 | `mlog.txt` | `forefst win11refs2tsnapshots.raw mlog --stats` |
+| `mlog.summary.txt` | `forefst win11refs2tsnapshots.raw mlog` |
 | `mlog.parsed.txt` | `forefst win11refs2tsnapshots.raw mlog --parse` |
 | `mlog.csv` | `forefst win11refs2tsnapshots.raw mlog --csv mlog.csv` |
 | `security.txt` | `forefst win11refs2tsnapshots.raw security` |
+| `security.v.txt` | `forefst win11refs2tsnapshots.raw security -v` |
 | `security.files.txt` | `forefst win11refs2tsnapshots.raw security --files` |
 | `integrity.txt` | `forefst win11refs2tsnapshots.raw integrity` |
+| `integrity.v.txt` | `forefst win11refs2tsnapshots.raw integrity -v` |
 | `dataruns.txt` | `forefst win11refs2tsnapshots.raw dataruns` |
 | `export.reparse.txt` | `forefst win11refs2tsnapshots.raw export reparse` |
 | `export.reparse.json` | `forefst win11refs2tsnapshots.raw export reparse --json` |

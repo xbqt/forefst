@@ -1,7 +1,9 @@
 """1.14.3 phase F: the study's tool corrections T1-T4 (`analysis/reports/v1.14.3/decision_report/STUDY_DECISIONS_1143.md`
 section 3; predictions `analysis/reports/v1.14.3/phaseF/TOOL_PREDICTIONS_1143F.md`).
-  T1  a rename or a deletion without a time of its own takes the time of the next log record's $SI update of the same
-      object (`_mlog_next_si_time`), UPDATE rows take none, and TimeSource names the record (E231)
+  T1  1.14.3 gave a rename or a deletion without a time of its own the time of the next log record's $SI update of
+      the same object. 1.15.0 (one row per operation, `test_115_group3.py`) replaces it: a row's time is the one its
+      own records carry, or the updates' that follow a name change, never a time taken from another log block; a
+      deletion that carries none has none. What stays here: the labels, and that the borrowed-time code is gone
   T2  the note on a ReFS 3.7-3.10 volume says what those drivers dispatch
   T3  `usn -h` says what a record's reason and source info hold; its LastUsn sentence follows E230
   T4  `details`: a USN with no record below the journal's lowest record says that record's USN
@@ -25,36 +27,43 @@ import forefst as F  # noqa: E402
 FOREFST = os.path.join(REPO, "forefst.py")
 
 
-def test_t1_update_rows_not_paired():
-    assert "UPDATE" not in F._MLOG_PAIRED_TS_ACTIONS
-    for a in ("RENAME", "MOVE", "MOVE_AND_RENAME", "MOVE_OR_RENAME", "DELETE", "ENTRY_REMOVE", "TABLE_REPARENTED"):
-        assert a in F._MLOG_PAIRED_TS_ACTIONS, a
+def test_t1_no_time_is_borrowed_from_another_log_block():
+    """1.15.0: the code that took the next log block's $SI time is gone (and 1.14.2's +0x140 reader, E231)."""
+    for gone in ("_mlog_next_si_time", "_MLOG_PAIRED_TS_ACTIONS", "_mlog_pair_si_timestamp"):
+        assert not hasattr(F, gone), gone
 
 
-def test_t1_label_and_no_fixed_offset_reader():
-    assert F.mlog_time_source({"ts_str": "2026-05-16T16:55:20.9805996Z", "ts_paired": True}) == "next log record's $SI update"
-    assert F.mlog_time_source({"ts_str": "2026-05-16T16:55:20.9805996Z"}) == "latest FILETIME of the log payload"
-    assert F.mlog_time_source({"ts_str": ""}) == ""
-    assert not hasattr(F, "_mlog_pair_si_timestamp")          # the +0x140 reader is gone (E231)
+_TIME_SOURCES = {"the row's own records", "the updates that follow it"}
+_TIME_ORDERS = {"", "; behind the log's order", "; ahead of the log's order"}
 
 
-def test_t1_next_si_time_needs_an_object():
-    # no object, no time; an unreadable next block, no time
-    assert F._mlog_next_si_time(io.BytesIO(b""), 0, 4096, 0, 0, 0, None, None) == 0
-    assert F._mlog_next_si_time(io.BytesIO(b""), 0, 4096, 0, 0, 0x700, None, None) == 0
+def test_t1_time_source_labels():
+    t = "2026-05-16T16:55:20.9805996Z"
+    assert F.mlog_time_source({"ts_str": t, "row": {"time_src": "own", "order": ""}}) == "the row's own records"
+    assert F.mlog_time_source({"ts_str": t, "row": {"time_src": "follow", "order": ""}}) == "the updates that follow it"
+    assert F.mlog_time_source({"ts_str": t, "row": {"time_src": "own", "order": "behind"}}) == \
+        "the row's own records; behind the log's order"
+    assert F.mlog_time_source({"ts_str": t, "row": {"time_src": "follow", "order": "ahead"}}) == \
+        "the updates that follow it; ahead of the log's order"
+    assert F.mlog_time_source({"ts_str": "", "row": {"time_src": "", "order": "no time"}}) == ""
 
 
 def test_t1_on_lab314_main():
-    """The census's N1 on lab314_main: 14 rows dated by the next log record's $SI update, none of them UPDATE."""
+    """lab314_main `mlog --csv`: every TimeSource is one of the two labels (with the order's words), no 1.14.x label
+    is left, a row has a label exactly when it has a time, and no deletion is dated by the updates that follow it
+    (nothing joins a deletion)."""
     img = _corpus_image("step6/lab314_main.raw")
     if not img or not os.path.exists(img):
         pytest.skip("lab314_main not in this tree")
     out = subprocess.run([sys.executable, FOREFST, img, "mlog", "--csv"], capture_output=True, text=True, timeout=1200)
     rows = list(csv.DictReader(io.StringIO(out.stdout)))
-    paired = [r for r in rows if r["TimeSource"] == "next log record's $SI update"]
-    assert len(paired) == 14, len(paired)
-    assert all(r["DerivedAction"] != "UPDATE" for r in paired)
-    assert not [r for r in rows if r["TimeSource"] == "paired $SI update"]
+    assert len(rows) > 1000, len(rows)
+    labels = {r["TimeSource"] for r in rows}
+    assert labels - {""} <= {s + o for s in _TIME_SOURCES for o in _TIME_ORDERS}, sorted(labels)
+    assert {"the row's own records", "the updates that follow it"} <= labels, sorted(labels)
+    assert all(bool(r["TimeSource"]) == bool(r["Timestamp"]) for r in rows)
+    dele = [r for r in rows if r["DerivedAction"] == "DELETE"]
+    assert dele and not [r for r in dele if r["TimeSource"].startswith("the updates that follow it")]
 
 
 def test_t2_note_wording():
@@ -118,10 +127,17 @@ def test_p5_second_copy_read_in_full():
 
 
 def test_p3_p4_carve_statements(tmp_path):
-    """P3 / P4 on win11refs8gtest4timestamps (`export deleted --carve`): 45 carves (47 before D1_CARVE: two read
-    zeros from a `$DATA` key misread as a run); one map came only from 4.8 (a)'s
-    reading and is named so (manifest and log); that carve's 92 clusters lie in live files' extents now, 89 of them one
-    file's; every carve's runs read add up to its clusters read."""
+    """P3 / P4 on win11refs8gtest4timestamps (`export deleted --carve`): 45 rows whose map could be carved (47 before
+    D1_CARVE: two read zeros from a `$DATA` key misread as a run); one map came only from 4.8 (a)'s reading and is
+    named so (manifest and log); that row's 92 clusters lie in live files' extents now, 89 of them one file's; every
+    carve's runs read add up to its clusters read.
+    1.15.0 (the rule for a carve whose clusters have another owner now, and the shared-clusters rule with option B):
+    of the 45, 34 are not carved (`Content` none, no carve written, the manifest keeps `WhereNow` and how the map was
+    read): 22 name clusters that other live files ALL hold at another offset or with another size, and 12 clusters that
+    a live file of their size holds at the same offsets with another modification time (class Shared, "other time":
+    that form does not make a carve by itself). 4 are carved because such a holder has their modification time too
+    ("same time"), and 7 from free clusters as before. This volume copies files and sets times on purpose. Until
+    1.14.3 all 45 were carved."""
     img = _corpus_image("step4continuing/win11refs8gtest4timestamps.raw")
     if not img or not os.path.exists(img):
         pytest.skip("win11refs8gtest4timestamps not in this tree")
@@ -132,19 +148,28 @@ def test_p3_p4_carve_statements(tmp_path):
     import json
     recs = json.load(open(os.path.join(out_dir, "recovery_manifest.json")))["Records"]
     carves = [x for x in recs if x.get("Carve")]
-    assert len(carves) == 45
-    marked = [x["FileName"] for x in carves if x["Carve"].get("MapReading")]
+    held = [x for x in recs if x["ContentCode"] == "extent_in_live"]
+    assert len(carves) == 11 and len(held) == 34
+    assert sum(1 for x in carves if x["Carve"]["WhereNow"]["Shared"]) == 4
+    assert sum(1 for x in held if x["WhereNow"]["Shared"]) == 12
+    assert all(x["Content"] == "none" and not x["ContentFile"] and not x.get("Carve")
+               and x["WhereNow"]["Clusters"] == x["WhereNow"]["Other"] + x["WhereNow"]["Shared"] >= 1
+               and x["WhereNow"]["SharedForm"] in (None, "other time")
+               and x["NoCarveReason"].startswith("not carved: the row names the clusters") for x in held)
+    marked = [x["FileName"] for x in recs
+              if (x.get("Carve") or {}).get("MapReading") or (x.get("WhereNow") or {}).get("MapReading")]
     assert marked == ["xbpt_data_mike_867562.csv"], marked
     for x in carves:
         c = x["Carve"]
         assert sum(run[1] for run in c["RunsRead"]) == c["ReadClusters"] + (c["ZeroFilledClusters"].get("past_image_end") or 0)
-    mike = [x for x in carves if x["FileName"] == "xbpt_data_mike_867562.csv"][0]["Carve"]["WhereNow"]
-    assert mike["Clusters"] == 92 and mike["InOtherLiveFiles"] == 92
+        assert c["WhereNow"]["Other"] < c["WhereNow"]["Clusters"]          # else it would not be carved (no checksums here)
+    mike = [x for x in held if x["FileName"] == "xbpt_data_mike_867562.csv"][0]["WhereNow"]
+    assert mike["Clusters"] == 92 and mike["Other"] == 92 and mike["MapReading"] == "key distances"
     assert mike["Holders"][0]["Clusters"] == 89 and mike["Holders"][0]["FullPath"].endswith("xbpt_kilo_victor_307469.bin")
     log = open(os.path.join(out_dir, "recovery_log.txt"), encoding="utf-8").read()
     assert "map read from a node whose header does not validate: its index words read as key distances" in log
-    assert "clusters now: this map's clusters now lie in the extents of" in log
-    assert "with clusters that live files' extents hold now" in " ".join(r.stdout.split())
+    assert log.count("clusters now: ") == 11                                          # each carve says where its clusters are
+    assert log.count("all of them are in other live files' extents now (") == 22     # the 22 say it in their own line
 
 
 def test_f1210b_earlier_volume_root_labelled():
@@ -167,17 +192,20 @@ def test_f1210b_earlier_volume_rows_have_no_path_today():
                        capture_output=True, text=True, timeout=1800)
     assert r.returncode in (0, 2), r.stderr[-400:]
     rows = [x for x in csv.DictReader(io.StringIO(r.stdout)) if x.get("EarlierLogOf") == "earlier volume"]
-    assert len(rows) == 119, len(rows)
-    live = [(x["PathToday"], x["ParentPathToday"]) for x in rows
-            if (x["PathToday"] and not x["PathToday"].startswith("<"))
-            or (x["ParentPathToday"] and not x["ParentPathToday"].startswith("<"))]
+    # 1.15.0 (one row per operation; in this view a row ends at its payload's end): the 119 payloads give 164 rows
+    assert len({(x["PLCN"], x["Block"]) for x in rows}) == 119 and len(rows) == 164, len(rows)
+    live = [(x["ParentPathToday"], x["NewParentPathToday"], x["TablePathToday"]) for x in rows
+            if [p for p in (x["ParentPathToday"], x["NewParentPathToday"], x["TablePathToday"])
+                if p and not p.startswith("<")]]
     assert live == [], live[:5]
 
 
 def test_1143_system_only_row_has_no_path_today():
-    """win10refsmini `mlog --parse --csv` and `--json`: the payload that creates `File System Metadata` changes only
-    system tables (no OID); its Name stays and it has no PathToday / ParentPathToday (1.14.3 before the fix: PathToday
-    was the bare name, which read as an entry of the root). No row without an OID has a path today, in either form."""
+    """win10refsmini `mlog --parse --csv` and `--json`: the name `File System Metadata` is written in a system table
+    (0x520); its FileName stays and it has no ParentOID / ParentPathToday (1.14.3 before the fix: PathToday was the
+    bare name, which read as an entry of the root). 1.15.0 (one row per operation): the row also holds the format's
+    transactions on the root, so its TableOID is 0x600, and the name is still given no directory. No row without a
+    TableOID has a path today, in either form."""
     img = _corpus_image("step1/win10refsmini.raw")
     if not img or not os.path.exists(img):
         pytest.skip("win10refsmini not in this tree")
@@ -185,15 +213,17 @@ def test_1143_system_only_row_has_no_path_today():
                        capture_output=True, text=True, timeout=900)
     assert r.returncode in (0, 2), r.stderr[-400:]
     rows = list(csv.DictReader(io.StringIO(r.stdout)))
-    fsm = [x for x in rows if x["Name"] == "File System Metadata"]
-    assert fsm and all(x["OID"] == "" and x["PathToday"] == "" and x["ParentPathToday"] == "" for x in fsm), fsm
-    assert [x for x in rows if not x["OID"] and (x["PathToday"] or x["ParentPathToday"])] == []
+    fsm = [x for x in rows if x["FileName"] == "File System Metadata"]
+    assert fsm and all(x["ParentOID"] == "" and x["ParentPathToday"] == "" and x["FileRef"] == "" for x in fsm), fsm
+    assert [x for x in rows if not x["TableOID"] and (x["ParentPathToday"] or x["NewParentPathToday"]
+                                                      or x["TablePathToday"])] == []
     j = subprocess.run([sys.executable, FOREFST, img, "mlog", "--json"], capture_output=True, text=True, timeout=900)
     assert j.returncode in (0, 2), j.stderr[-400:]
-    tx = json.loads(j.stdout)["Transactions"]
-    jf = [t for t in tx if t.get("Name") == "File System Metadata"]
-    assert jf and all(t["OID"] is None and t["PathToday"] is None and t["ParentPathToday"] is None for t in jf), jf
-    assert [t for t in tx if t.get("OID") is None and (t.get("PathToday") or t.get("ParentPathToday"))] == []
+    tx = json.loads(j.stdout)["LogRows"]
+    jf = [t for t in tx if t.get("FileName") == "File System Metadata"]
+    assert jf and all(t["ParentOID"] is None and t["ParentPathToday"] is None and t["FileRef"] is None for t in jf), jf
+    assert [t for t in tx if t.get("TableOID") is None and (t.get("ParentPathToday") or t.get("NewParentPathToday")
+                                                             or t.get("TablePathToday"))] == []
 
 
 def test_1143_earlier_volume_name_lines_give_no_path_today():
@@ -213,15 +243,18 @@ def test_1143_earlier_volume_name_lines_give_no_path_today():
 
 def test_1143_dated_system_only_row_has_no_path_today_in_timeline():
     """step6/win11refs2gtargeted `timeline --json`: the change journal's creation (a dated MLog row of system tables
-    only) has no PathToday, as in `mlog` (format parity across the two commands)."""
+    only) has no ParentOID, no ParentPathToday and no TableOID, as in `mlog` (format parity across the two commands).
+    1.15.0: its FileRef is the journal file's, in the metadata directory 0x520."""
     img = _corpus_image("step6/win11refs2gtargeted.raw")
     if not img or not os.path.exists(img):
         pytest.skip("win11refs2gtargeted not in this tree")
     r = subprocess.run([sys.executable, FOREFST, img, "timeline", "--json"], capture_output=True, text=True,
                        timeout=1800)
     assert r.returncode in (0, 2), r.stderr[-400:]
-    ev = [e for e in json.loads(r.stdout)["Events"] if e.get("Name") == "Change Journal" and e.get("Source") == "MLog"]
-    assert ev and all(e["PathToday"] is None and e["OID"] is None and e["Timestamp"] for e in ev), ev
+    ev = [e for e in json.loads(r.stdout)["Events"] if e.get("FileName") == "Change Journal" and e.get("Source") == "MLog"]
+    assert ev and all(e["ParentOID"] is None and e["ParentPathToday"] is None and e["TableOID"] is None
+                      and e["Timestamp"] for e in ev), ev
+    assert all((e["FileRef"] or "").startswith("0x520:") for e in ev), ev
 
 
 @pytest.mark.parametrize("names", [[], ["a"], ["a" * 40, "b" * 40], ["a" * 30, "b" * 30, "c" * 30],

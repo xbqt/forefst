@@ -315,8 +315,9 @@ ReFS Timestamp-Anomaly (Timestomp) Detection
                              MACB). No routine cause was observed on the corpus; which name is
                              authentic is NOT established, and its absence means nothing
     [HEURISTIC — $SI only, corroborate]
-      CHANGE_LATE            $SI change-time post-dates created/modified (SetFileTime/PowerShell/.NET
-                             can't reach change-time) — defeated by a native-API/raw-disk stomp
+      CHANGE_LATE            $SI change-time post-dates created/modified (the labs' .NET and PowerShell
+                             time-setting calls left it at the call's moment) — defeated by a tool
+                             that sets the change time too, or by a raw-disk edit
       PRE_FORMAT             created before the volume existed
       CREATE_GT_MODIFY       created after last write
       ROUND_TIMESTAMPS       created AND modified are whole-second (.0000000) — a tool often sets a

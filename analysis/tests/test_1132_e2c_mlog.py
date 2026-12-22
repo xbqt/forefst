@@ -5,7 +5,8 @@ runs (one run per volume per session).
          (MLOG_FILE_OPS + MLOG_LOW_LEVEL); no row carries a retired name (REPARENT, WRITE: they named what the records
          do not show -- REPARENT rows had no move in the workload log 162 times of 195, WRITE rows no write 119 of 158).
   P8-2   the derived mark: `mlog --parse`'s legend says the class is derived from the opcode pattern; every MLog event
-         of `timeline` (text, CSV, JSON) ends in "(derived)" or "(derived) [MLog time unreliable]".
+         of `timeline` (text, CSV, JSON) ends in "(derived)", or "(derived) [time earlier than the volume's creation]"
+         (1.15.0: such a time is shown; until then "[MLog time unreliable]" on a time not shown).
   P8-3   the help and `mlog --info` describe TABLE_REPARENTED and DATA_OR_REPARSE_WRITE by the records they show.
   P9-1   TimeSource: a dated MLog row carries one of the two sources, an undated row none (mlog CSV / JSON; timeline
          CSV / JSON, whose USN and $SI rows name theirs).
@@ -28,7 +29,10 @@ import test_1132_e2a_forms as E2A                        # noqa: E402  (the runn
 
 F = E2A.F
 CLASSES = set(F.MLOG_FILE_OPS) | set(F.MLOG_LOW_LEVEL)
-SOURCES_MLOG = {"latest FILETIME of the log payload", "next log record's $SI update"}   # T1 (1.14.3): the label
+# 1.15.0 (one row per operation): where a row's time comes from, with the order's words when it is not in the log's
+# order of times (they were "latest FILETIME of the log payload" and, T1 of 1.14.3, "next log record's $SI update")
+SOURCES_MLOG = {s + o for s in ("the row's own records", "the updates that follow it")
+                for o in ("", "; behind the log's order", "; ahead of the log's order")}
 SOURCES_TIMELINE = SOURCES_MLOG | {"USN record", "$SI field"}
 
 
@@ -52,7 +56,7 @@ def _mlog_rows(outs):
     rows = _csv(out)
     rcj, outj, _e = _get(outs, "mlog-json")
     doc = json.loads(outj)
-    jrows = doc.get("Transactions") or []
+    jrows = doc.get("LogRows") or []                  # 1.15.0 (the log rows): the rows' key (was Transactions)
     return rows, jrows
 
 
@@ -60,7 +64,10 @@ def test_p8_1_the_class_is_derived_action_and_a_listed_class(outs):
     rows, jrows = _mlog_rows(outs)
     if not rows:
         pytest.skip("no MLog row on this volume")
-    assert list(rows[0])[:4] == ["Seq", "Timestamp", "TimeSource", "DerivedAction"], list(rows[0])
+    # 1.15.0: the row's numbers and its log position come first; the time, its source and the class keep their order
+    assert list(rows[0])[:6] == ["Seq", "Part", "Parts", "Payloads", "LSN", "Timestamp"], list(rows[0])
+    assert [c for c in rows[0] if c in ("Timestamp", "TimeSource", "DerivedAction")] == [
+        "Timestamp", "TimeSource", "DerivedAction"], list(rows[0])
     for r in rows + jrows:
         assert "Action" not in r and "action" not in r, sorted(r)
         assert r["DerivedAction"] in CLASSES, r["DerivedAction"]
@@ -77,7 +84,7 @@ def test_p8_2_the_derived_mark(outs):
     ev = [r["Event"] for r in _csv(tl) if r["Source"] == "MLog"]
     _rc, tj, _e = _get(outs, "timeline-json")
     ev += [e["Event"] for e in json.loads(tj)["Events"] if e["Source"] == "MLog"]
-    bad = [e for e in ev if not re.search(r" \(derived\)( \[MLog time unreliable\])?$", e)]
+    bad = [e for e in ev if not re.search(r" \(derived\)( \[time earlier than the volume's creation\])?$", e)]
     assert not bad, bad[:5]
 
 
@@ -112,10 +119,14 @@ def test_p9_1_time_source(outs):
 def test_p10_1_the_path_is_today(outs):
     rows, jrows = _mlog_rows(outs)
     for r in rows[:1] + jrows[:1]:
-        assert {"PathToday", "ParentPathToday"} <= set(r) and "Path" not in r and "FullPath" not in r, sorted(r)
+        # 1.15.0: the directory of the row's name and, on a rename or a move, the directory after; PathToday is gone
+        assert {"ParentPathToday", "NewParentPathToday"} <= set(r) and "PathToday" not in r and "Path" not in r \
+            and "FullPath" not in r, sorted(r)
     _rc, tl, _e = _get(outs, "timeline-csv")
     hdr = next(csv.reader(io.StringIO(tl)), [])
-    assert "PathToday" in hdr and "Name" in hdr and "FullPath" not in hdr, hdr
+    # 1.15.0 (the maintainer's decision): the timeline gives FileName and its directory, never a joined path
+    assert {"FileName", "ParentOID", "ParentPathToday"} <= set(hdr) and not {"PathToday", "Name", "FullPath"} & set(hdr), \
+        hdr
     _rc, txt, _e = _get(outs, "timeline")
     if "MLog" in txt:
         assert re.search(r"(?i)path today|PathToday", txt), txt[:1500]
@@ -124,20 +135,23 @@ def test_p10_1_the_path_is_today(outs):
 def test_n189_1_the_time_is_the_payloads_latest(outs):
     _rc, out, _err = _get(outs, "mlog-parse")
     if "Log payloads:" in out:
-        # N646 (RC3b item 1): the latest time the records carry, read where each value's form keeps its times; a payload
-        # merges up to 15 redo blocks (E97), not transactions
-        assert "A row's time is the latest time its log payload's records carry" in out
-        assert "merge up to 15 redo blocks" in out
+        # N646 (RC3b item 1): the latest time the records carry, read where each value's form keeps its times.
+        # 1.15.0 (one row per operation): the row's own records; no count of merged redo blocks is stated
+        assert "Its time is the latest time its own records carry" in re.sub(r"\s+", " ", out)
+        assert "up to 15" not in out
     _rc, txt, _e = _get(outs, "timeline")
     if "MLog" in txt:
-        assert re.search(r"the latest time its log payload's records carry \(a payload can merge up to 15 redo",
-                         txt), txt[:2000]
+        assert "its time is the latest time its own records carry" in re.sub(r"\s+", " ", txt), txt[:2000]
+        assert "up to 15" not in txt
 
 
 def test_mlog_time_source_unit():
     assert F.mlog_time_source({"ts_str": ""}) == ""
-    assert F.mlog_time_source({"ts_str": "2026-05-16T16:55:20.9805996Z"}) == "latest FILETIME of the log payload"
-    assert F.mlog_time_source({"ts_str": "2026-05-16T16:55:20.9805996Z", "ts_paired": True}) == "next log record's $SI update"
+    t = "2026-05-16T16:55:20.9805996Z"
+    assert F.mlog_time_source({"ts_str": t, "row": {"time_src": "own", "order": ""}}) == "the row's own records"
+    assert F.mlog_time_source({"ts_str": t, "row": {"time_src": "follow", "order": "behind"}}) == \
+        "the updates that follow it; behind the log's order"
+    assert F.mlog_time_source({"ts_str": t, "row": {"time_src": "own", "order": "ahead"}}) in SOURCES_MLOG
 
 
 def test_q_c_file_selects_a_files_mlog_events(tmp_path):
@@ -147,13 +161,20 @@ def test_q_c_file_selects_a_files_mlog_events(tmp_path):
     if img is None:
         pytest.skip("no corpus")
     rc, out, err = E2A._run(E2A._F, img, ["mlog", "--csv"], str(tmp_path))
-    names = [r for r in _csv(out) if r["Name"].startswith("xbpt_") and r["Timestamp"]]
+    names = [r for r in _csv(out) if r["FileName"].startswith("xbpt_") and r["Timestamp"]]
     assert names, err[-500:]
-    nm = names[0]["Name"]
+    nm = names[0]["FileName"]
     lo = nm.lower()                                      # --file matches without case
-    want = {(r["Name"], r["PathToday"]) for r in _csv(out) if lo in (r["PathToday"] or r["Name"]).lower() and r["Timestamp"]}
+    # 1.15.0: the rows the filter must keep are read from the unfiltered timeline: every MLog row whose path today
+    # (its directory today, ParentPathToday, and its FileName), or whose name when it has none, contains the name
+    rc, full, err = E2A._run(E2A._F, img, ["timeline", "--csv", "--source", "MLOG"], str(tmp_path))
+
+    def key(r):
+        return r["Timestamp"], r["FileName"], r["ParentOID"], r["ParentPathToday"], r["Event"]
+    want = sorted(key(r) for r in _csv(full)
+                  if lo in (r["ParentPathToday"] or "").lower() or lo in (r["FileName"] or "").lower())
     rc, tl, err = E2A._run(E2A._F, img, ["timeline", "--csv", "--source", "MLOG", "--file", nm], str(tmp_path))
-    got = {(r["Name"], r["PathToday"]) for r in _csv(tl)}
+    got = sorted(key(r) for r in _csv(tl))
     # F1210B PATHTODAY (1.14.3): a rename or move row has no path today (its old name names nothing); like a USN row
     # it is kept by its name
-    assert got and got <= want and all(lo in (p or n).lower() for n, p in got), (sorted(got)[:5], sorted(want)[:5])
+    assert got and got == want, (got[:5], want[:5])

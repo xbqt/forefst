@@ -71,7 +71,7 @@ extent node as a live file's `$DATA` record:
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 4 | Inner header size | 0x88: where the extent map begins |
+| 0x00 | 4 | Node offset | 0x88: where the extent map begins |
 | 0x38 | 8 | Stream size | logical content length of this version |
 | 0x48 | 8 | Disk allocated | what this stream owns: on a snapshot's record, the clusters that version owns; on the live stream (sub-id 0x1000), 0 means the bytes are shared with a snapshot (`snapshot-shared`) or, with no snapshot row, that nothing was written (`unallocated`) — never inline |
 | 0x88 | var | Extent map | the extent node: level at `+0x0C` (0 = leaf), row count at `+0x14`, rows reached through the node's index array (see [Extent records](../structures/extent_descriptors.md#where-the-extent-records-live--a-b-tree-node)) |
@@ -82,8 +82,9 @@ extent node as a live file's `$DATA` record:
 
 Each extent entry: `0x00` VLCN (needs Container-Table translation), `0x08` flags, `0x0A` record size, `0x0C`
 file_vcn, `0x14` run_length. The u32 read at `0x08` therefore carries `flags | record_size << 16`, which is why the
-values look like `0x180040` rather than `0x40`. Record size is `24` for a plain data run and `24 + run*4` when the
-entry carries one CRC-32C per cluster (flags bit 0x80) — see
+values look like `0x180040` rather than `0x40`. Record size is `24` for a plain data run and `24 + run ×` the checksum
+bytes per cluster when the entry carries checksums (flags bit 0x80): one CRC-32C per cluster on a 4 KiB-cluster
+volume, four CRC64 values or four SHA-256 digests on a 64 KiB-cluster one — see
 [Extent records](../structures/extent_descriptors.md). Flags bit 0x20 marks a sparse hole.
 
 A version's record lists only the blocks that version owns. Snapshots are copy-on-write: a block is duplicated
@@ -145,6 +146,7 @@ The measurements behind the text:
 The counts behind the text (how many test volumes show each value, and which) are kept, with the other values moved
 off these pages, in the project's records: `analysis/site_values.md` in the repository.
 
-<!-- findings: CT_DRNT_RA_001, FS_SNAP_RA_001, GN_SNAP_SA_001, MD_ADS_RA_004, MD_ATTR_RA_018, MD_DEL_RA_004,
+<!-- findings: CT_DRNT_002, CT_DRNT_RA_001, FS_SNAP_RA_001, GN_SNAP_SA_001, MD_ADS_RA_004, MD_ATTR_RA_018, MD_DATA_RA_001,
+               MD_DEL_RA_004,
                MD_SNAP_RA_002, MD_SNAP_RA_003, MD_SNAP_RA_004, MD_SNAP_RA_005, MD_SNAP_RA_008, MD_SNAP_RA_009,
                MD_SNAP_RA_010 -->

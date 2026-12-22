@@ -289,14 +289,18 @@ def test_rc4_export_metadata_into_a_non_empty_current_folder_writes_a_named_sibl
 # ═══ N461 -- 0x12 and 0x15 call no handler (E123) ═════════════════════════════════════════════════════════════════
 
 def _actions(monkeypatch, tmp_path, txns, vmin=14, tag="n461"):
-    """[(Action, Opcodes, OpcodesHex)] of `mlog --csv` on a synthetic log of one single-block payload per transaction
-    (each a list of opcodes)."""
-    log = build_log(tmp_path / ("%s_%d.raw" % (tag, vmin)), [[[redo_rec(op) for op in t]] for t in txns]).write()
-    rc, out, err = inproc(monkeypatch, log, "mlog", "--csv", vmin=vmin)
-    hdr, rows, _at = csv_table(out)
-    a, o, h = _col(hdr, r"(?i)^(derived)?action$"), _col(hdr, r"(?i)^opcodes$"), _col(hdr, r"(?i)^opcodeshex$")
-    AB._fx(len(rows) == len(txns), "%d CSV rows for %d transactions" % (len(rows), len(txns)) + _ctx(rc, out, err))
-    return [(r[a], r[o], r[h]) for r in rows]
+    """[(Action, Opcodes, OpcodesHex)] of `mlog --csv`, one per transaction of `txns` (each a list of opcodes). 1.15.0
+    (one row per operation): transactions that follow each other in one log can join into one row, so each
+    transaction is given a synthetic log of its own (one single-block payload) and must give exactly one row."""
+    got = []
+    for k, t in enumerate(txns):
+        log = build_log(tmp_path / ("%s_%d_%d.raw" % (tag, vmin, k)), [[[redo_rec(op) for op in t]]]).write()
+        rc, out, err = inproc(monkeypatch, log, "mlog", "--csv", vmin=vmin)
+        hdr, rows, _at = csv_table(out)
+        a, o, h = _col(hdr, r"(?i)^(derived)?action$"), _col(hdr, r"(?i)^opcodes$"), _col(hdr, r"(?i)^opcodeshex$")
+        AB._fx(len(rows) == 1, "%d CSV rows for the transaction %r" % (len(rows), t) + _ctx(rc, out, err))
+        got.append((rows[0][a], rows[0][o], rows[0][h]))
+    return got
 
 
 @pytest.mark.parametrize("vmin", [14, 4])
@@ -351,7 +355,9 @@ def test_n461_stats_puts_a_tree_update_record_in_no_container_category(monkeypat
 
 def test_n461_on_the_public_sample_no_container_row_lacks_a_container_record():
     """win11refstestmftecmd: 13 CONTAINER transactions to ed5c4082, none with 0x13 or 0x14; 12 hold only 0x12 (the
-    measurement in WAVEC_CLOSE). Every CONTAINER row must now hold 0x13 or 0x14, and the 12 are TREE_UPDATE."""
+    measurement in WAVEC_CLOSE). Every CONTAINER row must hold 0x13 or 0x14, and a row of only 0x12 is TREE_UPDATE.
+    1.15.0 (one row per operation): a transaction of only 0x12 joins the operation it belongs to, so the sample has
+    rows that hold a 0x12 among other records and none that holds only 0x12; no such row is classed CONTAINER."""
     import csv as _csv
     rc, out, err = _run(FOREFST, _image_or_skip(SAMPLE), "mlog", "--csv")
     rows = list(_csv.DictReader(out.splitlines()))
@@ -359,4 +365,6 @@ def test_n461_on_the_public_sample_no_container_row_lacks_a_container_record():
     ops = [set(int(x, 16) for x in r["OpcodesHex"].split(";") if x) for r in rows]
     bad = [r["Seq"] for r, o in zip(rows, ops) if r["DerivedAction"] == "CONTAINER" and not o & {0x13, 0x14}]   # P8
     only12 = [r["DerivedAction"] for r, o in zip(rows, ops) if o == {0x12}]
-    assert not bad and only12 == ["TREE_UPDATE"] * 12, (bad[:5], only12)
+    with12 = [r["DerivedAction"] for r, o in zip(rows, ops) if 0x12 in o]
+    AB._fx(len(with12) >= 12, "the sample's rows hold %d with a 0x12 record" % len(with12))
+    assert not bad and set(only12) <= {"TREE_UPDATE"} and "CONTAINER" not in with12, (bad[:5], only12, with12)

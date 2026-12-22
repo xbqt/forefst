@@ -85,14 +85,14 @@ def test_parentchild_names_user_oids_directories_and_fs_metadata_files_by_filere
 
 
 def test_fastsummary_json_gives_fs_metadata_files_their_fileref():
-    """W09 (JSON, parity with the text): FSMetadata.Children[] carries the file's FileRef (as `ObjectRef`, the
-    identity column's 1.14.3 name) beside its FileID."""
+    """W09 (JSON, parity with the text): FSMetadata.Children[] carries the file's `FileRef` beside its FileID."""
     rc, out, err = _run(_img(ATTR2), "fastsummary", "--json")
     assert rc in (0, 2), err[-800:]
     kids = json.loads(out)["FSMetadata"]["Children"]
     cj = [k for k in kids if k.get("Name") == "Change Journal"]
-    assert cj and cj[0]["FileID"] == "0x501" and cj[0]["ObjectRef"] == "0x520:0x501", kids
-    assert all(k.get("ObjectRef") for k in kids if k.get("FileID")), kids
+    assert cj and cj[0]["FileOrdinal"] == "0x501" and cj[0]["FileRef"] == "0x520:0x501", kids
+    assert all(k.get("FileRef") for k in kids if k.get("FileOrdinal")), kids
+    assert not any("FileID" in k for k in kids), kids                 # 1.15.0: the half is the file ordinal
 
 
 class _Walk(object):
@@ -138,6 +138,20 @@ def _help(cmd):
     return r.stdout + r.stderr
 
 
+@pytest.mark.parametrize("cmd", sorted(F.CMD_HELP))
+def test_no_help_text_uses_a_name_the_rename_retired(cmd):
+    """1.15.0 (the rename): `ObjectRef` is `FileRef`, mlog's `TargetOID` / `target_oid` is `TableOID` / `table_oid`.
+    After the first gate that followed the rename, `target_oid` was found still in mlog's `-v` help line (the
+    inventory had searched `target_oid=`), and the review of that fix found `target OID` one line further. Closure,
+    not recognition: every command's help, read whole, holds none of the old names, in any spelling."""
+    r = subprocess.run([sys.executable, FOREFST, "IMG", cmd, "--help"], capture_output=True, text=True, timeout=120)
+    out = r.stdout + r.stderr
+    # a help text did come back: a crash prints no old name either
+    assert r.returncode == 0 and (" %s " % cmd) in out.splitlines()[0] and "Traceback" not in out, out[-600:]
+    old = sorted(set(m.group(0) for m in re.finditer(r"(?i)object[ _]?ref|target[ _]?oid", out)))
+    assert not old, "%s --help still says %s" % (cmd, old)
+
+
 def test_help_names_what_each_oid_is():
     """W03 / W05 / W02a / W01a / U01-U02 (and the review's R04): HomeOID is where a file was created, export file takes
     a FileRef, and every OID the mlog / timeline outputs print is defined as the container it is, never the file."""
@@ -145,10 +159,15 @@ def test_help_names_what_each_oid_is():
     assert "containing directory for a file" not in usn
     assert "is the directory a file was created in, unchanged by a move or a hard link" in usn
     exp = re.sub(r"\s+", " ", _help("export"))
-    assert "file <path> | --id HomeOID:FileID" in exp and "| --oid O" not in exp
+    assert "file <path> | --id HomeOID:FileOrdinal" in exp and "| --oid O" not in exp
     mlog = re.sub(r"\s+", " ", _help("mlog"))
-    assert "OID = the first user table the payload's records change" in mlog and "never the file" in mlog
-    assert "TargetOID is the table its key path names" in mlog
+    assert "TableOID = the first user table the row's records change" in mlog and "never the file" in mlog
+    assert "TableOID is the table its key path names" in mlog
     tl = re.sub(r"\s+", " ", _help("timeline"))
-    assert "OID = the directory the row is filed under" in tl and "not the file" in tl
-    assert "none on a USN row, an MLog rename or move row, or an MLog row that changes only system tables" in tl
+    # 1.15.0 (the log rows): the timeline's OID column is FileRef (the file's own reference) and TableOID (a table)
+    assert "FileRef = the file's reference on a $SI or USN row (a directory: its OID and 0)" in tl
+    assert "TableOID = on an MLog row, the first user table its records change" in tl
+    # 1.15.0 (the maintainer's decision): the name and its directory, never a joined path
+    assert "FileName = the name the source carries" in tl
+    assert ("ParentPathToday = that directory's path today (never joined to the name: the path at the event is not "
+            "read)") in tl

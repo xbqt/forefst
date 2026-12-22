@@ -14,24 +14,29 @@ decided it:
 - with `--full`, **old pages** the live tree no longer points to, over the whole volume.
 
 Every row found is checked against the live tree before it is called deleted: a row whose file still exists, under
-the same or another name, is `STILL PRESENT` or `RENAMED`, not a deletion. The first table tells you what you have:
+the same or another name, is not a deletion: such rows are counted on the `Not listed` line and listed only with
+`--with-live`. The first table tells you what you have:
 
 ```
 $ forefst.py win11refstestmftecmd.raw deleted
 [...]
                                     bytes in  carve     metadata  directory  empty  total
                                     the row   possible  only
-    DELETED                               0        13        29         18      0     60
-    DELETED, OR RENAMED                   0        16        50          0      3     69
-    RENAMED                               0         0       121         58      4    183
-    SAME FILE, OTHER CREATION TIME        0         0        24          0      0     24
-    STILL PRESENT (the file is live)      4*        0       643         55    110    812
+    DELETED                               0         8        34         18      0     60
+    DELETED OR RENAMED                    0         5        49          0      3     57
+[...]
+  Not listed: 1130 older rows of files that still exist (415 live under another name or place; 24
+              same file, other creation time; 691 still present). Add --with-live to list them.
 ```
 
-The tool states the limits of each recovery. Small files whose bytes sat in the row come back as the row holds them. Larger
-ones can be *carved* from the clusters their old extent map names (`export deleted DIR --carve`), best effort: those
-clusters may hold other data since, and the entry says so; where a cluster carries a checksum, the carve is checked
-against it.
+The tool states the limits of each recovery. Every entry carries one word, `Content`, and its reason. `exact`: the
+bytes sat in the row and the row passed the tool's wholeness check; they come back as the row holds them.
+`best-effort`: a larger file can be *carved* from the clusters its old extent map names (`export deleted DIR
+--carve`) when one of them is free, never written by the live file that owns it, or held at the same offset by a
+live copy with the file's size and modification time; those clusters may hold other data since, the reason says
+where each one is now, and where the row stores checksums they decide. `none`: only the description was found, or
+other live files hold every cluster the row names in another way (at another offset, in a file of another size, or
+with another modification time), and no carve is written.
 
 The journal can also hold records of a file that no page holds any more: the file followed in [Follow the history](follow_the_history.md) is in the journal, deleted, and
 not among these rows.

@@ -1,4 +1,4 @@
-# forefst <image> structure boot, run on 5 images, one section each under "=== <image> ==="   (forefst.py 1.14.3; gen_corpus_samples.sh)
+# forefst <image> structure boot, run on 5 images, one section each under "=== <image> ==="   (forefst.py 1.15.0; gen_corpus_samples.sh)
 # ----------------------------------------------------------------------------
 
 === win1121h2test ===
